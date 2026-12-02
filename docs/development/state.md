@@ -15,7 +15,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | Milestone | Status |
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
-| M1 Foundation | next: errors, the correctly rounded primitives, JSON (with probe 7), the RK4 transcription, the LCG and samplers, the ledgers |
+| M1 Foundation | part 1 done 2026-12-02 (errors, primitives, f64/u64 semantics); next: part 2 (rng, numerics), part 3 (JSON with probe 7, the ledgers) |
 | M2–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -66,6 +66,17 @@ M0 part 4 (2026-12-02), the probes (`scripts/probes/run.sh`, in `scripts/gates.s
 - p8: f64 hygiene, rasayan's probe 12 again: the same 8 diagnostics; the exponent literal a compile error.
 - p7 (JSON) moved to M1's JSON part. Step 10: eight upstream drafts in `issues/` for the maintainer to file.
 
+M1 part 1 (2026-12-02):
+- `src/error.cyr`: `enum JvnError` (Rust's four variants, then the port's BufferTooSmall, OutOfMemory, Deserialize),
+  `jvn_error_name` / `jvn_error_message`, the validators and `_jvn_trajectory_capacity` (golden `error.tsv`, 62
+  rows); 5 of error.rs's 7 unit tests in `tests/error.tcyr` (the 2 serde roundtrips join with JSON).
+- `src/mathx.cyr`, `src/mathx_data.cyr`: kimiya 2.0.1's correctly rounded exp, expm1, ln, pow (38 functions, 32
+  tables) and pramana 2.0.1's log1p (6 functions), vendored by `scripts/vendor_mathx.py` (`--check` proves the
+  bytes). Every class-C math row (10,643) passes at 0 ulp on x86_64 ELF, PE and aarch64.
+- `src/f64.cyr`, `src/u64.cyr`: the probe-verified Rust-semantics helpers, out of `tests/` (gone:
+  `tests/parity_math.cyr`). `result` joined `[deps] stdlib`.
+- Gates 28 s, all green; coverage 2/2 public functions.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -75,17 +86,18 @@ M0 part 4 (2026-12-02), the probes (`scripts/probes/run.sh`, in `scripts/gates.s
 
 - **Rust spec**: `rust-old/` — 3,174 code lines in `src/` (8,839 lines with tests), 118 public functions and
   methods, 34 serde types; plus `rust-old/spec/` (hisab 1.4.0, kimiya 1.2.0 text).
-- **Cyrius port**: the scaffold (`src/main.cyr`, the `tests/jivanu.{tcyr,bcyr,fcyr}` stubs) and the generated
-  `src/constants.cyr` and `src/genetics_data.cyr`; no ported module yet (M1).
+- **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr`;
+  `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); the scaffold's `src/main.cyr` and test stubs.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported; ledger from M1).
 - Cyrius: the scaffold's smoke test.
-- Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, genetics_tables 298,
-  math 16,706 (C 11,796, B 1,148, A 3,762); `validate.py` agrees on every row.
-- Parity harness: 5,213 ok, 0 failed, 11,796 pending (class C, until M1's primitives); the same summary on x86_64
-  ELF, `--bounds`, PE (wine) and aarch64 (qemu).
+- Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
+  genetics_tables 298, math 15,553 (C 10,643, B 1,148, A 3,762); `validate.py` agrees on every row.
+- Parity harness: 15,918 ok, 0 failed, 0 pending — every class-C row at 0 ulp; the same summary on x86_64 ELF,
+  `--bounds`, PE (wine) and aarch64 (qemu).
+- Ported Rust tests: error.rs 5 of 7 (`tests/error.tcyr`, 17 assertions).
 - Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
@@ -97,9 +109,9 @@ M0 part 4 (2026-12-02), the probes (`scripts/probes/run.sh`, in `scripts/gates.s
 
 Declared in `cyrius.cyml`:
 
-- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math (result, fnptr, bayan join at M1)
+- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result (fnptr, bayan join at M1 parts 2–3)
 - optional — kimiya 2.0.1 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
-- test stdlib — assert, bench
+- test stdlib — assert, bench, overflow
 
 ## Consumers
 
@@ -108,6 +120,5 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M1 Foundation (port plan §6): `src/error.cyr` (`JVN_ERR_*`), the correctly rounded primitives (`src/mathx.cyr`,
-vendored; class C gated at 0 ulp), the helpers out of `tests/parity_math.cyr` into `src/`, the JSON writers and
-readers (with probe 7), the RK4 transcription, the LCG and samplers, `surface_parity.py` and `rust_test_ledger.py`.
+M1 part 2: `src/rng.cyr` (the LCG, Knuth, PTRS, `ln k!`; golden rows on the accurate model, the 7 rng.rs tests) and
+`src/numerics.cyr` (hisab 1.4.0's RK4, from kimiya's transcription). Part 3: JSON (with probe 7) and the ledgers.

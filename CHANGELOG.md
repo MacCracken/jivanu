@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - M0 part 4 (M0 done): the probes (`scripts/probes/run.sh`, gated in CI) — u64 streams on three targets, Poisson
   branch flips (none in 5·10⁷ draws), the simplex against exact rational arithmetic, callbacks and trajectory buffers
   without heap growth, the kimiya 2.0.1 bundle against kimiya 1.2.0's formulas — and eight upstream issue drafts.
+- M1 part 1: the error codes and validators (`src/error.cyr`); correctly rounded exp, expm1, ln, pow and log1p,
+  vendored from kimiya 2.0.1 and pramana 2.0.1 (`src/mathx.cyr`; every class-C golden row at 0 ulp on three
+  targets); Rust's f64 and u64 semantics (`src/f64.cyr`, `src/u64.cyr`).
 
 ## [1.1.0] - 2026-11-20
 

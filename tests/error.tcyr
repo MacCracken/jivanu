@@ -1,0 +1,88 @@
+# error.tcyr — error.rs's unit tests, ported (M1 part 1; the Rust-test ledger tracks each from M1 part 3).
+#
+# Five of error.rs's seven tests: test_error_display, test_validate_finite, test_validate_positive,
+# test_validate_non_negative, test_trajectory_capacity. The two serde roundtrips (test_error_serde_roundtrip,
+# test_all_variants_serde_roundtrip) need the JSON codecs and join with them (M1 part 3). The golden rows
+# (tests/golden/error.tsv) cover every validator and capacity edge; these keep the source's own cases.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/error.cyr"
+
+# test_error_display: the Display text without the payload (ADR 005 row 1), and the variant name.
+fn test_error_display() {
+    test_group("error: display");
+    var msg = jvn_error_message(JVN_ERR_INVALID_CONCENTRATION);
+    assert(streq(msg, "invalid concentration"), "InvalidConcentration displays as 'invalid concentration'");
+    var name = jvn_error_name(JVN_ERR_INVALID_CONCENTRATION);
+    assert(streq(name, "InvalidConcentration"), "its name");
+    var other = jvn_error_name(99);
+    assert(streq(other, "Unknown"), "a value that is no code");
+    return 0;
+}
+
+# test_validate_finite.
+fn test_validate_finite() {
+    test_group("error: validate_finite");
+    var z: f64 = 0.0;
+    var nan: f64 = z / z;
+    assert_eq(_jvn_validate_finite(1.0), JVN_ERR_NONE, "1.0 is finite");
+    assert_eq(_jvn_validate_finite(nan), JVN_ERR_COMPUTATION_ERROR, "NaN is not");
+    return 0;
+}
+
+# test_validate_positive.
+fn test_validate_positive() {
+    test_group("error: validate_positive");
+    var z: f64 = 0.0;
+    var inf: f64 = 1.0 / z;
+    assert_eq(_jvn_validate_positive(1.0), JVN_ERR_NONE, "1.0 is positive");
+    assert_eq(_jvn_validate_positive(0.0), JVN_ERR_COMPUTATION_ERROR, "0.0 is not");
+    assert_eq(_jvn_validate_positive(inf), JVN_ERR_COMPUTATION_ERROR, "+inf is not finite");
+    return 0;
+}
+
+# test_validate_non_negative.
+fn test_validate_non_negative() {
+    test_group("error: validate_non_negative");
+    var z: f64 = 0.0;
+    var nan: f64 = z / z;
+    var tiny: f64 = 0x81A56E1FC2F8F359;
+    assert_eq(_jvn_validate_non_negative(0.0), JVN_ERR_NONE, "0.0 is non-negative");
+    assert_eq(_jvn_validate_non_negative(tiny), JVN_ERR_COMPUTATION_ERROR, "-1e-300 is negative");
+    assert_eq(_jvn_validate_non_negative(nan), JVN_ERR_COMPUTATION_ERROR, "NaN is not finite");
+    return 0;
+}
+
+# test_trajectory_capacity.
+fn test_trajectory_capacity() {
+    test_group("error: trajectory_capacity");
+    var t0, v0 = _jvn_trajectory_capacity(0);
+    assert_eq(is_ok(t0), 1, "0 steps: Ok");
+    assert_eq(v0, 1, "0 steps: 1 point");
+    var t1, v1 = _jvn_trajectory_capacity(10);
+    assert_eq(is_ok(t1), 1, "10 steps: Ok");
+    assert_eq(v1, 11, "10 steps: 11 points");
+    var t2, v2 = _jvn_trajectory_capacity(0xFFFFFFFFFFFFFFFF);
+    assert_eq(is_ok(t2), 0, "usize::MAX steps: Err");
+    assert_eq(v2, JVN_ERR_COMPUTATION_ERROR, "a ComputationError");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_error_display();
+    test_validate_finite();
+    test_validate_positive();
+    test_validate_non_negative();
+    test_trajectory_capacity();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

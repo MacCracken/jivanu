@@ -188,3 +188,18 @@ The same results as rasayan's at 6.7.18: 8 diagnostics on the flagged traps; at 
 CLAUDE.md's f64 rules stand as written.
 
 ### Probe 7: JSON — moved to M1's JSON part (the writers and the vendored printer it measures arrive there).
+
+## 4. M1 Foundation
+
+### 4a. Part 1: errors and the correctly rounded primitives (2026-12-02)
+
+- `scripts/vendor_mathx.py` copies kimiya 2.0.1's closure of exp, expm1, ln and pow (38 functions, 32 tables) and
+  pramana 2.0.1's log1p (6 functions) into `src/mathx.cyr` / `src/mathx_data.cyr`, renamed (`_jvn_km_`, `_jvn_pmn_`);
+  `--check` re-derives both files from the tags byte for byte.
+- The parity harness gates every class-C row at **0 ulp**: exp 2,374, ln 2,452, exp_m1 1,575, ln_1p 1,618, powf 2,624
+  — all bit-identical to MPFR, with one summary line across x86_64 ELF, ELF `--bounds`, PE and aarch64 (15,918 rows
+  ok, 0 pending). The stdlib shadow lines keep §2b's 50 / 2 one-ulp differences on x86_64.
+- error.tsv (62 rows) through `src/error.cyr`; `tests/error.tcyr` ports 5 of error.rs's 7 tests (17 assertions).
+- A program linking kimiya's bundle and jivanu's `[lib.kimiya]` holds 132,040 bytes of static data (two copies of the
+  same tables), past the compiler's 128 KiB advisory, which neither reaches alone: probe 6 allows that advisory and no
+  other warning (the ganita addendum records it).

@@ -2,6 +2,7 @@
 # these digests are. Its values are correctly rounded, so they do not depend on the host's libm or
 # MPFR version: a mismatch is a changed generator, a changed spec reading, or an incorrect library.
 3a9350f8d2c0c7e4cd84eb5ce4a7755712a6de4982fde8c0d638e9823b9a5541  constants.tsv
+53b578d372fad531daf0f77dc55cb391b1504645f4982f51a82a9a15927413b0  error.tsv
 338009bc018ec7f7aebfb156f45982b3c88b61f2413b373d28b2cfc8c57a92b4  genetics_tables.tsv
-5cfead4123ae2c7937776286ad671e630416cd5cce3635935f828934daba466d  math.tsv
-fb82c6e332fe3cf91b980820be1384857e518d7916d0b1c28298c53fa8e34bc8  modules.txt
+64767c0df1ff3cbce9acecfa974b2fff0cd638ac615c79dbd0220213f9cbb767  math.tsv
+854d7c0b893186d5c4179af4ff312d5787cfd921ef91155457e07a3cb2081266  modules.txt

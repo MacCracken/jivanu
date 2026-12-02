@@ -66,6 +66,9 @@ jobs:
       - name: Generated tables compile to their literals (x86_64 ELF; scripts/gates.sh adds aarch64 and PE)
         run: python3 -I -B scripts/oracle/probe_tables.py .
 
+      - name: Vendored primitives current (src/mathx*.cyr; unverified without ../kimiya and ../pramana)
+        run: python3 -I -B scripts/vendor_mathx.py . --check
+
       - name: Math check (M0 step 4; port-parity.md §0)
         run: |
           cyrius build scripts/probes/p0_math.cyr build/p0_math

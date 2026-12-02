@@ -62,6 +62,8 @@ PAT='check:|differs|missing' run python3 -I -B scripts/oracle/gen.py --check .
 PAT='rows|disagree|validate:' TAILN=6 run python3 -I -B scripts/oracle/validate.py .
 PAT='digest|differs|missing' run python3 -I -B scripts/oracle/gen.py --digests .
 PAT='cells|differ|failed' run python3 -I -B scripts/oracle/probe_tables.py . --all-targets
+# The vendored primitives are kimiya 2.0.1's and pramana 2.0.1's, renamed (src/mathx*.cyr; ADR 006).
+PAT='vendor_mathx|stale|unverified' run python3 -I -B scripts/vendor_mathx.py . --check
 math_check() {
     cyrius build scripts/probes/p0_math.cyr build/p0_math || return 1
     ./build/p0_math > build/p0_math.out || return 1

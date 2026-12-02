@@ -1,0 +1,77 @@
+# u64.cyr — Rust's u64 semantics on i64 words (port plan §2.2, §7.1; port-parity.md §0; probe 1).
+#
+# The spec's populations, Poisson counts and LCG state are u64. Cyrius words are i64: `*` and `+` wrap exactly as
+# `wrapping_mul` / `wrapping_add` and `>>` is the logical shift, so bit-level code ports as is; compares, saturation and
+# conversions go through these helpers. Never the stdlib's `+|` / `-|` / `*|` (they clamp to i64), `f64_from` on a u64
+# (signed), or `f64_to` for `as u64` (signed truncation). Verified by the math check (p0) and replayed by the parity
+# harness against every u64 `math` row. A u64 travels as its bit pattern in an i64 word.
+
+# 1 if a < b as u64 values, else 0: flipping both sign bits turns the unsigned order into the signed one.
+#must_use
+#pure
+fn _jvn_u64_lt(a, b): i64 {
+    return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000);
+}
+
+# a + b, saturating at u64::MAX. Mirrors `u64::saturating_add`.
+#must_use
+#pure
+fn _jvn_u64_sat_add(a, b): i64 {
+    var s = a + b;
+    if (_jvn_u64_lt(s, a)) { return -1; }
+    return s;
+}
+
+# a − b, saturating at 0. Mirrors `u64::saturating_sub`.
+#must_use
+#pure
+fn _jvn_u64_sat_sub(a, b): i64 {
+    if (_jvn_u64_lt(a, b)) { return 0; }
+    return a - b;
+}
+
+# a · b, saturating at u64::MAX: the product overflows exactly when its unsigned high word is non-zero. Mirrors
+# `u64::saturating_mul`.
+#must_use
+#pure
+fn _jvn_u64_sat_mul(a, b): i64 {
+    if (mulh64(a, b) != 0) { return -1; }
+    return a * b;
+}
+
+# |x| of an i64 as a u64; i64::MIN gives 2^63. Mirrors `i64::unsigned_abs`.
+#must_use
+#pure
+fn _jvn_unsigned_abs(x): i64 {
+    if (x < 0) { return 0 - x; }
+    return x;
+}
+
+# The u64 x as an f64, rounded to nearest even. Below 2^63 the signed conversion is the same; at or above it, halve
+# with the lost bit kept as a sticky bit (so the one rounding is still correct), convert, and double (exact). Mirrors
+# `u64 as f64`.
+#must_use
+#pure
+fn _jvn_u64_to_f64(x): f64 {
+    if (x >= 0) {
+        var s: f64 = f64_from(x);
+        return s;
+    }
+    var half = (x >> 1) | (x & 1);
+    var h: f64 = f64_from(half);
+    var r: f64 = h + h;
+    return r;
+}
+
+# Rust's saturating `x as u64`, as a u64 bit pattern: NaN and anything below 1 give 0, 2^64 and above give u64::MAX,
+# and [2^63, 2^64) goes through x − 2^63 (exact there) with the top bit set. Mirrors `f64 as u64`.
+#must_use
+#pure
+fn _jvn_f64_to_u64(x: f64): i64 {
+    if (x != x) { return 0; }
+    if (x <= -1.0) { return 0; }
+    if (x < 9223372036854775808.0) { return f64_to(x); }
+    if (x >= 18446744073709551616.0) { return -1; }
+    var y: f64 = x - 9223372036854775808.0;
+    return f64_to(y) | 0x8000000000000000;
+}

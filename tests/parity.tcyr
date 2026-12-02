@@ -10,30 +10,58 @@
 # once its primitive exists; a zero carries the reference's sign in every class); FAILED; measured (class C with no
 # bound yet); accepted (an ADR 005 row; none yet); pending (no Cyrius code for it yet).
 #
-# What is wired up at M0 step 7:
+# What is wired up (M1 part 1):
 # - `const` rows: src/constants.cyr (generated), by Rust name;
+# - error: src/error.cyr — the variant names, the validators and trajectory_capacity;
 # - genetics_tables: answered from src/genetics_data.cyr's columns, applying each Rust function's rule to the generated
 #   data here (the codon index, the upper-casing lookup, the enum names), so every cell is compared through the
 #   source's rule; at M4 these rows move to the ported `jvn_*` functions;
-# - math: classes A and B on the Rust-semantics helpers (tests/parity_math.cyr, the probe-verified forms; src/ at M1),
-#   sqrt on the correctly rounded builtin, floor and abs on the builtins. Class C (exp, ln, exp_m1, ln_1p, powf,
-#   log10) is pending until M1 vendors the correctly rounded primitives; the stdlib's f64_exp and f64_ln are recorded
-#   as ungated shadow lines meanwhile (port-parity.md §2).
+# - math: classes A and B on src/f64.cyr and src/u64.cyr (the probe-verified forms), sqrt on the correctly rounded
+#   builtin, floor and abs on the builtins; class C (exp, exp_m1, ln, ln_1p, powf) on src/mathx.cyr's vendored
+#   correctly rounded primitives, gated at 0 ulp. The stdlib's f64_exp and f64_ln stay as ungated shadow lines, the
+#   baseline of port-parity.md §2b.
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/error.cyr"
 include "src/genetics_data.cyr"
-include "tests/parity_math.cyr"
 include "tests/parity_core.cyr"
 
-# The JivanuError variant names, by ADR 005 row 1's codes (src/error.cyr's JVN_ERR_* from M1).
+# The Rust variant name of a JVN_ERR_* code (src/error.cyr).
 #must_use
 fn _par_error_name(code): i64 {
-    if (code == 1) { return "InvalidConcentration"; }
-    if (code == 2) { return "InvalidRate"; }
-    if (code == 3) { return "SimulationFailed"; }
-    if (code == 4) { return "ComputationError"; }
-    return "UnknownError";
+    var name = jvn_error_name(code);
+    return name;
+}
+
+# ── error ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The error rows: the variant names by code, the validators (Ok(()) is no output), trajectory_capacity.
+fn _par_error(fp, fl): i64 {
+    if (_par_eq(fp, fl, "enum JivanuError") == 1) {
+        var name = jvn_error_name(_par_in(0));
+        _par_got_text(name, strlen(name));
+        return 1;
+    }
+    var x: f64 = _par_in(0);
+    var e = 0 - 1;
+    if (_par_eq(fp, fl, "error::validate_finite") == 1) { e = _jvn_validate_finite(x); }
+    if (_par_eq(fp, fl, "error::validate_positive") == 1) { e = _jvn_validate_positive(x); }
+    if (_par_eq(fp, fl, "error::validate_non_negative") == 1) { e = _jvn_validate_non_negative(x); }
+    if (e >= 0) {
+        if (e != JVN_ERR_NONE) { _par_got_err(e); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "error::trajectory_capacity") == 1) {
+        var t, v = _jvn_trajectory_capacity(_par_in(0));
+        if (is_ok(t) == 1) { _par_got_i(v); } else { _par_got_err(v); }
+        return 1;
+    }
+    return 0;
 }
 
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -209,7 +237,7 @@ fn _par_genetics_tables(fp, fl): i64 {
 
 # ── math ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The math rows: classes A and B on the helpers and builtins; class C pending until M1's primitives.
+# The math rows: class C on the vendored primitives, classes A and B on the helpers and builtins.
 fn _par_math(fp, fl): i64 {
     if (_par_eq(fp, fl, "f64::sum") == 1) {
         var n = _par_in(0);
@@ -222,10 +250,15 @@ fn _par_math(fp, fl): i64 {
     var x: f64 = _par_in(0);
     var y: f64 = 0.0;
     if (_par_in_n > 1) { y = _par_in(1); }
+    if (_par_eq(fp, fl, "f64::exp") == 1) { var c1: f64 = _jvn_km_cr_exp(x); _par_got_f(c1); return 1; }
+    if (_par_eq(fp, fl, "f64::exp_m1") == 1) { var c2: f64 = _jvn_km_cr_expm1(x); _par_got_f(c2); return 1; }
+    if (_par_eq(fp, fl, "f64::ln") == 1) { var c3: f64 = _jvn_km_cr_ln(x); _par_got_f(c3); return 1; }
+    if (_par_eq(fp, fl, "f64::ln_1p") == 1) { var c4: f64 = _jvn_pmn_cr_log1p(x); _par_got_f(c4); return 1; }
+    if (_par_eq(fp, fl, "f64::powf") == 1) { var c5: f64 = _jvn_km_cr_pow(x, y); _par_got_f(c5); return 1; }
     if (_par_eq(fp, fl, "f64::sqrt") == 1) { var r1: f64 = f64_sqrt(x); _par_got_f(r1); return 1; }
     if (_par_eq(fp, fl, "f64::powi") == 1) {
         if (_par_in(1) != 2) { return 0 - 1; }
-        var r2: f64 = x * x;
+        var r2: f64 = _jvn_powi(x, 2);
         _par_got_f(r2);
         return 1;
     }
@@ -257,13 +290,14 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(fp, fl, "const") == 1) { return _par_const(); }
     if (_par_eq(mp, ml, "math") == 1) { return _par_math(fp, fl); }
     if (_par_eq(mp, ml, "genetics_tables") == 1) { return _par_genetics_tables(fp, fl); }
+    if (_par_eq(mp, ml, "error") == 1) { return _par_error(fp, fl); }
     return 0;
 }
 
-# Class-C bounds: none until M1's correctly rounded primitives (then 0 for each).
+# Class-C bounds: 0 ulp for every function on the correctly rounded primitives (ADR 006); none other has class C yet.
 #must_use
 fn _par_c_bound(fp, fl): i64 {
-    return 0 - 1;
+    return 0;
 }
 
 # No ADR 005 row accepts a divergent row yet.
@@ -284,8 +318,8 @@ fn _par_accepted_bits(adr): i64 {
     return 0;
 }
 
-# The stdlib's exp and ln beside the pending class-C rows, never gated: port-parity.md §2's baseline (x87 on x86_64,
-# the polyfills on aarch64, so these lines differ by target and the gates compare the rest).
+# The stdlib's exp and ln beside the class-C rows, never gated: port-parity.md §2b's baseline (x87 on x86_64, the
+# polyfills on aarch64, so these lines differ by target and the gates compare the rest).
 fn _par_shadows(mp, ml, fp, fl, cls) {
     if (_par_eq(mp, ml, "math") != 1) { return 0; }
     var x: f64 = _par_in(0);

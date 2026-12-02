@@ -3,8 +3,8 @@ special values and the ranges its call sites use (M0 step 5). The parity harness
 against the port's primitives and `_jvn_*` helpers.
 
 Classes and references (ADR 006):
-- C — `f64::exp`, `ln`, `exp_m1`, `ln_1p`, `powf`, and `log10` (kimiya 1.2.0's pH, `[lib.kimiya]`): the correctly
-  rounded value, MPFR (mpfr.py).
+- C — `f64::exp`, `ln`, `exp_m1`, `ln_1p`, `powf`: the correctly rounded value, MPFR (mpfr.py). `log10` is kimiya's
+  (its pH function, `[lib.kimiya]`), not jivanu's: probe 6 checks it end to end (M1 part 1).
 - B — `f64::sqrt` (correctly rounded, IEEE), `f64::powi(x, 2)` (`x * x`, rustc's inline expansion).
 - A — floor, abs, max, min, clamp, is_nan, is_finite, negation, `.sum()` (seeded at -0.0), `f64 as u64`
   (saturating), `u64 as f64` (round to nearest even), u64 saturating add / sub / mul, `i64::unsigned_abs`: Rust's
@@ -184,21 +184,6 @@ def _powf(m):
             xs.add(B(r.log_between(1e-8, 1e8, mpfr.exp, mpfr.log)), B(n))
     for (xb, yb) in xs.items:
         m.row("f64::powf", "C", [g.fb(xb), g.fb(yb)], [out_f(mpfr.pow(F(xb), F(yb)))])
-
-
-def _log10(m):
-    # kimiya 1.2.0's ph_from_h_concentration: -[H+].log10(), [lib.kimiya] (h_concentration_to_growth_modifier).
-    xs = Inputs()
-    for b in SPECIAL:
-        xs.add(b)
-    for k in range(-323, 309):
-        xs.add(B(float(f"1e{k}")))
-    r = g.XorShift64Star(0x10)
-    for _ in range(300):
-        xs.add(B(r.log_between(1e-14, 10.0, mpfr.exp, mpfr.log)))
-    for _ in range(200):
-        xs.add(B(r.log_between(1e-300, 1e300, mpfr.exp, mpfr.log)))
-    unary_c(m, "f64::log10", mpfr.log10, xs)
 
 
 # ── class B ──────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -387,7 +372,7 @@ def _sum(m):
 
 def emit():
     m = g.Module("math")
-    for part in (_exp, _ln, _exp_m1, _ln_1p, _powf, _log10, _sqrt, _powi, _floor_abs_neg, _max_min, _clamp,
+    for part in (_exp, _ln, _exp_m1, _ln_1p, _powf, _sqrt, _powi, _floor_abs_neg, _max_min, _clamp,
                  _predicates, _casts, _u64_ops, _sum):
         part(m)
     return m

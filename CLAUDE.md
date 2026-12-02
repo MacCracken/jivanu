@@ -44,6 +44,7 @@ python3 -I -B scripts/oracle/gen.py --write .           # write the golden corpu
 python3 -I -B scripts/oracle/gen.py --check .           # regenerate in memory; data files byte-identical
 python3 -I -B scripts/oracle/gen.py --digests .         # the corpus matches scripts/oracle/digests.txt
 python3 -I -B scripts/oracle/validate.py .              # every golden row against its second, independent model
+python3 -I -B scripts/vendor_mathx.py . --check        # src/mathx*.cyr are kimiya's and pramana's tags, renamed
 ```
 
 

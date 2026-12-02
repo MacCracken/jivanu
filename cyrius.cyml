@@ -12,9 +12,9 @@ output = "build/jivanu"
 
 # The stdlib leaves the code calls (port plan §4 step 3). A leaf joins with its first caller, so the list never names
 # a module nothing uses: math with the math check (M0 step 4, scripts/probes/p0_math.cyr) and the Rust-semantics
-# helpers; result, fnptr and bayan (the JSON readers, ADR 007) join at M1.
+# helpers; result with src/error.cyr (M1 part 1); fnptr and bayan (the JSON readers, ADR 007) at their M1 parts.
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math", "result"]
 
 # kimiya for [lib.kimiya] (port plan P7; rasayan's optional-dependency pattern for bote): the four chemistry bridges
 # call arrhenius_rate, ph_from_h_concentration and half_life_first_order (kimiya 2.0.1's Cyrius names, unprefixed,
@@ -35,10 +35,16 @@ chemistry = ["kimiya"]
 
 # The science bundle, dist/jivanu.cyr (`cyrius distlib`), in dependency order; no src/ file includes another (port plan
 # P6, P7). Each module joins at its milestone, its data file ahead of it. Since M0 step 6: the generated constants and
-# the genetics tables (scripts/oracle/gen.py; never edited by hand).
+# the genetics tables (scripts/oracle/gen.py; never edited by hand). Since M1 part 1: the vendored correctly rounded
+# primitives (scripts/vendor_mathx.py; tables first), Rust's f64 and u64 semantics, and the error codes.
 [lib]
 modules = [
     "src/constants.cyr",
+    "src/mathx_data.cyr",
+    "src/mathx.cyr",
+    "src/f64.cyr",
+    "src/u64.cyr",
+    "src/error.cyr",
     "src/genetics_data.cyr",
 ]
 
@@ -48,6 +54,11 @@ modules = [
 [lib.kimiya]
 modules = [
     "src/constants.cyr",
+    "src/mathx_data.cyr",
+    "src/mathx.cyr",
+    "src/f64.cyr",
+    "src/u64.cyr",
+    "src/error.cyr",
     "src/genetics_data.cyr",
 ]
 

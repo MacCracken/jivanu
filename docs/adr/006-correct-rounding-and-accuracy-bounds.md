@@ -46,6 +46,23 @@ bound the algorithm itself.
 | Poisson samplers, SSA | exact pmf; analytic pure-death mean | goodness of fit at fixed seeds; moments | M1, M6 |
 | Literature values | `tests/validation.rs` | as the Rust tests | every milestone |
 
+## Amendment (M1 part 1, 2026-12-02): the primitives as built
+
+- **Source.** Item 1's primitives are vendored from the root of their lineage, **kimiya 2.0.1** (tag `2.0.1`,
+  `9cb3936`, `src/mathx.cyr` and `src/mathx_data.cyr`), not rasayan's copy (kimiya → ushma → rasayan): the dependency
+  closure of `_km_cr_exp`, `_km_cr_expm1`, `_km_cr_ln`, `_km_cr_pow` (38 functions, 32 tables), plus **pramana
+  2.0.1**'s `log1p` (tag `2.0.1`, `4a3d02e`, `src/crmath_ext.cyr`, 6 functions), which is built on kimiya's ln core
+  under pramana's names for it. One lineage, both read from git tags, as pramana's own `scripts/vendor_crmath.py`.
+- **Names.** kimiya's `_km_` → `_jvn_km_` (`_jvn_km_cr_exp` …), pramana's `_pmn_` → `_jvn_pmn_`
+  (`_jvn_pmn_cr_log1p`), so the origin shows and nothing collides with jivanu's own helpers or with kimiya's bundle in
+  `[lib.kimiya]`. The Rust-semantics helpers are jivanu's: `src/f64.cyr` and `src/u64.cyr`.
+- **Verification.** `scripts/vendor_mathx.py . --check` proves both files are the tags' text, renamed, byte for byte.
+  The 10,643 class-C `math` rows (exp, exp_m1, ln, ln_1p, powf) pass at **0 ulp** on x86_64 ELF, PE and aarch64. No
+  separate dense MPFR sweep is run here: the code is kimiya's and pramana's unchanged, and their own sweeps cover it
+  (kimiya ADR 0006; pramana `scripts/crverify/`).
+- **log10.** kimiya's `ph_from_h_concentration` calls `log10` inside kimiya, not jivanu: its rows left `math.tsv`, and
+  probe 6 checks kimiya's function end to end (2,018 calls, identical to the accurate value).
+
 ## Consequences
 
 - **Positive** — results are the best binary64 can hold and identical on every target; the references show the

@@ -10,3 +10,8 @@ value on **50 of 2,374** golden rows on x86_64 (x87) and **159** on aarch64 (the
 2,452. Within 1 ulp everywhere, but target-dependent. ganita's `_gn_expm1` / `_gn_log1p` are private fdlibm ports. A
 public correctly rounded tier in ganita covering **exp, expm1, ln, log1p, log10, pow** (and sin/cos/hypot as filed)
 would serve all six projects.
+
+**The duplication shows at link time too (jivanu M1 part 1).** A program that links kimiya's bundle and jivanu's
+`[lib.kimiya]` carries two copies of the same MPFR tables (kimiya's `_KM_CR_*`, jivanu's `_JVN_KM_CR_*`): 132,040
+bytes of static data, just past the compiler's 128 KiB advisory (`large static data … consider alloc()`), which
+neither bundle reaches alone. One shared tier would hold one copy.

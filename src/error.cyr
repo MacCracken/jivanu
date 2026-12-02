@@ -1,0 +1,98 @@
+# error.cyr — jivanu's error codes and validators (port of rust-old/src/error.rs; ADR 005 row 1).
+#
+# A fallible jivanu function returns a value-form Result whose Err payload is one of these codes:
+# `var t, v = f(..); if (is_err_result(t) == 1) { .. v is the code .. }`. The golden token `E:ComputationError` is
+# JVN_ERR_COMPUTATION_ERROR: JVN_ERR_ + snake(variant), as kimiya's. The first four follow Rust's variant order; the
+# rest are the port's own (a buffer too small for a result, an allocation that failed, a JSON document refused), and
+# the list is append-only (the Cyrius form of #[non_exhaustive]). Every Rust variant carries a String that restates
+# the caller's input, so no detail travels with the code; jvn_error_message(code) gives the fixed text.
+
+enum JvnError {
+    JVN_ERR_NONE = 0;
+    JVN_ERR_INVALID_CONCENTRATION = 1;
+    JVN_ERR_INVALID_RATE = 2;
+    JVN_ERR_SIMULATION_FAILED = 3;
+    JVN_ERR_COMPUTATION_ERROR = 4;
+    JVN_ERR_BUFFER_TOO_SMALL = 5;
+    JVN_ERR_OUT_OF_MEMORY = 6;
+    JVN_ERR_DESERIALIZE = 7;
+}
+
+# The variant name of an error code (`"ComputationError"`), "None" for JVN_ERR_NONE, or "Unknown" for a value that is
+# no code. The port's own codes are named as the port names them.
+#must_use
+fn jvn_error_name(code): i64 {
+    match code {
+        JVN_ERR_NONE => { return "None"; }
+        JVN_ERR_INVALID_CONCENTRATION => { return "InvalidConcentration"; }
+        JVN_ERR_INVALID_RATE => { return "InvalidRate"; }
+        JVN_ERR_SIMULATION_FAILED => { return "SimulationFailed"; }
+        JVN_ERR_COMPUTATION_ERROR => { return "ComputationError"; }
+        JVN_ERR_BUFFER_TOO_SMALL => { return "BufferTooSmall"; }
+        JVN_ERR_OUT_OF_MEMORY => { return "OutOfMemory"; }
+        JVN_ERR_DESERIALIZE => { return "Deserialize"; }
+        _ => { return "Unknown"; }
+    }
+    return "Unknown";
+}
+
+# The error's Display text without its payload: thiserror's message up to the `: {0}` (`"computation error"` for
+# `computation error: steps must be > 0`). "no error" for JVN_ERR_NONE and "unknown error" for a value that is no code.
+#must_use
+fn jvn_error_message(code): i64 {
+    match code {
+        JVN_ERR_NONE => { return "no error"; }
+        JVN_ERR_INVALID_CONCENTRATION => { return "invalid concentration"; }
+        JVN_ERR_INVALID_RATE => { return "invalid rate"; }
+        JVN_ERR_SIMULATION_FAILED => { return "simulation failed"; }
+        JVN_ERR_COMPUTATION_ERROR => { return "computation error"; }
+        JVN_ERR_BUFFER_TOO_SMALL => { return "buffer too small"; }
+        JVN_ERR_OUT_OF_MEMORY => { return "out of memory"; }
+        JVN_ERR_DESERIALIZE => { return "deserialize error"; }
+        _ => { return "unknown error"; }
+    }
+    return "unknown error";
+}
+
+# JVN_ERR_NONE if x is finite, else JVN_ERR_COMPUTATION_ERROR. Mirrors error.rs's `validate_finite`; a caller writes
+# Rust's `validate_finite(x, ..)?` as `var e = _jvn_validate_finite(x); if (e != 0) { return Err(e); }`.
+#must_use
+#pure
+fn _jvn_validate_finite(x: f64): i64 {
+    if (_jvn_is_finite(x) == 1) { return JVN_ERR_NONE; }
+    return JVN_ERR_COMPUTATION_ERROR;
+}
+
+# JVN_ERR_NONE if x is finite and > 0, else JVN_ERR_COMPUTATION_ERROR (finiteness first, as Rust). Mirrors
+# `validate_positive`.
+#must_use
+#pure
+fn _jvn_validate_positive(x: f64): i64 {
+    var e = _jvn_validate_finite(x);
+    if (e != JVN_ERR_NONE) { return e; }
+    if (x > 0.0) { return JVN_ERR_NONE; }
+    return JVN_ERR_COMPUTATION_ERROR;
+}
+
+# JVN_ERR_NONE if x is finite and >= 0 (-0 included), else JVN_ERR_COMPUTATION_ERROR. Mirrors `validate_non_negative`.
+#must_use
+#pure
+fn _jvn_validate_non_negative(x: f64): i64 {
+    var e = _jvn_validate_finite(x);
+    if (e != JVN_ERR_NONE) { return e; }
+    if (x >= 0.0) { return JVN_ERR_NONE; }
+    return JVN_ERR_COMPUTATION_ERROR;
+}
+
+# The spec's ceiling on a trajectory's point count: `isize::MAX as usize / 64` (error.rs's `trajectory_capacity`).
+const _JVN_TRAJECTORY_MAX_POINTS = 144115188075855871;
+
+# Ok(steps + 1), the point count of a trajectory of `steps` steps (a u64: a negative word is a count past 2^63), or
+# Err(JVN_ERR_COMPUTATION_ERROR) when steps + 1 overflows or passes _JVN_TRAJECTORY_MAX_POINTS. Mirrors error.rs's
+# `trajectory_capacity`: an absurd request is refused before any allocation.
+#must_use
+fn _jvn_trajectory_capacity(steps): Result {
+    var n = steps + 1;
+    if (n == 0 || _jvn_u64_lt(_JVN_TRAJECTORY_MAX_POINTS, n) == 1) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    return Ok(n);
+}

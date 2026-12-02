@@ -32,8 +32,9 @@ accepted as written:
   binary anywhere. The corpus is generated (CI and locally) and never committed; its digests are.
 - **P4 Independent accuracy references** (exact rational LP, closed forms and high-precision ODE solutions, exact
   Poisson pmfs, literature values) with fixed bounds, recorded in ADR 006.
-- **P5 Correctly rounded primitives** vendored as `_jvn_cr_*` (exp, expm1, ln, pow from rasayan's mathx; log1p from
-  pramana's crmath_ext), unless upstream hosts a shared set at the pin; Rust's NaN semantics for min/max/clamp.
+- **P5 Correctly rounded primitives** vendored (exp, expm1, ln, pow; log1p from pramana's crmath_ext), unless upstream
+  hosts a shared set at the pin; Rust's NaN semantics for min/max/clamp. As built: ADR 006's amendment (kimiya 2.0.1
+  directly, `_jvn_km_cr_*`, `_jvn_pmn_cr_log1p`).
 - **P6 Both integrators in every bundle**: Rust names stay forward Euler, `jvn_*_rk4` twins give the `hisab` build;
   hisab 1.4.0's RK4 is transcribed (from kimiya's transcription), with no hisab dependency.
 - **P7 Profiles**: `[lib]` and the additive `[lib.kimiya]` on an optional kimiya 2.0.1.

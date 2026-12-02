@@ -39,6 +39,8 @@ CLASS = {
     "AminoAcid::three_letter": "A", "AminoAcid::full_name": "A", "AminoAcid::molecular_weight": "A",
     "AminoAcid::charge_class": "A", "AminoAcid::hydrophobicity": "A", "AminoAcid::isoelectric_point": "A",
     "translate_codon_to_aa": "A", "AminoAcid::from_one_letter": "A",
+    "enum JivanuError": "A", "error::validate_finite": "A", "error::validate_positive": "A",
+    "error::validate_non_negative": "A", "error::trajectory_capacity": "A",
 }
 
 
@@ -645,6 +647,34 @@ def check_data_files(root):
     return len(bad)
 
 
+def check_error(root, rows):
+    """error.rs re-read: the variant order, the validators' rules and trajectory_capacity's ceiling, from the text."""
+    text = (root / "rust-old" / "src" / "error.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+    enum = text[text.index("pub enum JivanuError"):].split("\n}")[0]
+    names = [l.strip().split("(")[0] for l in enum.splitlines() if l.strip().endswith("(String),")]
+    ceiling = (2 ** 63 - 1) // 64 if "isize::MAX as usize / 64" in text else None
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn == "enum JivanuError":
+            ok = outs == ["s:" + names[tok_i(ins[0]) - 1]]
+        elif fn.startswith("error::validate_"):
+            b = tok_f(ins[0])
+            x = fbits(b)
+            good = not is_nan_bits(b) and not is_inf_bits(b) and {
+                "error::validate_finite": True, "error::validate_positive": x > 0,
+                "error::validate_non_negative": x >= 0}[fn]
+            ok = outs == ([] if good else ["E:ComputationError"])
+        elif fn == "error::trajectory_capacity":
+            n = tok_i(ins[0]) + 1
+            ok = outs == ([f"i:{n}"] if n < 2 ** 64 and ceiling and n <= ceiling else ["E:ComputationError"])
+        else:
+            ok = False
+        if not ok:
+            print(f"  FAILED error: {fn} {' '.join(ins)} -> {' '.join(outs)}")
+            bad += 1
+    return bad
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -675,6 +705,8 @@ def main(argv):
             bad += check_constants(root, rows)
         if name == "genetics_tables":
             bad += check_genetics_tables(root, rows)
+        if name == "error":
+            bad += check_error(root, rows)
         total_bad += bad
         print(f"{name}: {len(rows)} rows, {len(rows) - sum(v[1] for v in tally.values())} agree, {bad} disagree")
         for (fn, cls), (ok, ko) in sorted(tally.items()):
