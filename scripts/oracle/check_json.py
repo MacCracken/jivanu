@@ -11,8 +11,8 @@ Independent of model_json.py (the emitter's model): nothing here calls `repr`, `
 - Reading: a hand-written RFC 8259 parser over the bytes (strict grammar, escapes and surrogate pairs decoded, a raw
   control byte refused, a lone surrogate or invalid UTF-8 marked on the string), numbers kept exact and rounded to
   binary64 here (nearest, ties to even, with subnormals and overflow), then serde's derive rules by type.
-- The port's view from the same parse: bayan's ADR 007 limits (an integer literal outside i64 anywhere refuses the
-  document; an integer `-0` is +0) and ADR 005 row 11 (a JivanuError reader also takes the port's own three variant
+- The port's view from the same parse: bayan's ADR 007 limits (an integer literal outside i64 anywhere, or a key
+  repeated in any object, refuses the document; an integer `-0` is +0) and ADR 005 row 11 (a JivanuError reader also takes the port's own three variant
   names). A golden row's note names the port's tokens, and which ADR, exactly where that view differs.
 """
 import math
@@ -178,6 +178,7 @@ class Parser:
         self.d = data
         self.i = 0
         self.ints = []            # every integer literal, read or not (bayan's view)
+        self.repeated = False     # a key repeated in some object (bayan refuses the document)
 
     def ws(self):
         while self.i < len(self.d) and self.d[self.i] in WS:
@@ -237,6 +238,8 @@ class Parser:
             self.ws()
             self.eat(b":")
             self.ws()
+            if any(m[0].raw == k.raw for m in members):
+                self.repeated = True
             members.append((k, self.value(depth + 1)))
             self.ws()
             c = self.peek()
@@ -437,7 +440,8 @@ def read(ty, doc, port, own=False):
     try:
         p = Parser(doc)
         v = p.document()
-        if port and any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63) for n in p.ints):
+        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
+                                       for n in p.ints)):
             return ["E:Deserialize"]
         return rd(ty, v, port, own)
     except Bad:
@@ -533,3 +537,38 @@ def check(root, path):
             if bad <= 5:
                 print(f"  FAILED json: {fn} {' '.join(ins)[:80]} -> {' '.join(outs)[:80]}")
     return n, bad, limits
+
+
+def read_struct(fields, doc, port):
+    """A struct by serde's derive rules on this parser: an object by name (unknown fields skipped, a repeated known
+    field or a key that is not UTF-8 refused, every field required) or an array of exactly the field count; fields
+    [(name, kind)], kind f64 or u64. Its tokens, or E:Deserialize."""
+    try:
+        p = Parser(doc)
+        v = p.document()
+        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
+                                       for n in p.ints)):
+            return ["E:Deserialize"]
+        if isinstance(v, Obj):
+            got = {}
+            for k, val in v.members:
+                if not k.valid:
+                    raise Bad("key")
+                name = k.raw.decode("utf-8")
+                if name in dict(fields):
+                    if name in got:
+                        raise Bad("repeated field")
+                    got[name] = val
+            if len(got) != len(fields):
+                raise Bad("missing field")
+            vals = [got[f] for f, _ in fields]
+        elif isinstance(v, list) and len(v) == len(fields):
+            vals = v
+        else:
+            raise Bad("not a struct")
+        out = []
+        for (_, kind), x in zip(fields, vals):
+            out += rd(kind, x, port)
+        return out
+    except Bad:
+        return ["E:Deserialize"]

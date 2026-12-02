@@ -13,7 +13,10 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "src/rng.cyr"
 include "src/numerics.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
 include "tests/parity_systems.cyr"
 
 # A sentinel word.

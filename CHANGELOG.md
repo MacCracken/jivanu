@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   JSON codec (`src/growth_data.cyr`, generated). A golden `growth.tsv` of 4,041 rows checked by two models, every row
   at 0 ulp on three targets; 45 of growth's Rust tests and lib.rs's doc example ported. Tuple results and slice
   arguments are ADR 005 row 12. The first benchmarks against the Rust record (`docs/benchmarks-rust-v-cyrius.md`).
+- M2 part 1b: the rest of growth.rs — competition_outcome, competition_step and n_strain_competition_step with their
+  `_rk4` twins (Rust's `hisab` build), gillespie_birth_death into a caller buffer, the TwoStrainState,
+  CompetitionParams and GillespieEvent structs and the codecs of those and of CompetitionOutcome. growth.tsv grows to
+  5,671 rows, every one at 0 ulp on three targets; all 64 of growth.rs's tests (each competition test on both
+  integrators); surface parity 43 of 43 for growth. Struct arguments, the interaction matrix and the integrator's
+  scratch extend ADR 005 row 12.
 
 ### Performance
 

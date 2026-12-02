@@ -3,9 +3,9 @@
 # `cyrius fuzz --poison --bounds` runs it (port plan §6: every reader of untrusted input), over 50,000 seeded inputs:
 # a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
-# parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec. Each type's codec joins with its milestone (M2
-# growth, biofilm and taxonomy; M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA
-# readers at M4.
+# parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec; part 1b: TwoStrainState's, CompetitionParams's,
+# GillespieEvent's and CompetitionOutcome's. Each type's codec joins with its milestone (M2 biofilm and taxonomy; M3 the
+# network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -15,6 +15,8 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
 
@@ -27,6 +29,7 @@ var _fz_text = 0;
 var _fz_enum = 0;
 var _fz_errors = 0;
 var _fz_phases = 0;
+var _fz_structs = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -146,11 +149,55 @@ fn fuzz_growth_phase(data, len) {
     return 0;
 }
 
+# growth's struct and CompetitionOutcome codecs on one input: an accepted TwoStrainState or CompetitionParams holds only
+# finite values, an accepted GillespieEvent a finite time and a population below 2^63 (bayan's i64 limit), an accepted
+# outcome a variant; each accepted value written and read back is bit-identical.
+fn fuzz_growth_structs(data, len) {
+    reset_via(_fz_arena);
+    var s: JvnTwoStrainState;
+    var s2: JvnTwoStrainState;
+    var t1, v1 = jvn_two_strain_state_from_json_a(_fz_arena, data, len, &s);
+    if (is_ok(t1) == 1) {
+        _fz_structs = _fz_structs + 1;
+        if (fz_all_finite(&s, 2) == 0) { _fz_bad = _fz_bad + 1; }
+        var sb = str_builder_new_a(_fz_arena);
+        var tw, vw = jvn_two_strain_state_to_json_a(_fz_arena, sb, &s);
+        var tr, vr = jvn_two_strain_state_from_json_a(_fz_arena, load64(sb), load64(sb + 8), &s2);
+        if (is_ok(tr) == 0 || memeq(&s, &s2, 16) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var p: JvnCompetitionParams;
+    var p2: JvnCompetitionParams;
+    var t2, v2 = jvn_competition_params_from_json_a(_fz_arena, data, len, &p);
+    if (is_ok(t2) == 1) {
+        _fz_structs = _fz_structs + 1;
+        if (fz_all_finite(&p, 6) == 0) { _fz_bad = _fz_bad + 1; }
+        var sb2 = str_builder_new_a(_fz_arena);
+        var tw2, vw2 = jvn_competition_params_to_json_a(_fz_arena, sb2, &p);
+        var tr2, vr2 = jvn_competition_params_from_json_a(_fz_arena, load64(sb2), load64(sb2 + 8), &p2);
+        if (is_ok(tr2) == 0 || memeq(&p, &p2, 48) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var e: JvnGillespieEvent;
+    var e2: JvnGillespieEvent;
+    var t3, v3 = jvn_gillespie_event_from_json_a(_fz_arena, data, len, &e);
+    if (is_ok(t3) == 1) {
+        _fz_structs = _fz_structs + 1;
+        if (fz_all_finite(&e, 1) == 0 || e.population < 0) { _fz_bad = _fz_bad + 1; }
+        var sb3 = str_builder_new_a(_fz_arena);
+        var tw3, vw3 = jvn_gillespie_event_to_json_a(_fz_arena, sb3, &e);
+        var tr3, vr3 = jvn_gillespie_event_from_json_a(_fz_arena, load64(sb3), load64(sb3 + 8), &e2);
+        if (is_ok(tr3) == 0 || memeq(&e, &e2, 16) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var t4, c = jvn_competition_outcome_from_json_a(_fz_arena, data, len);
+    if (is_ok(t4) == 1 && (c < 0 || c >= JVN_COMPETITION_OUTCOME_COUNT)) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
     fuzz_error(data, len);
     fuzz_growth_phase(data, len);
+    fuzz_growth_structs(data, len);
     return 0;
 }
 
@@ -201,7 +248,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 18;
+    var nseeds = 22;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -221,6 +268,10 @@ fn main() {
     store64(seeds + 120, "{\"s\":2.2250738585072011e-308,\"i\":5e-324,\"r\":96485.33212331001}");
     store64(seeds + 128, "\"Stationary\"");
     store64(seeds + 136, " {\"Exponential\" : null} ");
+    store64(seeds + 144, "{\"n1\":500.0,\"n2\":300.0}");
+    store64(seeds + 152, "{\"r1\":0.5,\"r2\":0.4,\"k1\":1000.0,\"k2\":800.0,\"alpha12\":0.5,\"alpha21\":0.5}");
+    store64(seeds + 160, "{\"time\":1.5,\"population\":42}");
+    store64(seeds + 168, "[2.5,9223372036854775807]");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -254,6 +305,8 @@ fn main() {
     fmt_int(_fz_errors);
     print(", as a GrowthPhase, written and read back: ", 43);
     fmt_int(_fz_phases);
+    print(", as one of growth's structs, written and read back: ", 53);
+    fmt_int(_fz_structs);
     println(")");
     return 0;
 }

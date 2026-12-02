@@ -7,9 +7,16 @@ Each function returns its Ok value or raises Err(variant). The validators are er
 ±inf refused), `validate_positive` (finite and > 0), `validate_non_negative` (finite and >= 0, −0 included), each a
 ComputationError. `f64::max` returns the other argument for a NaN and the second on a tie of ±0 (port-parity.md §0);
 `clamp` passes NaN through; `powi(x, 2)` is `x * x`. The constants are core::f64::consts' (LN_2, E) and f64::MAX.
+
+Part 1b: competition_outcome, competition_step and n_strain_competition_step (forward Euler; with rk4=True the
+`hisab` build, one step of hisab 1.4.0's RK4 from model_rk4.py, systems 4 and 6), and gillespie_birth_death on the LCG
+(model_rng.py) with MPFR's ln. A u64 population saturates at 0 and 2^64 − 1; `n as f64` is Python's correctly rounded
+float(int), as Rust's `as` rounds to nearest.
 """
 import math
 
+import model_rk4 as K
+import model_rng
 import mpfr
 
 LN_2 = 0.6931471805599453
@@ -213,3 +220,82 @@ def multi_species_chemostat(mu_max, k_s, dilution_rate):
         if r < best:
             best, best_idx = r, i
     return best_idx, best
+
+
+OUTCOMES = {(True, True): "Coexistence", (True, False): "Strain1Wins", (False, True): "Strain2Wins",
+            (False, False): "Unstable"}
+M64 = (1 << 64) - 1
+
+
+def competition_outcome(r1, r2, k1, k2, alpha12, alpha21):
+    v_positive(k1)
+    v_positive(k2)
+    v_non_negative(alpha12)
+    v_non_negative(alpha21)
+    ratio_12 = k1 / k2
+    ratio_21 = k2 / k1
+    return OUTCOMES[(alpha12 < ratio_12, alpha21 < ratio_21)]
+
+
+def competition_step(n1, n2, r1, r2, k1, k2, alpha12, alpha21, dt, rk4=False):
+    v_non_negative(n1)
+    v_non_negative(n2)
+    v_positive(r1)
+    v_positive(r2)
+    v_positive(k1)
+    v_positive(k2)
+    v_non_negative(alpha12)
+    v_non_negative(alpha21)
+    v_positive(dt)
+    if rk4:
+        y = K.rk4(4, (r1, r2, k1, k2, alpha12, alpha21), 0.0, (n1, n2), dt, 1)
+        return rmax(y[0], 0.0), rmax(y[1], 0.0)
+    dn1 = r1 * n1 * (1.0 - (n1 + alpha12 * n2) / k1)
+    dn2 = r2 * n2 * (1.0 - (n2 + alpha21 * n1) / k2)
+    return rmax(n1 + dn1 * dt, 0.0), rmax(n2 + dn2 * dt, 0.0)
+
+
+def n_strain_competition_step(pops, rates, caps, alpha, dt, rk4=False):
+    n = len(pops)
+    if len(rates) != n or len(caps) != n or len(alpha) != n:
+        raise Err("ComputationError")
+    for row in alpha:
+        if len(row) != n:
+            raise Err("ComputationError")
+    for p, r, k, row in zip(pops, rates, caps, alpha):
+        v_non_negative(p)
+        v_positive(r)
+        v_positive(k)
+        for a in row:
+            v_non_negative(a)
+    v_positive(dt)
+    if rk4:
+        return [rmax(v, 0.0) for v in K.rk4(6, (rates, caps, alpha), 0.0, pops, dt, 1)]
+    dy = K.rhs(6, (rates, caps, alpha), pops)
+    return [rmax(p + d * dt, 0.0) for p, d in zip(pops, dy)]
+
+
+def gillespie_birth_death(n0, birth_rate, death_rate, t_end, seed):
+    v_non_negative(birth_rate)
+    v_non_negative(death_rate)
+    v_positive(t_end)
+    events = [(0.0, n0)]
+    t, n = 0.0, n0
+    rng = model_rng.Lcg(seed)
+    while t < t_end and n > 0:
+        total = (birth_rate + death_rate) * float(n)
+        if total <= 0.0:
+            break
+        u1 = rng.next_f64()
+        u2 = rng.next_f64()
+        u1c = rmax(u1, 1e-15)
+        dt = -(mpfr.log(u1c)) / total
+        t += dt
+        if t > t_end:
+            break
+        if u2 < birth_rate * float(n) / total:
+            n = min(n + 1, M64)
+        else:
+            n = max(n - 1, 0)
+        events.append((t, n))
+    return events

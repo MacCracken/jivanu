@@ -14,12 +14,16 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 
 | Benchmark | Rust 1.1.0 | Cyrius | Cyrius / Rust | Since |
 |---|---|---|---|---|
-| growth/monod_kinetics | 4.16 ns | 17 ns | 4.1× | M2 part 1a |
-| growth/exponential_growth | 7.11 ns | 67 ns | 9.4× | M2 part 1a |
+| growth/monod_kinetics | 4.16 ns | 16 ns | 3.8× | M2 part 1a |
+| growth/exponential_growth | 7.11 ns | 63 ns | 8.9× | M2 part 1a |
+| growth/competition_step (RK4) | 132.5 ns | 273 ns | 2.1× | M2 part 1b |
+| growth/n_strain_step_5 (RK4) | 195.5 ns | 1.16 µs | 5.9× | M2 part 1b |
+| growth/gillespie_birth_death_100 | 813 ns | 7.7 µs | 9.5× | M2 part 1b |
 
-The other 25 join with their modules: growth's competition_step, n_strain_step_5 and gillespie_birth_death_100 at
-M2 part 1b; metabolism at M3; genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6;
-bridge at M7.
+Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
+n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
+default build, not in its record) measure 80 ns and 436 ns. The other 22 join with their modules: metabolism at M3;
+genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -33,3 +37,16 @@ bridge at M7.
   3 ns loop and call, then about 14 ns of work Rust's inlined code does in 4. exponential_growth's extra 50 ns is the
   correctly rounded `exp` (`_jvn_km_cr_exp`, ADR 006), which Rust's glibc `exp` (not correctly rounded, ≤ 1 ulp)
   does in a few ns: the cost of the accuracy reference, kept.
+
+## M2 part 1b (2026-12-02): competition, the n-strain step, Gillespie
+
+Three runs each, within a few ns (the table above).
+- **gillespie_birth_death_100** (71 events): the correctly rounded `ln` costs 61 ns a call (measured alone, uniform
+  arguments in (0, 1)), so 4.3 µs of the 7.7 µs is the 71 waiting times' logarithms, 0.85 µs the 142 LCG draws (6 ns
+  each), and the rest about 35 ns an event of arithmetic and stores. Rust's glibc `ln` takes a few ns: the accuracy
+  reference's cost (ADR 006). The Cyrius run reuses one caller buffer where Rust allocates a `Vec` per call.
+- **n_strain_step_5:** of the Euler step's 436 ns, the checks of its 40 inputs take 243 ns (Rust validates the same
+  40) and the derivative 141 ns; the RK4 twin evaluates the derivative four times. A tighter check loop is the place
+  to look if this path matters to a consumer.
+- **competition_step:** the RK4 twin is 2.1× Rust's; the stage loop of `src/numerics.cyr` is the same code M1 measured
+  bit-identical against hisab 1.4.0.

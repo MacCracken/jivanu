@@ -1,9 +1,11 @@
-# growth.tcyr — growth.rs's tests, ported (M2 part 1a: the closed forms; scripts/rust_test_ledger.py tracks each).
+# growth.tcyr — growth.rs's tests, ported (M2 parts 1a–1b; scripts/rust_test_ledger.py tracks each).
 #
-# growth.rs's 40 tests of the closed-form functions and GrowthPhase, integration.rs's and validation.rs's tests that
-# call only them, and lib.rs's doc example; the same inputs and tolerances. Part 1b adds the competition, n-strain and
-# Gillespie tests. The golden rows (tests/golden/growth.tsv) check every function on its grid besides. The stdlib's
-# assert has no float tolerance, so each bound is an explicit comparison.
+# All 64 of growth.rs's tests, integration.rs's 4 and validation.rs's 2 that call growth, and lib.rs's doc example;
+# the same inputs and tolerances. Rust's CI ran its tests under both builds (`cargo test` and `--all-features`), so each
+# competition and n-strain test runs on the Euler function and on its `_rk4` twin (the `hisab` build). Then the port's
+# own contracts: the event buffer's count and BUFFER_TOO_SMALL, the RK4 work buffer, an `out` that is the input. The
+# golden rows (tests/golden/growth.tsv) check every function on its grid besides. The stdlib's assert has no float
+# tolerance, so each bound is an explicit comparison.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -13,6 +15,8 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
 
@@ -483,6 +487,556 @@ fn doc_example() {
     return 0;
 }
 
+# ── competition (part 1b) ──
+
+# Sets the six CompetitionParams fields.
+fn set_params(p: *JvnCompetitionParams, r1: f64, r2: f64, k1: f64, k2: f64, a12: f64, a21: f64) {
+    p.r1 = r1;
+    p.r2 = r2;
+    p.k1 = k1;
+    p.k2 = k2;
+    p.alpha12 = a12;
+    p.alpha21 = a21;
+    return 0;
+}
+
+# One competition step with integrator `rk4` (0 the Euler default build, 1 the `hisab` build's RK4): 1 if Ok.
+fn comp_step(rk4, s: *JvnTwoStrainState, p: *JvnCompetitionParams, dt: f64, out: *JvnTwoStrainState): i64 {
+    if (rk4 == 1) {
+        var t, v = jvn_competition_step_rk4(s, p, dt, out);
+        return is_ok(t);
+    }
+    var t2, v2 = jvn_competition_step(s, p, dt, out);
+    return is_ok(t2);
+}
+
+# The outcome of competition_outcome on these alphas (r1 0.5, r2 0.4, k1 1000, k2 800), or -1 on an error.
+fn outcome(a12: f64, a21: f64): i64 {
+    var p: JvnCompetitionParams;
+    set_params(&p, 0.5, 0.4, 1000.0, 800.0, a12, a21);
+    var t, v = jvn_competition_outcome(&p);
+    if (is_ok(t) == 0) { return 0 - 1; }
+    return v;
+}
+
+# rust src/growth.rs: test_competition_outcome_coexistence
+fn test_competition_outcome_coexistence() {
+    test_group("growth: competition outcome, coexistence");
+    assert_eq(outcome(0.5, 0.5), JVN_COMPETITION_OUTCOME_COEXISTENCE, "both alphas below the ratios");
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_outcome_strain1_wins
+fn test_competition_outcome_strain1_wins() {
+    test_group("growth: competition outcome, strain 1 wins");
+    assert_eq(outcome(0.5, 1.5), JVN_COMPETITION_OUTCOME_STRAIN1_WINS, "strain 2 cannot tolerate");
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_outcome_strain2_wins
+fn test_competition_outcome_strain2_wins() {
+    test_group("growth: competition outcome, strain 2 wins");
+    assert_eq(outcome(2.0, 0.5), JVN_COMPETITION_OUTCOME_STRAIN2_WINS, "strain 1 cannot tolerate");
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_outcome_unstable
+fn test_competition_outcome_unstable() {
+    test_group("growth: competition outcome, unstable");
+    assert_eq(outcome(2.0, 1.5), JVN_COMPETITION_OUTCOME_UNSTABLE, "neither tolerates");
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_step_populations_grow
+fn test_competition_step_populations_grow() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: competition step, both populations grow");
+        var s: JvnTwoStrainState;
+        var nx: JvnTwoStrainState;
+        var p: JvnCompetitionParams;
+        s.n1 = 10.0;
+        s.n2 = 10.0;
+        set_params(&p, 0.5, 0.4, 1000.0, 800.0, 0.5, 0.5);
+        assert_eq(comp_step(rk4, &s, &p, 0.1, &nx), 1, "Ok");
+        var a: f64 = nx.n1;
+        var b: f64 = nx.n2;
+        assert(a > 10.0 && b > 10.0, "n1 and n2 grow");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_step_at_capacity
+fn test_competition_step_at_capacity() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: competition step at capacity");
+        var s: JvnTwoStrainState;
+        var nx: JvnTwoStrainState;
+        var p: JvnCompetitionParams;
+        s.n1 = 1000.0;
+        s.n2 = 0.0;
+        set_params(&p, 0.5, 0.4, 1000.0, 800.0, 0.5, 0.5);
+        assert_eq(comp_step(rk4, &s, &p, 0.1, &nx), 1, "Ok");
+        assert_eq(near(nx.n1, 1000.0, 1.0), 1, "strain 1 stays at K");
+        assert_eq(near(nx.n2, 0.0, 0.0000000001), 1, "strain 2 stays absent");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_exclusion_long_run
+fn test_competition_exclusion_long_run() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: competitive exclusion over 10,000 steps");
+        var s: JvnTwoStrainState;
+        var p: JvnCompetitionParams;
+        s.n1 = 100.0;
+        s.n2 = 100.0;
+        set_params(&p, 0.5, 0.4, 1000.0, 800.0, 0.5, 1.5);
+        var ok = 1;
+        var i = 0;
+        while (i < 10000) {
+            if (comp_step(rk4, &s, &p, 0.01, &s) == 0) { ok = 0; }
+            i = i + 1;
+        }
+        assert_eq(ok, 1, "every step Ok (out is the state)");
+        var a: f64 = s.n1;
+        var b: f64 = s.n2;
+        assert(a > 900.0, "strain 1 near K1");
+        assert(b < 10.0, "strain 2 near 0");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_two_strain_state_serde_roundtrip
+fn test_two_strain_state_serde_roundtrip() {
+    test_group("growth: TwoStrainState serde roundtrip");
+    var s: JvnTwoStrainState;
+    var back: JvnTwoStrainState;
+    s.n1 = 500.0;
+    s.n2 = 300.0;
+    var sb = str_builder_new();
+    var t, v = jvn_two_strain_state_to_json(sb, &s);
+    assert_eq(is_ok(t), 1, "writes");
+    assert_eq(memeq(load64(sb), "{\"n1\":500.0,\"n2\":300.0}", 24), 1, "as serde_json writes it");
+    var t2, v2 = jvn_two_strain_state_from_json(load64(sb), load64(sb + 8), &back);
+    assert_eq(is_ok(t2), 1, "reads back");
+    assert_eq(near(back.n1, 500.0, 0.0000000001), 1, "n1");
+    assert_eq(near(back.n2, 300.0, 0.0000000001), 1, "n2");
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_outcome_serde_roundtrip
+fn test_competition_outcome_serde_roundtrip() {
+    test_group("growth: CompetitionOutcome serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_competition_outcome_to_json(sb, JVN_COMPETITION_OUTCOME_COEXISTENCE);
+    assert_eq(is_ok(t), 1, "writes");
+    var t2, back = jvn_competition_outcome_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t2) == 1 && back == JVN_COMPETITION_OUTCOME_COEXISTENCE, "reads back as Coexistence");
+    return 0;
+}
+
+# rust tests/integration.rs: test_competition_outcome_coexistence
+fn integration_competition_outcome_coexistence() {
+    test_group("growth (integration): competition outcome, coexistence");
+    assert_eq(outcome(0.5, 0.5), JVN_COMPETITION_OUTCOME_COEXISTENCE, "Coexistence");
+    return 0;
+}
+
+# ── n-strain competition (part 1b) ──
+
+# One n-strain step with integrator `rk4` (alpha n × n): the Ok count, or -1 on an error.
+fn n_step(rk4, pops, n, rates, nr, caps, nc, alpha, rows, cols, dt: f64, out): i64 {
+    if (rk4 == 1) {
+        var work: f64[48];
+        var t, v = jvn_n_strain_competition_step_rk4(pops, n, rates, nr, caps, nc, alpha, rows, cols, dt, &work, 48,
+            out);
+        if (is_ok(t) == 0) { return 0 - 1; }
+        return v;
+    }
+    var t2, v2 = jvn_n_strain_competition_step(pops, n, rates, nr, caps, nc, alpha, rows, cols, dt, out);
+    if (is_ok(t2) == 0) { return 0 - 1; }
+    return v2;
+}
+
+# rust src/growth.rs: test_n_strain_single_species_logistic
+fn test_n_strain_single_species_logistic() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain, one species is logistic");
+        var pops: f64[1];
+        var rates: f64[1];
+        var caps: f64[1];
+        var alpha: f64[1];
+        var out: f64[1];
+        pops[0] = 100.0;
+        rates[0] = 0.5;
+        caps[0] = 1000.0;
+        alpha[0] = 1.0;
+        assert_eq(n_step(rk4, &pops, 1, &rates, 1, &caps, 1, &alpha, 1, 1, 0.1, &out), 1, "one density");
+        var x: f64 = out[0];
+        assert(x > 100.0 && x < 1000.0, "grows, below capacity");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_n_strain_matches_two_strain
+fn test_n_strain_matches_two_strain() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain at n = 2 matches the two-strain step");
+        var s: JvnTwoStrainState;
+        var two: JvnTwoStrainState;
+        var p: JvnCompetitionParams;
+        s.n1 = 100.0;
+        s.n2 = 50.0;
+        set_params(&p, 0.5, 0.4, 1000.0, 800.0, 0.6, 0.3);
+        assert_eq(comp_step(rk4, &s, &p, 0.1, &two), 1, "two-strain Ok");
+        var pops: f64[2];
+        var rates: f64[2];
+        var caps: f64[2];
+        var alpha: f64[4];
+        var out: f64[2];
+        pops[0] = 100.0;
+        pops[1] = 50.0;
+        rates[0] = 0.5;
+        rates[1] = 0.4;
+        caps[0] = 1000.0;
+        caps[1] = 800.0;
+        alpha[0] = 1.0;
+        alpha[1] = 0.6;
+        alpha[2] = 0.3;
+        alpha[3] = 1.0;
+        assert_eq(n_step(rk4, &pops, 2, &rates, 2, &caps, 2, &alpha, 2, 2, 0.1, &out), 2, "n-strain Ok");
+        assert_eq(near(two.n1, out[0], 0.000001), 1, "n1 within 1e-6");
+        assert_eq(near(two.n2, out[1], 0.000001), 1, "n2 within 1e-6");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_n_strain_three_species
+fn test_n_strain_three_species() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain, three species");
+        var pops: f64[3];
+        var rates: f64[3];
+        var caps: f64[3];
+        var alpha: f64[9];
+        var out: f64[3];
+        pops[0] = 100.0;
+        pops[1] = 100.0;
+        pops[2] = 100.0;
+        rates[0] = 0.5;
+        rates[1] = 0.4;
+        rates[2] = 0.3;
+        caps[0] = 1000.0;
+        caps[1] = 800.0;
+        caps[2] = 600.0;
+        alpha[0] = 1.0;
+        alpha[1] = 0.5;
+        alpha[2] = 0.3;
+        alpha[3] = 0.4;
+        alpha[4] = 1.0;
+        alpha[5] = 0.2;
+        alpha[6] = 0.3;
+        alpha[7] = 0.3;
+        alpha[8] = 1.0;
+        assert_eq(n_step(rk4, &pops, 3, &rates, 3, &caps, 3, &alpha, 3, 3, 0.1, &out), 3, "three densities");
+        var a: f64 = out[0];
+        var b: f64 = out[1];
+        var c: f64 = out[2];
+        assert(a > 0.0 && b > 0.0 && c > 0.0, "each positive");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_n_strain_dimension_mismatch
+fn test_n_strain_dimension_mismatch() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain, rates of the wrong length");
+        var pops: f64[2];
+        var rates: f64[1];
+        var caps: f64[2];
+        var alpha: f64[4];
+        var out: f64[2];
+        pops[0] = 100.0;
+        pops[1] = 50.0;
+        rates[0] = 0.5;
+        caps[0] = 1000.0;
+        caps[1] = 800.0;
+        alpha[0] = 1.0;
+        alpha[1] = 0.5;
+        alpha[2] = 0.5;
+        alpha[3] = 1.0;
+        assert_eq(n_step(rk4, &pops, 2, &rates, 1, &caps, 2, &alpha, 2, 2, 0.1, &out), 0 - 1, "an error");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# Rust's ragged `[vec![1.0, 0.5], vec![0.5]]` has no flat form; its Cyrius counterpart is a row length that is not n
+# (ADR 005 row 12).
+# rust src/growth.rs: test_n_strain_alpha_row_mismatch
+fn test_n_strain_alpha_row_mismatch() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain, an alpha row of the wrong length");
+        var pops: f64[2];
+        var rates: f64[2];
+        var caps: f64[2];
+        var alpha: f64[2];
+        var out: f64[2];
+        pops[0] = 100.0;
+        pops[1] = 50.0;
+        rates[0] = 0.5;
+        rates[1] = 0.4;
+        caps[0] = 1000.0;
+        caps[1] = 800.0;
+        alpha[0] = 1.0;
+        alpha[1] = 0.5;
+        assert_eq(n_step(rk4, &pops, 2, &rates, 2, &caps, 2, &alpha, 2, 1, 0.1, &out), 0 - 1, "an error");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# rust src/growth.rs: test_competition_params_serde_roundtrip
+fn test_competition_params_serde_roundtrip() {
+    test_group("growth: CompetitionParams serde roundtrip");
+    var p: JvnCompetitionParams;
+    var back: JvnCompetitionParams;
+    set_params(&p, 0.5, 0.4, 1000.0, 800.0, 0.5, 0.5);
+    var sb = str_builder_new();
+    var t, v = jvn_competition_params_to_json(sb, &p);
+    assert_eq(is_ok(t), 1, "writes");
+    var t2, v2 = jvn_competition_params_from_json(load64(sb), load64(sb + 8), &back);
+    assert_eq(is_ok(t2), 1, "reads back");
+    assert_eq(near(back.r1, 0.5, 0.0000000001), 1, "r1");
+    assert_eq(near(back.alpha21, 0.5, 0.0000000001), 1, "alpha21");
+    return 0;
+}
+
+# rust src/growth.rs: test_n_strain_converges_to_carrying_capacity
+fn test_n_strain_converges_to_carrying_capacity() {
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_group("growth: n-strain converges to K over 2,000 steps");
+        var a: f64[1];
+        var b: f64[1];
+        var rates: f64[1];
+        var caps: f64[1];
+        var alpha: f64[1];
+        a[0] = 10.0;
+        rates[0] = 0.5;
+        caps[0] = 500.0;
+        alpha[0] = 1.0;
+        var ok = 1;
+        var i = 0;
+        while (i < 2000) {
+            if (n_step(rk4, &a, 1, &rates, 1, &caps, 1, &alpha, 1, 1, 0.05, &b) != 1) { ok = 0; }
+            a[0] = b[0];
+            i = i + 1;
+        }
+        assert_eq(ok, 1, "every step Ok");
+        assert_eq(near(a[0], 500.0, 0.001), 1, "within 1e-3 of K");
+        rk4 = rk4 + 1;
+    }
+    return 0;
+}
+
+# ── Gillespie (part 1b) ──
+
+# The events of gillespie_birth_death in a fresh buffer of exactly their count (counted first, out = 0); the count
+# into *n_out. 0 on an error.
+fn gillespie(n0, b: f64, d: f64, te: f64, seed, n_out): i64 {
+    var t, count = jvn_gillespie_birth_death(n0, b, d, te, seed, 0, 0);
+    if (is_ok(t) == 0) { return 0; }
+    var buf = alloc(count * 16);
+    var t2, n = jvn_gillespie_birth_death(n0, b, d, te, seed, buf, count);
+    if (is_ok(t2) == 0 || n != count) { return 0; }
+    store64(n_out, n);
+    return buf;
+}
+
+# Event k's population.
+fn pop_at(buf, k): i64 { return load64(buf + k * 16 + 8); }
+
+# Event k's time.
+fn time_at(buf, k): f64 {
+    var x: f64 = 0.0;
+    store64(&x, load64(buf + k * 16));
+    return x;
+}
+
+# rust src/growth.rs: test_gillespie_pure_birth
+fn test_gillespie_pure_birth() {
+    test_group("growth: Gillespie, births only");
+    var n = 0;
+    var ev = gillespie(10, 1.0, 0.0, 1.0, 42, &n);
+    assert(ev != 0 && n >= 2, "at least two events");
+    assert_eq(pop_at(ev, 0), 10, "starts at 10");
+    assert(pop_at(ev, n - 1) > 10, "grows");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_pure_death
+fn test_gillespie_pure_death() {
+    test_group("growth: Gillespie, deaths only");
+    var n = 0;
+    var ev = gillespie(100, 0.0, 1.0, 10.0, 42, &n);
+    assert(ev != 0 && pop_at(ev, n - 1) < 100, "declines");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_extinction
+fn test_gillespie_extinction() {
+    test_group("growth: Gillespie extinction");
+    var n = 0;
+    var ev = gillespie(5, 0.0, 10.0, 10.0, 42, &n);
+    assert(ev != 0 && pop_at(ev, n - 1) == 0, "goes extinct");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_reproducible
+fn test_gillespie_reproducible() {
+    test_group("growth: Gillespie reproducible from a seed");
+    var na = 0;
+    var nb = 0;
+    var a = gillespie(50, 0.5, 0.1, 2.0, 123, &na);
+    var b = gillespie(50, 0.5, 0.1, 2.0, 123, &nb);
+    assert(a != 0 && b != 0 && na == nb, "the same event count");
+    var same = 1;
+    var k = 0;
+    while (k < na) {
+        if (pop_at(a, k) != pop_at(b, k)) { same = 0; }
+        if (near(time_at(a, k), time_at(b, k), 0.0000000001) == 0) { same = 0; }
+        k = k + 1;
+    }
+    assert_eq(same, 1, "the same events");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_different_seeds_differ
+fn test_gillespie_different_seeds_differ() {
+    test_group("growth: Gillespie, different seeds differ");
+    var na = 0;
+    var nb = 0;
+    var a = gillespie(50, 0.5, 0.1, 5.0, 1, &na);
+    var b = gillespie(50, 0.5, 0.1, 5.0, 999, &nb);
+    var same = 0;
+    if (na == nb) {
+        same = 1;
+        var k = 0;
+        while (k < na) {
+            if (pop_at(a, k) != pop_at(b, k)) { same = 0; }
+            k = k + 1;
+        }
+    }
+    assert_eq(same, 0, "different trajectories");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_zero_population
+fn test_gillespie_zero_population() {
+    test_group("growth: Gillespie from 0");
+    var n = 0;
+    var ev = gillespie(0, 1.0, 0.5, 1.0, 42, &n);
+    assert(ev != 0 && n == 1, "one event");
+    assert_eq(pop_at(ev, 0), 0, "at 0");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_time_monotonic
+fn test_gillespie_time_monotonic() {
+    test_group("growth: Gillespie times never decrease");
+    var n = 0;
+    var ev = gillespie(100, 0.5, 0.1, 5.0, 42, &n);
+    var ok = 1;
+    var k = 1;
+    while (k < n) {
+        var a: f64 = time_at(ev, k);
+        var b: f64 = time_at(ev, k - 1);
+        if (a < b) { ok = 0; }
+        k = k + 1;
+    }
+    assert(ev != 0 && ok == 1, "monotonic");
+    return 0;
+}
+
+# rust src/growth.rs: test_gillespie_event_serde_roundtrip
+fn test_gillespie_event_serde_roundtrip() {
+    test_group("growth: GillespieEvent serde roundtrip");
+    var ev: JvnGillespieEvent;
+    var back: JvnGillespieEvent;
+    ev.time = 1.5;
+    ev.population = 42;
+    var sb = str_builder_new();
+    var t, v = jvn_gillespie_event_to_json(sb, &ev);
+    assert_eq(memeq(load64(sb), "{\"time\":1.5,\"population\":42}", 29), 1, "as serde_json writes it");
+    var t2, v2 = jvn_gillespie_event_from_json(load64(sb), load64(sb + 8), &back);
+    assert_eq(is_ok(t2), 1, "reads back");
+    assert_eq(near(back.time, 1.5, 0.0000000001), 1, "time");
+    assert_eq(back.population, 42, "population");
+    return 0;
+}
+
+# ── the port's own contracts (P12) ──
+
+# The event buffer: a cap one short refuses with BUFFER_TOO_SMALL; the exact cap writes every event; 0 counts.
+fn port_gillespie_buffer() {
+    test_group("growth: Gillespie into a caller buffer");
+    var t, count = jvn_gillespie_birth_death(100, 0.5, 0.1, 1.0, 42, 0, 0);
+    assert(is_ok(t) == 1 && count == 71, "the initial event and 70 more (Rust's benchmark case)");
+    var buf = alloc(count * 16);
+    var t2, v2 = jvn_gillespie_birth_death(100, 0.5, 0.1, 1.0, 42, buf, count - 1);
+    assert_eq(is_ok(t2), 0, "a buffer one short");
+    assert_eq(v2, JVN_ERR_BUFFER_TOO_SMALL, "BufferTooSmall");
+    var t3, v3 = jvn_gillespie_birth_death(100, 0.5, 0.1, 1.0, 42, buf, count);
+    assert(is_ok(t3) == 1 && v3 == count, "the exact count");
+    var t4, v4 = jvn_gillespie_birth_death(100, -0.5, 0.1, 1.0, 42, buf, count);
+    assert_eq(v4, JVN_ERR_COMPUTATION_ERROR, "a negative rate");
+    return 0;
+}
+
+# The RK4 twin's work buffer: under 6·n is BUFFER_TOO_SMALL, after Rust's own checks.
+fn port_n_strain_work() {
+    test_group("growth: the n-strain RK4 work buffer");
+    var pops: f64[2];
+    var rates: f64[2];
+    var caps: f64[2];
+    var alpha: f64[4];
+    var out: f64[2];
+    var work: f64[12];
+    pops[0] = 100.0;
+    pops[1] = 50.0;
+    rates[0] = 0.5;
+    rates[1] = 0.4;
+    caps[0] = 1000.0;
+    caps[1] = 800.0;
+    alpha[0] = 1.0;
+    alpha[1] = 0.6;
+    alpha[2] = 0.3;
+    alpha[3] = 1.0;
+    var t, v = jvn_n_strain_competition_step_rk4(&pops, 2, &rates, 2, &caps, 2, &alpha, 2, 2, 0.1, &work, 11, &out);
+    assert_eq(v, JVN_ERR_BUFFER_TOO_SMALL, "11 < 6·2");
+    var t2, v2 = jvn_n_strain_competition_step_rk4(&pops, 2, &rates, 2, &caps, 2, &alpha, 2, 2, 0.1, &work, 12,
+        &pops);
+    assert(is_ok(t2) == 1 && v2 == 2, "12 is enough, and out may be the populations");
+    var x: f64 = pops[0];
+    assert(x > 100.0, "the step was taken in place");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -532,6 +1086,33 @@ fn main() {
     validate_ecoli_doubling_time();
     validate_monod_half_saturation();
     doc_example();
+    test_competition_outcome_coexistence();
+    test_competition_outcome_strain1_wins();
+    test_competition_outcome_strain2_wins();
+    test_competition_outcome_unstable();
+    test_competition_step_populations_grow();
+    test_competition_step_at_capacity();
+    test_competition_exclusion_long_run();
+    test_two_strain_state_serde_roundtrip();
+    test_competition_outcome_serde_roundtrip();
+    integration_competition_outcome_coexistence();
+    test_n_strain_single_species_logistic();
+    test_n_strain_matches_two_strain();
+    test_n_strain_three_species();
+    test_n_strain_dimension_mismatch();
+    test_n_strain_alpha_row_mismatch();
+    test_competition_params_serde_roundtrip();
+    test_n_strain_converges_to_carrying_capacity();
+    test_gillespie_pure_birth();
+    test_gillespie_pure_death();
+    test_gillespie_extinction();
+    test_gillespie_reproducible();
+    test_gillespie_different_seeds_differ();
+    test_gillespie_zero_population();
+    test_gillespie_time_monotonic();
+    test_gillespie_event_serde_roundtrip();
+    port_gillespie_buffer();
+    port_n_strain_work();
     return assert_summary();
 }
 

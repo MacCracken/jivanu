@@ -4684,6 +4684,28 @@ var _JVN_COMPETITION_OUTCOME_VARIANT_BYTES: u8[45] = {
     85, 110, 115, 116, 97, 98, 108, 101, 0,  # Unstable
 };
 
+# growth::TwoStrainState's field names, NUL-separated in declaration order: n1, n2.
+var _JVN_TWO_STRAIN_STATE_FIELDS: u8[6] = {
+    110, 49, 0,  # n1
+    110, 50, 0,  # n2
+};
+
+# growth::CompetitionParams's field names, NUL-separated in declaration order: r1, r2, k1, k2, alpha12, alpha21.
+var _JVN_COMPETITION_PARAMS_FIELDS: u8[28] = {
+    114, 49, 0,  # r1
+    114, 50, 0,  # r2
+    107, 49, 0,  # k1
+    107, 50, 0,  # k2
+    97, 108, 112, 104, 97, 49, 50, 0,  # alpha12
+    97, 108, 112, 104, 97, 50, 49, 0,  # alpha21
+};
+
+# growth::GillespieEvent's field names, NUL-separated in declaration order: time, population.
+var _JVN_GILLESPIE_EVENT_FIELDS: u8[16] = {
+    116, 105, 109, 101, 0,  # time
+    112, 111, 112, 117, 108, 97, 116, 105, 111, 110, 0,  # population
+};
+
 # --- growth.cyr ---
 
 # growth.cyr — microbial growth: the growth laws, Monod, the chemostat, lag models, temperature and pH, maintenance,
@@ -4694,8 +4716,9 @@ var _JVN_COMPETITION_OUTCOME_VARIANT_BYTES: u8[45] = {
 # holds every one against the accurate value (ADR 004). A fallible function returns a value-form Result: Ok(the f64)
 # or Err(JVN_ERR_*), validating its arguments in Rust's order (error.rs's validators: a non-finite or out-of-range
 # argument is JVN_ERR_COMPUTATION_ERROR; a dilution rate at or past mu_max is JVN_ERR_SIMULATION_FAILED, Rust's
-# SimulationFailed). Rust's tuple results fill the caller's `out` (P12). Part 1b adds the two-strain competition, the
-# n-strain step (each with its RK4 twin, P6) and the Gillespie birth–death; growth_data.cyr holds the two enums.
+# SimulationFailed). Rust's tuple results fill the caller's `out` (P12). Part 1b: the two-strain competition, the
+# n-strain step (each with its `_rk4` twin, Rust's `hisab` build, on src/numerics.cyr; P6), the Gillespie birth–death on
+# src/rng.cyr's LCG, and the structs' JSON codecs. growth_data.cyr (generated) holds the enums and the field names.
 
 # Exponential growth N = N0·e^(r·t). Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for n0 not positive, a non-finite rate
 # or a negative time. Mirrors `growth::exponential_growth`.
@@ -5086,4 +5109,456 @@ fn jvn_growth_phase_from_json_a(a, buf, n): Result {
 #must_use
 fn jvn_growth_phase_from_json(buf, n): Result {
     return jvn_growth_phase_from_json_a(default_alloc(), buf, n);
+}
+
+# ── Two-strain competition (part 1b) ──
+
+# growth::TwoStrainState: the population densities of strains 1 and 2.
+struct JvnTwoStrainState {
+    n1: f64;
+    n2: f64;
+}
+
+# growth::CompetitionParams: Lotka–Volterra competition — the strains' growth rates r1, r2 and capacities k1, k2,
+# alpha12 the effect of strain 2 on strain 1 and alpha21 that of strain 1 on strain 2.
+struct JvnCompetitionParams {
+    r1: f64;
+    r2: f64;
+    k1: f64;
+    k2: f64;
+    alpha12: f64;
+    alpha21: f64;
+}
+
+# The outcome of two-strain competition at equilibrium by the competitive exclusion principle: strain 1 tolerates
+# strain 2 when alpha12 < k1/k2, strain 2 tolerates strain 1 when alpha21 < k2/k1. Ok(JVN_COMPETITION_OUTCOME_*:
+# Coexistence when both tolerate, Strain1Wins / Strain2Wins when one does, Unstable when neither), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for k1 or k2 not positive or a negative alpha (r1 and r2 are not read). Mirrors
+# `growth::competition_outcome`.
+#must_use
+fn jvn_competition_outcome(params: *JvnCompetitionParams): Result {
+    var k1: f64 = params.k1;
+    var k2: f64 = params.k2;
+    var a12: f64 = params.alpha12;
+    var a21: f64 = params.alpha21;
+    var e = _jvn_validate_positive(k1);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k2);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(a12);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(a21);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ratio_12: f64 = k1 / k2;
+    var ratio_21: f64 = k2 / k1;
+    var s1 = a12 < ratio_12;
+    var s2 = a21 < ratio_21;
+    if (s1 == 1 && s2 == 1) { return Ok(JVN_COMPETITION_OUTCOME_COEXISTENCE); }
+    if (s1 == 1) { return Ok(JVN_COMPETITION_OUTCOME_STRAIN1_WINS); }
+    if (s2 == 1) { return Ok(JVN_COMPETITION_OUTCOME_STRAIN2_WINS); }
+    return Ok(JVN_COMPETITION_OUTCOME_UNSTABLE);
+}
+
+# The Lotka–Volterra competition right-hand side, the closure at growth.rs's `hisab::num::rk4` call:
+# dN1 = r1·N1·(1 − (N1 + α12·N2)/K1), dN2 = r2·N2·(1 − (N2 + α21·N1)/K2), with ctx the six CompetitionParams fields
+# in order. A callback for src/numerics.cyr's RK4 (f(ctx, t, y, dy, n)).
+fn _jvn_growth_rhs_competition(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var r1: f64 = ctx[0];
+    var r2: f64 = ctx[1];
+    var k1: f64 = ctx[2];
+    var k2: f64 = ctx[3];
+    var a12: f64 = ctx[4];
+    var a21: f64 = ctx[5];
+    var p0: f64 = r1 * y[0];
+    var q0: f64 = a12 * y[1];
+    var s0: f64 = y[0] + q0;
+    var f0: f64 = s0 / k1;
+    var m0: f64 = 1.0 - f0;
+    dy[0] = p0 * m0;
+    var p1: f64 = r2 * y[1];
+    var q1: f64 = a21 * y[0];
+    var s1: f64 = y[1] + q1;
+    var f1: f64 = s1 / k2;
+    var m1: f64 = 1.0 - f1;
+    dy[1] = p1 * m1;
+    return 0;
+}
+
+# competition_step's validation, in Rust's order: n1, n2 non-negative; r1, r2, k1, k2 positive; the alphas
+# non-negative; dt positive. JVN_ERR_NONE or the code.
+fn _jvn_competition_check(state: *JvnTwoStrainState, params: *JvnCompetitionParams, dt: f64): i64 {
+    var e = _jvn_validate_non_negative(state.n1);
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_non_negative(state.n2); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(params.r1); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(params.r2); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(params.k1); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(params.k2); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_non_negative(params.alpha12); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_non_negative(params.alpha21); }
+    if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(dt); }
+    return e;
+}
+
+# One forward-Euler step of two-strain Lotka–Volterra competition (Rust's default build), each density then
+# max(·, 0). Fills *out (which may be `state`): Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument.
+# Mirrors `growth::competition_step`.
+#must_use
+fn jvn_competition_step(state: *JvnTwoStrainState, params: *JvnCompetitionParams, dt: f64,
+    out: *JvnTwoStrainState): Result {
+    var e = _jvn_competition_check(state, params, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var y: f64[2];
+    var dy: f64[2];
+    y[0] = state.n1;
+    y[1] = state.n2;
+    _jvn_growth_rhs_competition(params, 0.0, &y, &dy, 2);
+    var a1: f64 = dy[0] * dt;
+    var a2: f64 = dy[1] * dt;
+    var x1: f64 = y[0] + a1;
+    var x2: f64 = y[1] + a2;
+    out.n1 = _jvn_max(x1, 0.0);
+    out.n2 = _jvn_max(x2, 0.0);
+    return Ok(0);
+}
+
+# One step of two-strain competition with hisab 1.4.0's RK4 from t = 0 to dt (Rust's `hisab` build; P6), each density
+# then max(·, 0). As jvn_competition_step otherwise. The `hisab` twin of `growth::competition_step`.
+#must_use
+fn jvn_competition_step_rk4(state: *JvnTwoStrainState, params: *JvnCompetitionParams, dt: f64,
+    out: *JvnTwoStrainState): Result {
+    var e = _jvn_competition_check(state, params, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var y: f64[2];
+    var work: f64[12];
+    y[0] = state.n1;
+    y[1] = state.n2;
+    var t, v = _jvn_rk4(&_jvn_growth_rhs_competition, params, 0.0, &y, 2, dt, 1, &work);
+    if (is_ok(t) == 0) { return Err(v); }
+    out.n1 = _jvn_max(y[0], 0.0);
+    out.n2 = _jvn_max(y[1], 0.0);
+    return Ok(0);
+}
+
+# ── N-strain competition (part 1b) ──
+
+# growth.rs's `n_strain_derivative`: dy_i = r_i·y_i·(1 − Σ_j α_ij·y_j / K_i) for the n strains, the sum a left fold
+# from −0.0 (Rust's `.sum()`), α n × n row-major.
+fn _jvn_n_strain_derivative(y: *f64, rates: *f64, caps: *f64, alpha: *f64, dy: *f64, n) {
+    var z: f64 = 0.0;
+    var i = 0;
+    while (i < n) {
+        var acc: f64 = -z;
+        var j = 0;
+        while (j < n) {
+            var aj: f64 = alpha[i * n + j];
+            var term: f64 = aj * y[j];
+            acc = acc + term;
+            j = j + 1;
+        }
+        var ry: f64 = rates[i] * y[i];
+        var f: f64 = acc / caps[i];
+        var m: f64 = 1.0 - f;
+        dy[i] = ry * m;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# The n-strain right-hand side as an RK4 callback (f(ctx, t, y, dy, n)): ctx holds three pointers, the rates, the
+# capacities and α.
+fn _jvn_growth_rhs_n_strain(ctx: *i64, t: f64, y: *f64, dy: *f64, n) {
+    _jvn_n_strain_derivative(y, ctx[0], ctx[1], ctx[2], dy, n);
+    return 0;
+}
+
+# n_strain_competition_step's checks, in Rust's order: the lengths (n_rates, n_caps and alpha_rows equal to n), each
+# row's length (alpha_cols), then per strain its population (non-negative), rate and capacity (positive) and α row
+# (non-negative), then dt (positive). JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_n_strain_check(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps, alpha: *f64,
+    alpha_rows, alpha_cols, dt: f64): i64 {
+    if (n_rates != n || n_caps != n || alpha_rows != n) { return JVN_ERR_COMPUTATION_ERROR; }
+    if (n > 0 && alpha_cols != n) { return JVN_ERR_COMPUTATION_ERROR; }
+    var i = 0;
+    while (i < n) {
+        var e = _jvn_validate_non_negative(populations[i]);
+        if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(growth_rates[i]); }
+        if (e == JVN_ERR_NONE) { e = _jvn_validate_positive(capacities[i]); }
+        var j = 0;
+        while (e == JVN_ERR_NONE && j < n) {
+            e = _jvn_validate_non_negative(alpha[i * n + j]);
+            j = j + 1;
+        }
+        if (e != JVN_ERR_NONE) { return e; }
+        i = i + 1;
+    }
+    return _jvn_validate_positive(dt);
+}
+
+# One forward-Euler step of n-strain Lotka–Volterra competition (Rust's default build), each density then max(·, 0).
+# The n populations, rates and capacities (each with its own count, as Rust's slices) and α, the interaction matrix,
+# row-major `alpha_rows` × `alpha_cols` (Rust's `&[Vec<f64>]`; ADR 005 row 12). Writes the n densities to out, which
+# must not overlap the inputs: Ok(n), or Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or an invalid value.
+# Mirrors `growth::n_strain_competition_step`.
+#must_use
+fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
+    alpha: *f64, alpha_rows, alpha_cols, dt: f64, out: *f64): Result {
+    var e = _jvn_n_strain_check(populations, n, growth_rates, n_rates, capacities, n_caps, alpha, alpha_rows,
+        alpha_cols, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    _jvn_n_strain_derivative(populations, growth_rates, capacities, alpha, out, n);
+    var i = 0;
+    while (i < n) {
+        var d: f64 = out[i] * dt;
+        var x: f64 = populations[i] + d;
+        out[i] = _jvn_max(x, 0.0);
+        i = i + 1;
+    }
+    return Ok(n);
+}
+
+# One step of n-strain competition with hisab 1.4.0's RK4 from t = 0 to dt (Rust's `hisab` build; P6), each density
+# then max(·, 0). As jvn_n_strain_competition_step, plus the integrator's scratch: `work`, `work_cap` f64s, at least
+# 6·n (Err(JVN_ERR_BUFFER_TOO_SMALL) otherwise, after Rust's own checks). out may be `populations`. The `hisab` twin of
+# `growth::n_strain_competition_step`.
+#must_use
+fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
+    alpha: *f64, alpha_rows, alpha_cols, dt: f64, work: *f64, work_cap, out: *f64): Result {
+    var e = _jvn_n_strain_check(populations, n, growth_rates, n_rates, capacities, n_caps, alpha, alpha_rows,
+        alpha_cols, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (work_cap < 6 * n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var i = 0;
+    while (i < n) {
+        out[i] = populations[i];
+        i = i + 1;
+    }
+    if (n == 0) { return Ok(0); }
+    var ctx: i64[3];
+    ctx[0] = growth_rates;
+    ctx[1] = capacities;
+    ctx[2] = alpha;
+    var t, v = _jvn_rk4(&_jvn_growth_rhs_n_strain, &ctx, 0.0, out, n, dt, 1, work);
+    if (is_ok(t) == 0) { return Err(v); }
+    i = 0;
+    while (i < n) {
+        out[i] = _jvn_max(out[i], 0.0);
+        i = i + 1;
+    }
+    return Ok(n);
+}
+
+# ── The Gillespie birth–death process (part 1b) ──
+
+# growth::GillespieEvent: an event's time and the population after it (a u64), 16 bytes.
+struct JvnGillespieEvent {
+    time: f64;
+    population: i64;
+}
+
+# Gillespie's direct method for a birth–death process (per-capita rates b and d) from n0 (a u64) until t_end, on the
+# seeded LCG (src/rng.cyr): the initial event (0, n0), then one event per step while t < t_end and the population is
+# not 0 — the waiting time −ln(max(u1, 1e-15)) / ((b + d)·n), a birth when u2 < b·n / ((b + d)·n), the population
+# saturating at 0 and 2^64 − 1. With `out` 0 it only counts: Ok(the event count). Otherwise it writes the events to
+# `out` (cap JvnGillespieEvent): Ok(the count), or Err(JVN_ERR_BUFFER_TOO_SMALL) once a cap + 1-th event arises (the
+# count is then the one to ask for). Err(JVN_ERR_COMPUTATION_ERROR) for a negative rate or t_end not positive.
+# Mirrors `growth::gillespie_birth_death` (its `Vec`: ADR 005 row 4).
+#must_use
+fn jvn_gillespie_birth_death(n0, birth_rate: f64, death_rate: f64, t_end: f64, seed, out, cap): Result {
+    var e = _jvn_validate_non_negative(birth_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(death_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(t_end);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var t: f64 = 0.0;
+    var n = n0;
+    var rng: JvnLcg;
+    _jvn_lcg_init(&rng, seed);
+    var count = 0;
+    if (out != 0) {
+        if (cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+        store64(out, t);
+        store64(out + 8, n);
+    }
+    count = 1;
+    var rates: f64 = birth_rate + death_rate;
+    while (t < t_end && n != 0) {
+        var nf: f64 = _jvn_u64_to_f64(n);
+        var total: f64 = rates * nf;
+        if (total <= 0.0) { break; }
+        var u1: f64 = _jvn_lcg_next_f64(&rng);
+        var u2: f64 = _jvn_lcg_next_f64(&rng);
+        var u1c: f64 = _jvn_max(u1, 0.000000000000001);
+        var lu: f64 = _jvn_km_cr_ln(u1c);
+        var nl: f64 = -lu;
+        var dt: f64 = nl / total;
+        t = t + dt;
+        if (t > t_end) { break; }
+        var bn: f64 = birth_rate * nf;
+        var birth_prob: f64 = bn / total;
+        if (u2 < birth_prob) {
+            n = _jvn_u64_sat_add(n, 1);
+        } else {
+            n = _jvn_u64_sat_sub(n, 1);
+        }
+        if (out != 0) {
+            if (count >= cap) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+            store64(out + count * 16, t);
+            store64(out + count * 16 + 8, n);
+        }
+        count = count + 1;
+    }
+    return Ok(count);
+}
+
+# ── The structs' and CompetitionOutcome's JSON (ADR 007) ──
+
+# Appends TwoStrainState `s` as serde_json writes it, `{"n1":…,"n2":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_two_strain_state_to_json_a(a, sb, s: *JvnTwoStrainState): Result {
+    if (_jvn_jw_f64_fields(a, sb, s, 2, &_JVN_TWO_STRAIN_STATE_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_two_strain_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_two_strain_state_to_json(sb, s: *JvnTwoStrainState): Result {
+    return jvn_two_strain_state_to_json_a(default_alloc(), sb, s);
+}
+
+# Reads a TwoStrainState from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which the
+# caller resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_two_strain_state_from_json_a(a, buf, n, out: *JvnTwoStrainState): Result {
+    var w: f64[2];
+    var v = _jvn_jr_parse(a, buf, n);
+    if (_jvn_jr_f64_fields(v, &w, 2, &_JVN_TWO_STRAIN_STATE_FIELDS) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    out.n1 = w[0];
+    out.n2 = w[1];
+    return Ok(0);
+}
+
+# jvn_two_strain_state_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_two_strain_state_from_json(buf, n, out: *JvnTwoStrainState): Result {
+    return jvn_two_strain_state_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends CompetitionParams `p` as serde_json writes it, `{"r1":…,"r2":…,"k1":…,"k2":…,"alpha12":…,"alpha21":…}`, on
+# allocator `a`: Ok(0), or Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_competition_params_to_json_a(a, sb, p: *JvnCompetitionParams): Result {
+    if (_jvn_jw_f64_fields(a, sb, p, 6, &_JVN_COMPETITION_PARAMS_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_competition_params_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_competition_params_to_json(sb, p: *JvnCompetitionParams): Result {
+    return jvn_competition_params_to_json_a(default_alloc(), sb, p);
+}
+
+# Reads a CompetitionParams from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which
+# the caller resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_competition_params_from_json_a(a, buf, n, out: *JvnCompetitionParams): Result {
+    var w: f64[6];
+    var v = _jvn_jr_parse(a, buf, n);
+    if (_jvn_jr_f64_fields(v, &w, 6, &_JVN_COMPETITION_PARAMS_FIELDS) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    memcpy(out, &w, 48);
+    return Ok(0);
+}
+
+# jvn_competition_params_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_competition_params_from_json(buf, n, out: *JvnCompetitionParams): Result {
+    return jvn_competition_params_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends GillespieEvent `ev` as serde_json writes it, `{"time":…,"population":…}` (the population an unsigned
+# decimal, 2^63 and above too), on allocator `a`: Ok(0), or Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_gillespie_event_to_json_a(a, sb, ev: *JvnGillespieEvent): Result {
+    var names = &_JVN_GILLESPIE_EVENT_FIELDS;
+    var second = names + strlen(names) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, names, 1);
+    e = e | _jvn_jw_f64(a, sb, ev.time);
+    e = e | _jvn_jw_key(a, sb, second, 0);
+    e = e | _jvn_jw_u64(a, sb, ev.population);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_gillespie_event_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_gillespie_event_to_json(sb, ev: *JvnGillespieEvent): Result {
+    return jvn_gillespie_event_to_json_a(default_alloc(), sb, ev);
+}
+
+# Reads a GillespieEvent from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which the
+# caller resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE). A population at or past 2^63 refuses the
+# document (bayan reads integers in i64: ADR 007's reader limit).
+#must_use
+fn jvn_gillespie_event_from_json_a(a, buf, n, out: *JvnGillespieEvent): Result {
+    var names = &_JVN_GILLESPIE_EVENT_FIELDS;
+    var second = names + strlen(names) + 1;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 2);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var tw = 0;
+    var pw = 0;
+    if (_jvn_jr_f64(_jvn_jr_at(v, form, 0, names), &tw) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    if (_jvn_jr_u64(_jvn_jr_at(v, form, 1, second), &pw) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    store64(out, tw);
+    out.population = pw;
+    return Ok(0);
+}
+
+# jvn_gillespie_event_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_gillespie_event_from_json(buf, n, out: *JvnGillespieEvent): Result {
+    return jvn_gillespie_event_from_json_a(default_alloc(), buf, n, out);
+}
+
+# CompetitionOutcome `c`'s serde name (`"Coexistence"`), or 0 when c is no JVN_COMPETITION_OUTCOME_* value.
+#must_use
+fn jvn_competition_outcome_name(c): i64 {
+    return _jvn_enum_name(&_JVN_COMPETITION_OUTCOME_VARIANT_BYTES, &_JVN_COMPETITION_OUTCOME_VARIANT_OFF,
+        JVN_COMPETITION_OUTCOME_COUNT, c);
+}
+
+# Appends CompetitionOutcome `c` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_competition_outcome_to_json_a(a, sb, c): Result {
+    var name = jvn_competition_outcome_name(c);
+    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_competition_outcome_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_competition_outcome_to_json(sb, c): Result {
+    return jvn_competition_outcome_to_json_a(default_alloc(), sb, c);
+}
+
+# Reads a CompetitionOutcome from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`): Ok(the JVN_COMPETITION_OUTCOME_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_competition_outcome_from_json_a(a, buf, n): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var k = _jvn_jr_enum(v, &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES, &_JVN_COMPETITION_OUTCOME_VARIANT_OFF,
+        JVN_COMPETITION_OUTCOME_COUNT);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    return Ok(k);
+}
+
+# jvn_competition_outcome_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_competition_outcome_from_json(buf, n): Result {
+    return jvn_competition_outcome_from_json_a(default_alloc(), buf, n);
 }

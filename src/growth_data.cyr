@@ -61,3 +61,25 @@ var _JVN_COMPETITION_OUTCOME_VARIANT_BYTES: u8[45] = {
     67, 111, 101, 120, 105, 115, 116, 101, 110, 99, 101, 0,  # Coexistence
     85, 110, 115, 116, 97, 98, 108, 101, 0,  # Unstable
 };
+
+# growth::TwoStrainState's field names, NUL-separated in declaration order: n1, n2.
+var _JVN_TWO_STRAIN_STATE_FIELDS: u8[6] = {
+    110, 49, 0,  # n1
+    110, 50, 0,  # n2
+};
+
+# growth::CompetitionParams's field names, NUL-separated in declaration order: r1, r2, k1, k2, alpha12, alpha21.
+var _JVN_COMPETITION_PARAMS_FIELDS: u8[28] = {
+    114, 49, 0,  # r1
+    114, 50, 0,  # r2
+    107, 49, 0,  # k1
+    107, 50, 0,  # k2
+    97, 108, 112, 104, 97, 49, 50, 0,  # alpha12
+    97, 108, 112, 104, 97, 50, 49, 0,  # alpha21
+};
+
+# growth::GillespieEvent's field names, NUL-separated in declaration order: time, population.
+var _JVN_GILLESPIE_EVENT_FIELDS: u8[16] = {
+    116, 105, 109, 101, 0,  # time
+    112, 111, 112, 117, 108, 97, 116, 105, 111, 110, 0,  # population
+};

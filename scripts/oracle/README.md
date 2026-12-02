@@ -55,10 +55,10 @@ or an incorrect library.
 | `tests/golden/rng.tsv` | 324 | M1 part 2: rng.rs on `model_rng.py` — the LCG's state and uniform after n steps (42, A), 75 Poisson sequences of 50 or 1,000 draws across λ (C), ln k! (207, C) |
 | `tests/golden/numerics.tsv` | 1,245 | M1 part 2: hisab 1.4.0's `rk4` (1,200) and `rk4_trajectory` (45) on jivanu's five right-hand sides (`model_rk4.py`), class B |
 | `tests/golden/json.tsv` | 31,404 | M1 part 3: serde_json 1.0.154's text for f64 (25,213), String (222), u64 (355), i64 (600), bool, Vec<f64>, Vec<u64> and JivanuError, and its reading decisions on 4,992 documents (`emit/m_json.py`, `model_json.py`), class A; a reader row the port reads otherwise (ADR 007's bayan limits, ADR 005 row 11's own variants) keeps serde_json's decision and names the port's tokens in its note |
-| `tests/golden/growth.tsv` | 4,041 | M2 part 1a: growth.rs's 16 closed-form functions (200 seeded points each, every special value per argument, the branch edges; 73 multi-species cases), C where exp or ln is on the path, B otherwise, A for the R* winner; GrowthPhase's and CompetitionOutcome's values and GrowthPhase's JSON (`emit/m_growth.py`, `model_growth.py`) |
+| `tests/golden/growth.tsv` | 5,671 | M2 parts 1a–1b: growth.rs's 16 closed-form functions (200 seeded points each, every special value per argument, the branch edges; 73 multi-species cases), competition_outcome, competition_step and n_strain_competition_step with their `[hisab]` RK4 rows, gillespie_birth_death (68 runs, 5,300 events), the enums' values and the four types' JSON (`emit/m_growth.py`, `model_growth.py`); classes C 1,155, B 3,744, A 772 |
 | `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
 | `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
-| `src/growth_data.cyr` (committed) | 2 enums | growth.rs's GrowthPhase and CompetitionOutcome as `enum` blocks, with their serde names |
+| `src/growth_data.cyr` (committed) | 2 enums, 3 field lists | growth.rs's GrowthPhase and CompetitionOutcome as `enum` blocks with their serde names, and the three structs' field names |
 | `tests/golden/modules.txt` | — | the modules the harness replays |
 
 Each module from M1 on adds an emitter (`emit/m_<module>.py`): a Python transcription of the module's source in its

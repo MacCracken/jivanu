@@ -314,9 +314,228 @@ fn _par_got_result_f(t, v): i64 {
     return 1;
 }
 
+# Fills a JvnCompetitionParams from inputs k … k + 5.
+fn _par_comp_params(p: *JvnCompetitionParams, k) {
+    p.r1 = _par_in(k);
+    p.r2 = _par_in(k + 1);
+    p.k1 = _par_in(k + 2);
+    p.k2 = _par_in(k + 3);
+    p.alpha12 = _par_in(k + 4);
+    p.alpha21 = _par_in(k + 5);
+    return 0;
+}
+
+# The n-strain rows: populations, rates and capacities (`v:n f:…` each), alpha as `v:rows` then each row `v:len f:…`,
+# then dt. A matrix whose rows all have one length passes that column count; a ragged one (which Rust always refuses)
+# passes the first row length that differs from n, ADR 005 row 12's mapping.
+fn _par_n_strain(rk4): i64 {
+    var pops = alloc(_par_in(0) * 8 + 8);
+    var n = _par_in_f64s(0, pops);
+    var k = 1 + n;
+    var rates = alloc(_par_in(k) * 8 + 8);
+    var nr = _par_in_f64s(k, rates);
+    k = k + 1 + nr;
+    var caps = alloc(_par_in(k) * 8 + 8);
+    var nc = _par_in_f64s(k, caps);
+    k = k + 1 + nc;
+    var rows = _par_in(k);
+    k = k + 1;
+    var alpha = alloc(rows * (n + 8) * 8 + 8);
+    var cols = 0 - 1;
+    var off = 0;
+    var r = 0;
+    while (r < rows) {
+        var len = _par_in(k);
+        if (cols < 0) { cols = len; }
+        elif (len != cols && cols == n) { cols = len; }
+        var j = 0;
+        while (j < len) {
+            if (off < rows * (n + 8)) { store64(alpha + off * 8, _par_in(k + 1 + j)); }
+            off = off + 1;
+            j = j + 1;
+        }
+        k = k + 1 + len;
+        r = r + 1;
+    }
+    if (cols < 0) { cols = 0; }
+    var dt: f64 = _par_in(k);
+    var out = alloc(n * 8 + 8);
+    var t = 0;
+    var v = 0;
+    if (rk4 == 1) {
+        var work = alloc(6 * n * 8 + 8);
+        var t1, v1 = jvn_n_strain_competition_step_rk4(pops, n, rates, nr, caps, nc, alpha, rows, cols, dt, work,
+            6 * n, out);
+        t = t1;
+        v = v1;
+    } else {
+        var t2, v2 = jvn_n_strain_competition_step(pops, n, rates, nr, caps, nc, alpha, rows, cols, dt, out);
+        t = t2;
+        v = v2;
+    }
+    if (is_ok(t) == 0) {
+        _par_got_err(v);
+        return 1;
+    }
+    _par_got_seq(v);
+    var i = 0;
+    while (i < v) {
+        _par_got_f(load64(out + i * 8));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# The Gillespie rows: the events counted (out = 0), then written into a buffer of exactly that many.
+fn _par_gillespie(): i64 {
+    var b: f64 = _par_in(1);
+    var d: f64 = _par_in(2);
+    var te: f64 = _par_in(3);
+    var t, count = jvn_gillespie_birth_death(_par_in(0), b, d, te, _par_in(4), 0, 0);
+    if (is_ok(t) == 0) {
+        _par_got_err(count);
+        return 1;
+    }
+    var buf = alloc(count * 16 + 16);
+    var t2, n = jvn_gillespie_birth_death(_par_in(0), b, d, te, _par_in(4), buf, count);
+    if (is_ok(t2) == 0 || n != count) { return 0 - 1; }
+    _par_got_seq(n);
+    var i = 0;
+    while (i < n) {
+        _par_got_f(load64(buf + i * 16));
+        _par_got_i(load64(buf + i * 16 + 8));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# Part 1b's rows: competition, the n-strain step, Gillespie, the structs' and CompetitionOutcome's JSON. -2 when the
+# row is none of them.
+fn _par_growth_1b(fp, fl): i64 {
+    if (_par_eq(fp, fl, "growth::competition_outcome") == 1) {
+        var cp: JvnCompetitionParams;
+        _par_comp_params(&cp, 0);
+        var to, vo = jvn_competition_outcome(&cp);
+        if (is_ok(to) == 1) {
+            _par_got_enum("CompetitionOutcome", &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES,
+                &_JVN_COMPETITION_OUTCOME_VARIANT_OFF, vo);
+        } else {
+            _par_got_err(vo);
+        }
+        return 1;
+    }
+    if (_par_starts(fp, fl, "growth::competition_step") == 1) {
+        var st: JvnTwoStrainState;
+        var pr: JvnCompetitionParams;
+        var nx: JvnTwoStrainState;
+        st.n1 = _par_in(0);
+        st.n2 = _par_in(1);
+        _par_comp_params(&pr, 2);
+        var dt: f64 = _par_in(8);
+        var ts = 0;
+        var vs = 0;
+        if (_par_eq(fp, fl, "growth::competition_step[hisab]") == 1) {
+            var ta, va = jvn_competition_step_rk4(&st, &pr, dt, &nx);
+            ts = ta;
+            vs = va;
+        } else {
+            var tb, vb = jvn_competition_step(&st, &pr, dt, &nx);
+            ts = tb;
+            vs = vb;
+        }
+        if (is_ok(ts) == 1) {
+            _par_got_f(nx.n1);
+            _par_got_f(nx.n2);
+        } else {
+            _par_got_err(vs);
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "growth::n_strain_competition_step") == 1) { return _par_n_strain(0); }
+    if (_par_eq(fp, fl, "growth::n_strain_competition_step[hisab]") == 1) { return _par_n_strain(1); }
+    if (_par_eq(fp, fl, "growth::gillespie_birth_death") == 1) { return _par_gillespie(); }
+    var sb = str_builder_new();
+    if (_par_eq(fp, fl, "serde_json::to_string<TwoStrainState>") == 1) {
+        var s2: JvnTwoStrainState;
+        s2.n1 = _par_in(0);
+        s2.n2 = _par_in(1);
+        var tw1, vw1 = jvn_two_strain_state_to_json(sb, &s2);
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<CompetitionParams>") == 1) {
+        var p2: JvnCompetitionParams;
+        _par_comp_params(&p2, 0);
+        var tw2, vw2 = jvn_competition_params_to_json(sb, &p2);
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<GillespieEvent>") == 1) {
+        var ev: JvnGillespieEvent;
+        ev.time = _par_in(0);
+        ev.population = _par_in(1);
+        var tw3, vw3 = jvn_gillespie_event_to_json(sb, &ev);
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<CompetitionOutcome>") == 1) {
+        var k = _par_in_enum(0, "CompetitionOutcome", &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES,
+            &_JVN_COMPETITION_OUTCOME_VARIANT_OFF, JVN_COMPETITION_OUTCOME_COUNT);
+        var tw4, vw4 = jvn_competition_outcome_to_json(sb, k);
+        if (is_ok(tw4) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_starts(fp, fl, "serde_json::from_slice<") == 0) { return 0 - 2; }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var bn = _par_bytes_n;
+    if (_par_eq(fp, fl, "serde_json::from_slice<TwoStrainState>") == 1) {
+        var r2: JvnTwoStrainState;
+        var tr1, vr1 = jvn_two_strain_state_from_json(bp, bn, &r2);
+        if (is_ok(tr1) == 0) { return _par_got_result_f(tr1, vr1); }
+        _par_got_f(r2.n1);
+        _par_got_f(r2.n2);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<CompetitionParams>") == 1) {
+        var rp: JvnCompetitionParams;
+        var tr2, vr2 = jvn_competition_params_from_json(bp, bn, &rp);
+        if (is_ok(tr2) == 0) { return _par_got_result_f(tr2, vr2); }
+        _par_got_f(rp.r1);
+        _par_got_f(rp.r2);
+        _par_got_f(rp.k1);
+        _par_got_f(rp.k2);
+        _par_got_f(rp.alpha12);
+        _par_got_f(rp.alpha21);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<GillespieEvent>") == 1) {
+        var re: JvnGillespieEvent;
+        var tr3, vr3 = jvn_gillespie_event_from_json(bp, bn, &re);
+        if (is_ok(tr3) == 0) { return _par_got_result_f(tr3, vr3); }
+        _par_got_f(re.time);
+        _par_got_i(re.population);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<CompetitionOutcome>") == 1) {
+        var tr4, vr4 = jvn_competition_outcome_from_json(bp, bn);
+        if (is_ok(tr4) == 1) {
+            _par_got_enum("CompetitionOutcome", &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES,
+                &_JVN_COMPETITION_OUTCOME_VARIANT_OFF, vr4);
+        } else {
+            _par_got_err(vr4);
+        }
+        return 1;
+    }
+    return 0 - 2;
+}
+
 # The growth rows (M2 part 1a): the closed forms through src/growth.cyr, the enums through src/growth_data.cyr,
 # GrowthPhase's JSON through its codec.
 fn _par_growth(fp, fl): i64 {
+    var h = _par_growth_1b(fp, fl);
+    if (h != 0 - 2) { return h; }
     if (_par_eq(fp, fl, "enum GrowthPhase") == 1) {
         var gp = _par_blob(&_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, _par_in(0));
         _par_got_text(gp, strlen(gp));

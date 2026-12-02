@@ -7,7 +7,9 @@ Systems (the closures at jivanu's `hisab::num::rk4` call sites; Python's precede
   2 SEIR           epidemiology.rs seir_step / seir_trajectory        params (beta, sigma, gamma)
   3 SIRS           epidemiology.rs sirs_step                          params (beta, gamma, delta, nu)
   4 competition    growth.rs competition_step                         params (r1, r2, k1, k2, alpha12, alpha21)
-  5 two-compartment pharmacokinetics.rs two_compartment_step          params (k_e, k_12, k_21)"""
+  5 two-compartment pharmacokinetics.rs two_compartment_step          params (k_e, k_12, k_21)
+  6 n-strain       growth.rs n_strain_competition_step                params (rates, capacities, alpha rows)
+System 6's sum is Rust's `.sum()`, a left fold from −0.0."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -29,7 +31,9 @@ for _src, _e in ((_EPI, "dy[0] = -beta * y[0] * y[1];"), (_EPI, "dy[1] = beta * 
                  (_EPI, "dy[2] = gamma * y[1] - delta * y[2] + nu * y[0];"),
                  (_GRO, "dy[0] = r1 * y[0] * (1.0 - (y[0] + alpha12 * y[1]) / k1);"),
                  (_GRO, "dy[1] = r2 * y[1] * (1.0 - (y[1] + alpha21 * y[0]) / k2);"),
-                 (_PK, "dy[0] = -(k_e + k_12) * y[0] + k_21 * y[1];"), (_PK, "dy[1] = k_12 * y[0] - k_21 * y[1];")):
+                 (_PK, "dy[0] = -(k_e + k_12) * y[0] + k_21 * y[1];"), (_PK, "dy[1] = k_12 * y[0] - k_21 * y[1];"),
+                 (_GRO, "let sum: f64 = row.iter().zip(y).map(|(a, yj)| a * yj).sum();"),
+                 (_GRO, "*d = r * yi * (1.0 - sum / k);")):
     assert _e in _src, f"a right-hand side changed: {_e}"
 
 
@@ -50,6 +54,15 @@ def rhs(system, p, y):
     if system == 5:
         k_e, k_12, k_21 = p
         return [-(k_e + k_12) * y[0] + k_21 * y[1], k_12 * y[0] - k_21 * y[1]]
+    if system == 6:
+        rates, caps, alpha = p
+        out = []
+        for i, yi in enumerate(y):
+            s = -0.0
+            for a, yj in zip(alpha[i], y):
+                s += a * yj
+            out.append(rates[i] * yi * (1.0 - s / caps[i]))
+        return out
     raise ValueError(system)
 
 

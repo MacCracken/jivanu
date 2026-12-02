@@ -16,7 +16,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
 | M1 Foundation | done 2026-12-02 (parts 1–3: errors, primitives, f64/u64 semantics, rng, numerics, JSON, the ledgers) |
-| M2 Growth | part 1a done 2026-12-02 (growth's closed forms); next: part 1b (competition, n-strain, Gillespie) |
+| M2 Growth | part 1 done 2026-12-02 (growth.rs, parts 1a–1b); next: part 2 (biofilm), then part 3 (taxonomy) |
 | M3–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -110,6 +110,14 @@ M2 part 1a (2026-12-02):
 - The validators are branch-free and inline: monod_kinetics 17 ns, exponential_growth 67 ns
   (`docs/benchmarks-rust-v-cyrius.md`, the record's first rows).
 
+M2 part 1b (2026-12-02; growth.rs done):
+- `src/growth.cyr`: competition_outcome, competition_step and n_strain_competition_step with their `_rk4` twins,
+  gillespie_birth_death into a caller buffer (`out` = 0 counts), the TwoStrainState, CompetitionParams and
+  GillespieEvent structs and four more codecs; the competition right-hand side moved from `tests/parity_systems.cyr`.
+- growth.tsv 5,671 rows, all at 0 ulp; all 64 of growth.rs's tests (competition and n-strain on both integrators);
+  surface parity 43 of 43; the fuzz harness reads the new codecs.
+- Benchmarks: competition_step (RK4) 273 ns, n_strain_step_5 (RK4) 1.16 µs, gillespie_birth_death_100 7.7 µs.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -127,14 +135,14 @@ M2 part 1a (2026-12-02):
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
-  (`rust-test-ledger.md`): 59 of 393 `#[test]`s ported (error 7, rng 7, growth 40, integration 3, validation 2),
+  (`rust-test-ledger.md`): 84 of 393 `#[test]`s ported (error 7, rng 7, growth 64, integration 4, validation 2),
   0 due unported; the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
-  genetics_tables 298, growth 4,041 (C 1,087, B 2,640, A 314), json 31,404 (A), math 15,553 (C 10,643, B 1,148,
+  genetics_tables 298, growth 5,671 (C 1,155, B 3,744, A 772), json 31,404 (A), math 15,553 (C 10,643, B 1,148,
   A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282); `validate.py` agrees on every row.
-- Parity harness: 52,861 ok, 71 accepted (ADR 007's reader limits 70, ADR 005 row 11 1), 0 failed, 0 pending; the
+- Parity harness: 54,480 ok, 82 accepted (ADR 007's reader limits 81, ADR 005 row 11 1), 0 failed, 0 pending; the
   same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
-- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 40 of 64 (`tests/error.tcyr`, `tests/rng.tcyr`,
+- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64 (`tests/error.tcyr`, `tests/rng.tcyr`,
   `tests/growth.tcyr`); `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
@@ -142,7 +150,8 @@ M2 part 1a (2026-12-02):
 ## Benchmarks
 
 - Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
-- Cyrius: `tests/jivanu.bcyr`, 2 of the 27 twins so far (`docs/benchmarks-rust-v-cyrius.md`).
+- Cyrius: `tests/jivanu.bcyr`, 5 of the 27 twins so far (growth's), plus the Euler builds beside the RK4 ones
+  (`docs/benchmarks-rust-v-cyrius.md`).
 
 ## Dependencies
 
@@ -160,7 +169,5 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M2 part 1b: growth.rs's rest — competition_outcome and competition_step (Euler, and the `_rk4` twin on
-`src/numerics.cyr`), n_strain_competition_step (and its twin), gillespie_birth_death into a caller buffer, the
-TwoStrainState, CompetitionParams and GillespieEvent structs with their codecs and CompetitionOutcome's, growth.rs's
-other 24 tests, and the three remaining growth benchmarks. Then biofilm and taxonomy (M2 parts 2–3).
+M2 part 2: biofilm.rs — BiofilmStage (its enum and codec) and its functions, with biofilm.rs's 8 tests and the
+integration tests that call it. Then part 3: taxonomy.rs (its four enums, MicrobialProfile and their codecs).

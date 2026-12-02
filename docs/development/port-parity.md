@@ -272,3 +272,29 @@ CLAUDE.md's f64 rules stand as written.
 - **Benchmarks** (`docs/benchmarks-rust-v-cyrius.md`): monod_kinetics 17 ns (Rust 4.16 ns), exponential_growth 67 ns
   (Rust 7.11 ns), after the validators were made branch-free so the compiler inlines them (from 40 ns and 95 ns).
 
+### 5b. Part 1b: competition, the n-strain step, Gillespie, the structs' JSON (2026-12-02)
+
+- `src/growth.cyr` adds competition_outcome, competition_step and n_strain_competition_step with their `_rk4` twins
+  (one step of hisab 1.4.0's RK4, `src/numerics.cyr`; the competition right-hand side moved there from
+  `tests/parity_systems.cyr`), gillespie_birth_death on the seeded LCG, the three structs and the codecs of
+  TwoStrainState, CompetitionParams, GillespieEvent and CompetitionOutcome. The struct field names are generated into
+  `src/growth_data.cyr` (1,006 compiled cells, three targets).
+- **Golden rows:** growth.tsv now 5,671 (part 1b 1,630): competition_outcome 296; each competition step 343 and each
+  n-strain step 209, Euler and `[hisab]` on the same inputs (seeded systems of 1–6 strains, every special value in
+  each argument, ragged and mismatched shapes, n = 0, the benchmark's five strains); 68 Gillespie runs (5,300 events:
+  extinction, saturation at 2⁶⁴ − 1, a first uniform of exactly 0 that takes the 1e-15 clamp, total rates of 0 and
+  +inf, every invalid rate); the four types' JSON. The two models agree on every row; validation caught one bug in
+  the second model on the way (it held the wrong bits for the double 1e-15, exposed by the seed whose first draw is 0).
+- **Replay: every row ok, every float at 0 ulp** on ELF, `--bounds`, PE and aarch64; 11 struct reader rows accepted
+  under ADR 007 against their notes — a repeated *unknown* field, which serde_json skips and bayan refuses (newly
+  modelled in both JSON models: a key repeated in any object refuses the document for the port), u64 populations at
+  or past 2⁶³, and `-0`.
+- **Tests:** all 64 of growth.rs's tests, integration.rs's 4 and validation.rs's 2 growth tests; each competition and
+  n-strain test runs on both integrators, as Rust's CI ran `cargo test` and `--all-features`; plus the event buffer's
+  and the work buffer's contracts (143 assertions). The fuzz harness reads the four new codecs (2,883 accepted
+  documents written and read back bit for bit in 50,000 inputs).
+- **Ledgers:** growth is ported — surface parity 43 of 43; the Rust-test ledger 84 of 393, none due unported.
+- **Benchmarks** (`docs/benchmarks-rust-v-cyrius.md`): Rust's numbers are its RK4 build; competition_step 273 ns
+  (Rust 132.5), n_strain_step_5 1.16 µs (Rust 195.5), gillespie_birth_death_100 7.7 µs (Rust 813 ns, most of it the
+  correctly rounded ln).
+

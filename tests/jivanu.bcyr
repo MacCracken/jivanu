@@ -9,7 +9,10 @@
 # Each Rust criterion benchmark (rust-old/benches/benchmarks.rs, 27) gets its twin here with the same inputs, at its
 # module's milestone; docs/benchmarks-rust-v-cyrius.md records both columns. Every result is added into a sum that is
 # kept, so no call can be dropped; the `noop` row is the loop and a call alone, which criterion's black-boxed loop
-# doesn't have. M2 part 1a: growth/monod_kinetics and growth/exponential_growth.
+# doesn't have. M2 part 1a: growth/monod_kinetics and growth/exponential_growth. Part 1b: growth/competition_step,
+# growth/n_strain_step_5 and growth/gillespie_birth_death_100. Rust's record ran `cargo bench --all-features`, so its
+# competition_step and n_strain_step_5 are the `hisab` build's RK4: the `_rk4` twins are their counterparts, and the
+# Euler functions (Rust's default build) run beside them.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -19,6 +22,8 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
 
@@ -64,6 +69,110 @@ fn bench_exponential(n) {
     return 0;
 }
 
+# growth/competition_step: state (100, 50), r (0.5, 0.4), K (1000, 800), alpha (0.6, 0.3), dt 0.1, as Rust's
+# bench_competition_step; `rk4` picks the twin.
+fn bench_competition(n, rk4) {
+    var name = "growth/competition_step (Euler)";
+    if (rk4 == 1) { name = "growth/competition_step (RK4, Rust's measured build)"; }
+    var b = bench_new(name);
+    var st: JvnTwoStrainState;
+    var pr: JvnCompetitionParams;
+    var nx: JvnTwoStrainState;
+    st.n1 = 100.0;
+    st.n2 = 50.0;
+    pr.r1 = 0.5;
+    pr.r2 = 0.4;
+    pr.k1 = 1000.0;
+    pr.k2 = 800.0;
+    pr.alpha12 = 0.6;
+    pr.alpha21 = 0.3;
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_competition_step_rk4(&st, &pr, 0.1, &nx);
+        } else {
+            var t2, v2 = jvn_competition_step(&st, &pr, 0.1, &nx);
+        }
+        var x: f64 = nx.n1;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# growth/n_strain_step_5: five strains (100, 80, 60, 40, 20), rates 0.5 … 0.3, K 1000 … 600, alpha 1 on the diagonal
+# and 0.3 off it, dt 0.1, as Rust's bench_n_strain; `rk4` picks the twin (its 30-word work buffer reused).
+fn bench_n_strain(n, rk4) {
+    var name = "growth/n_strain_step_5 (Euler)";
+    if (rk4 == 1) { name = "growth/n_strain_step_5 (RK4, Rust's measured build)"; }
+    var b = bench_new(name);
+    var pops: f64[5];
+    var rates: f64[5];
+    var caps: f64[5];
+    var alpha: f64[25];
+    var out: f64[5];
+    var work: f64[30];
+    var k = 0;
+    while (k < 5) {
+        var kf: f64 = f64_from(k);
+        var dp: f64 = 20.0 * kf;
+        var dr: f64 = 0.05 * kf;
+        var dc: f64 = 100.0 * kf;
+        pops[k] = 100.0 - dp;
+        rates[k] = 0.5 - dr;
+        caps[k] = 1000.0 - dc;
+        var j = 0;
+        while (j < 5) {
+            if (j == k) { alpha[k * 5 + j] = 1.0; } else { alpha[k * 5 + j] = 0.3; }
+            j = j + 1;
+        }
+        k = k + 1;
+    }
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_n_strain_competition_step_rk4(&pops, 5, &rates, 5, &caps, 5, &alpha, 5, 5, 0.1, &work, 30,
+                &out);
+        } else {
+            var t2, v2 = jvn_n_strain_competition_step(&pops, 5, &rates, 5, &caps, 5, &alpha, 5, 5, 0.1, &out);
+        }
+        var x: f64 = out[0];
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# growth/gillespie_birth_death_100: n0 100, b 0.5, d 0.1, t_end 1, seed 42 (71 events), as Rust's bench_gillespie;
+# the events go into one reused caller buffer, where Rust allocates a Vec per call.
+fn bench_gillespie(n) {
+    var b = bench_new("growth/gillespie_birth_death_100");
+    var buf = alloc(128 * 16);
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_gillespie_birth_death(100, 0.5, 0.1, 1.0, 42, buf, 128);
+        c = c + v;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -78,6 +187,11 @@ fn main(): i64 {
     bench_report(b);
     bench_monod(1000000);
     bench_exponential(1000000);
+    bench_competition(1000000, 1);
+    bench_competition(1000000, 0);
+    bench_n_strain(1000000, 1);
+    bench_n_strain(1000000, 0);
+    bench_gillespie(100000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

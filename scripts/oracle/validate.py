@@ -52,6 +52,11 @@ CLASS.update({f"growth::{fn}": "B" for fn in (
     "cardinal_ph", "maintenance_substrate_rate", "apparent_yield", "tilman_r_star", "cross_feeding_growth",
     "multi_species_chemostat")})
 CLASS.update({f"growth::{fn}": "C" for fn in ("exponential_growth", "logistic_growth", "baranyi_roberts", "gompertz")})
+CLASS.update({"growth::competition_outcome": "A", "growth::competition_step": "B",
+              "growth::competition_step[hisab]": "B", "growth::n_strain_competition_step": "B",
+              "growth::n_strain_competition_step[hisab]": "B", "growth::gillespie_birth_death": "C"})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("TwoStrainState", "CompetitionParams", "GillespieEvent", "CompetitionOutcome")})
 CLASS.update({"growth::r_star_competition_winner": "A", "enum GrowthPhase": "A", "enum CompetitionOutcome": "A",
               "serde_json::to_string<GrowthPhase>": "A", "serde_json::from_slice<GrowthPhase>": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
@@ -796,6 +801,15 @@ def _deriv(system, p, y):
     if system == 5:
         ke, k12, k21 = p
         return [((-(ke + k12)) * y[0]) + (k21 * y[1]), (k12 * y[0]) - (k21 * y[1])]
+    if system == 6:                        # growth.rs n_strain_derivative: Σ_j α_ij·y_j folded from −0.0
+        rates, caps, alpha = p
+        out = []
+        for i in range(len(y)):
+            acc = -0.0
+            for j in range(len(y)):
+                acc = acc + (alpha[i][j] * y[j])
+            out.append((rates[i] * y[i]) * (1.0 - (acc / caps[i])))
+        return out
     raise KeyError(system)
 
 
@@ -1050,6 +1064,11 @@ def growth_spec(root):
 
 def check_growth(root, rows):
     enums = growth_spec(root)
+    notes = {}
+    for line in (root / "tests" / "golden" / "growth.tsv").read_text(encoding="utf-8").split("\n"):
+        c = line.split("\t")
+        if len(c) == 5 and not line.startswith("#"):
+            notes[(c[0], tuple([] if c[2] == "-" else c[2].split(" ")))] = c[4]
     phases = enums["GrowthPhase"]
     bad = 0
     for fn, cls, ins, outs in rows:
@@ -1061,7 +1080,39 @@ def check_growth(root, rows):
                 v = ins[0].split(".", 1)[1]
                 ok = v in phases and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
             elif fn == "serde_json::from_slice<GrowthPhase>":
-                ok = outs == _unit_read(check_json.unpct(ins[0][2:]), phases)
+                ok = outs == _unit_read(check_json.unpct(ins[0][2:]), phases, "GrowthPhase")
+            elif fn in _GR_JSON_STRUCTS or fn in ("serde_json::to_string<CompetitionOutcome>",
+                                                    "serde_json::from_slice<CompetitionOutcome>"):
+                ok = _gr_json_row(root, fn, ins, outs, notes.get((fn, tuple(ins)), ""), enums)
+            elif name == "competition_outcome":
+                a = [fbits(tok_f(x)) for x in ins]
+                try:
+                    _pos(a[2], a[3]); _nonneg(a[4], a[5])
+                    s1, s2 = a[4] < x_div(a[2], a[3]), a[5] < x_div(a[3], a[2])
+                    v = {(True, True): "Coexistence", (True, False): "Strain1Wins", (False, True): "Strain2Wins",
+                         (False, False): "Unstable"}[(s1, s2)]
+                    ok = outs == [f"e:CompetitionOutcome.{v}"]
+                except _Refused as e:
+                    ok = outs == [f"E:{e.variant}"]
+            elif name.startswith("competition_step"):
+                a = [fbits(tok_f(x)) for x in ins]
+                try:
+                    _nonneg(a[0], a[1]); _pos(a[2], a[3], a[4], a[5]); _nonneg(a[6], a[7]); _pos(a[8])
+                    if name.endswith("[hisab]"):
+                        y = _rk4_points(4, a[2:8], 0.0, a[0:2], a[8], 1)[-1][1]
+                    else:
+                        n1, n2, r1, r2, k1, k2, a12, a21, dt = a
+                        d1 = x_mul(x_mul(r1, n1), x_sub(1.0, x_div(x_add(n1, x_mul(a12, n2)), k1)))
+                        d2 = x_mul(x_mul(r2, n2), x_sub(1.0, x_div(x_add(n2, x_mul(a21, n1)), k2)))
+                        y = [x_add(n1, x_mul(d1, dt)), x_add(n2, x_mul(d2, dt))]
+                    y = [fbits(max_rust(tobits(v), 0)) for v in y]
+                    ok = len(outs) == 2 and same_f(outs[0], y[0]) and same_f(outs[1], y[1])
+                except _Refused as e:
+                    ok = outs == [f"E:{e.variant}"]
+            elif name.startswith("n_strain_competition_step"):
+                ok = _gr_n_strain(name.endswith("[hisab]"), ins, outs)
+            elif name == "gillespie_birth_death":
+                ok = _gr_gillespie(root, ins, outs)
             elif name == "multi_species_chemostat":
                 n = int(ins[0][2:])
                 mu = [fbits(tok_f(x)) for x in ins[1:1 + n]]
@@ -1093,6 +1144,13 @@ def check_growth(root, rows):
             if bad <= 5:
                 print(f"  FAILED growth: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)}")
     d = cyr_items(root / "src" / "growth_data.cyr")
+    for struct, var in (("TwoStrainState", "_JVN_TWO_STRAIN_STATE_FIELDS"),
+                        ("CompetitionParams", "_JVN_COMPETITION_PARAMS_FIELDS"),
+                        ("GillespieEvent", "_JVN_GILLESPIE_EVENT_FIELDS")):
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in growth_structs(root)[struct]]:
+            bad += 1
+            print(f"  growth_data.cyr: {var}")
     for enum, prefix in (("GrowthPhase", "JVN_GROWTH_PHASE"), ("CompetitionOutcome", "JVN_COMPETITION_OUTCOME")):
         vs = enums[enum]
         if int(d.get(prefix + "_COUNT", -1)) != len(vs):
@@ -1106,7 +1164,117 @@ def check_growth(root, rows):
     return bad
 
 
-def _unit_read(doc, names):
+
+def growth_structs(root):
+    """{struct: [(field, type)]} of growth.rs's pub structs, by a line scan of the source."""
+    out, cur = {}, None
+    for l in (root / "rust-old" / "src" / "growth.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n"):
+        s = l.strip()
+        if l.startswith("pub struct ") and s.endswith("{"):
+            cur = s.split()[2]
+            out[cur] = []
+        elif cur is not None:
+            if l.startswith("}"):
+                cur = None
+            elif s.startswith("pub ") and ": " in s:
+                f, ty = s[4:].rstrip(",").split(": ", 1)
+                out[cur].append((f, ty))
+    return out
+
+
+_GR_JSON_STRUCTS = {f"serde_json::{op}<{s}>" for op in ("to_string", "from_slice")
+                    for s in ("TwoStrainState", "CompetitionParams", "GillespieEvent")}
+
+
+def _gr_json_row(root, fn, ins, outs, note, enums):
+    ty = fn.split("<", 1)[1][:-1]
+    if ty == "CompetitionOutcome":
+        if fn.startswith("serde_json::to_string"):
+            v = ins[0].split(".", 1)[1]
+            return v in enums[ty] and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+        return outs == _unit_read(check_json.unpct(ins[0][2:]), enums[ty], ty)
+    fields = [(f, "u64" if t_ == "u64" else "f64") for f, t_ in growth_structs(root)[ty]]
+    if fn.startswith("serde_json::to_string"):
+        parts = []
+        for (f, k), tok in zip(fields, ins):
+            val = check_json.text_f64(tok_f(tok)) if k == "f64" else str(int(tok[2:]) & M64)
+            parts.append(check_json.text_str(f.encode()) + b":" + val.encode())
+        return len(ins) == len(fields) and outs == ["s:" + g.pct_bytes(b"{" + b",".join(parts) + b"}")]
+    doc = check_json.unpct(ins[0][2:])
+    serde = check_json.read_struct(fields, doc, False)
+    port = check_json.read_struct(fields, doc, True)
+    m = check_json.MARK.search(note)
+    if port == serde:
+        return outs == serde and m is None
+    return outs == serde and m is not None and m.group(1) == "ADR 007 reader limit" and m.group(2).split(" ") == port
+
+
+def _gr_vec(ins, k):
+    n = int(ins[k][2:])
+    return [fbits(tok_f(x)) for x in ins[k + 1:k + 1 + n]], k + 1 + n
+
+
+def _gr_n_strain(rk4, ins, outs):
+    pops, k = _gr_vec(ins, 0)
+    rates, k = _gr_vec(ins, k)
+    caps, k = _gr_vec(ins, k)
+    rows = int(ins[k][2:])
+    k += 1
+    alpha = []
+    for _ in range(rows):
+        row, k = _gr_vec(ins, k)
+        alpha.append(row)
+    dt = fbits(tok_f(ins[k]))
+    n = len(pops)
+    try:
+        if len(rates) != n or len(caps) != n or len(alpha) != n or any(len(r) != n for r in alpha):
+            raise _Refused("ComputationError")
+        for i in range(n):
+            _nonneg(pops[i]); _pos(rates[i], caps[i]); _nonneg(*alpha[i])
+        _pos(dt)
+        if rk4:
+            y = _rk4_points(6, (rates, caps, alpha), 0.0, pops, dt, 1)[-1][1] if n else []
+        else:
+            y = []
+            for i in range(n):
+                acc = -0.0
+                for j in range(n):
+                    acc = x_add(acc, x_mul(alpha[i][j], pops[j]))
+                d = x_mul(x_mul(rates[i], pops[i]), x_sub(1.0, x_div(acc, caps[i])))
+                y.append(x_add(pops[i], x_mul(d, dt)))
+        y = [fbits(max_rust(tobits(v), 0)) for v in y]
+        return outs[0] == f"v:{n}" and len(outs) == 1 + n and all(same_f(o, v) for o, v in zip(outs[1:], y))
+    except _Refused as e:
+        return outs == [f"E:{e.variant}"]
+
+
+def _gr_gillespie(root, ins, outs):
+    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
+    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    n0, b, d, te, seed = int(ins[0][2:]), fbits(tok_f(ins[1])), fbits(tok_f(ins[2])), fbits(tok_f(ins[3])), int(ins[4][2:])
+    try:
+        _nonneg(b, d); _pos(te)
+    except _Refused as e:
+        return outs == [f"E:{e.variant}"]
+    ev = [(0.0, n0)]
+    t, n, rng = 0.0, n0, _Rng(seed, mult)
+    while t < te and n > 0:
+        nf = round_fraction(Fraction(n))
+        total = x_mul(x_add(b, d), nf)
+        if total <= 0.0:
+            break
+        u1, u2 = rng.uniform(), rng.uniform()
+        u1c = fbits(max_rust(tobits(u1), 0x3CD203AF9EE75616))     # the double 1e-15
+        t = x_add(t, x_div(x_neg(cr_ln(u1c)), total))
+        if t > te:
+            break
+        n = min(n + 1, M64) if u2 < x_div(x_mul(b, nf), total) else max(n - 1, 0)
+        ev.append((t, n))
+    if outs[0] != f"v:{len(ev)}" or len(outs) != 1 + 2 * len(ev):
+        return False
+    return all(same_f(outs[1 + 2 * i], tm) and outs[2 + 2 * i] == f"i:{pop}" for i, (tm, pop) in enumerate(ev))
+
+def _unit_read(doc, names, enum):
     """serde's unit-variant rule on check_json's parser: the name as a string, or {"Name":null} with one key."""
     try:
         v = check_json.Parser(doc).document()
@@ -1116,7 +1284,7 @@ def _unit_read(doc, names):
             v = v.members[0][0]
         if not isinstance(v, check_json.Str) or not v.valid or v.raw.decode("utf-8") not in names:
             return ["E:Deserialize"]
-        return [f"e:GrowthPhase.{v.raw.decode('utf-8')}"]
+        return [f"e:{enum}.{v.raw.decode('utf-8')}"]
     except check_json.Bad:
         return ["E:Deserialize"]
 
