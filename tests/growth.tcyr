@@ -160,6 +160,9 @@ fn test_growth_phase_serde_roundtrip() {
     assert_eq(v3, JVN_GROWTH_PHASE_DEATH, "serde's map form reads too");
     var t4, v4 = jvn_growth_phase_to_json(sb, 4);
     assert_eq(is_ok(t4), 0, "4 is no phase");
+    var lag = jvn_growth_phase_name(JVN_GROWTH_PHASE_LAG);
+    assert(streq(lag, "Lag"), "the name of Lag");
+    assert_eq(jvn_growth_phase_name(4), 0, "no name for 4");
     return 0;
 }
 
@@ -638,6 +641,9 @@ fn test_competition_outcome_serde_roundtrip() {
     assert_eq(is_ok(t), 1, "writes");
     var t2, back = jvn_competition_outcome_from_json(load64(sb), load64(sb + 8));
     assert(is_ok(t2) == 1 && back == JVN_COMPETITION_OUTCOME_COEXISTENCE, "reads back as Coexistence");
+    var name = jvn_competition_outcome_name(JVN_COMPETITION_OUTCOME_STRAIN2_WINS);
+    assert(streq(name, "Strain2Wins"), "the name of Strain2Wins");
+    assert_eq(jvn_competition_outcome_name(0 - 1), 0, "no name for -1");
     return 0;
 }
 

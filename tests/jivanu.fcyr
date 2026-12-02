@@ -4,8 +4,8 @@
 # a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
 # parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec; part 1b: TwoStrainState's, CompetitionParams's,
-# GillespieEvent's and CompetitionOutcome's. Each type's codec joins with its milestone (M2 biofilm and taxonomy; M3 the
-# network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
+# GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's. Each type's codec joins with its milestone (M2
+# taxonomy; M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -19,6 +19,8 @@ include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "src/biofilm_data.cyr"
+include "src/biofilm.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -189,6 +191,14 @@ fn fuzz_growth_structs(data, len) {
     }
     var t4, c = jvn_competition_outcome_from_json_a(_fz_arena, data, len);
     if (is_ok(t4) == 1 && (c < 0 || c >= JVN_COMPETITION_OUTCOME_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var t5, st = jvn_biofilm_stage_from_json_a(_fz_arena, data, len);
+    if (is_ok(t5) == 1) {
+        if (st < 0 || st >= JVN_BIOFILM_STAGE_COUNT) { _fz_bad = _fz_bad + 1; }
+        var sb5 = str_builder_new_a(_fz_arena);
+        var tw5, vw5 = jvn_biofilm_stage_to_json_a(_fz_arena, sb5, st);
+        var tr5, back = jvn_biofilm_stage_from_json_a(_fz_arena, load64(sb5), load64(sb5 + 8));
+        if (is_ok(tr5) == 0 || back != st) { _fz_bad = _fz_bad + 1; }
+    }
     return 0;
 }
 
@@ -248,7 +258,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 22;
+    var nseeds = 23;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -272,6 +282,7 @@ fn main() {
     store64(seeds + 152, "{\"r1\":0.5,\"r2\":0.4,\"k1\":1000.0,\"k2\":800.0,\"alpha12\":0.5,\"alpha21\":0.5}");
     store64(seeds + 160, "{\"time\":1.5,\"population\":42}");
     store64(seeds + 168, "[2.5,9223372036854775807]");
+    store64(seeds + 176, "{\"Maturation\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

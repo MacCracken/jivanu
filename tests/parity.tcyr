@@ -35,6 +35,8 @@ include "src/numerics.cyr"
 include "src/genetics_data.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "src/biofilm_data.cyr"
+include "src/biofilm.cyr"
 include "tests/parity_systems.cyr"
 include "tests/parity_core.cyr"
 
@@ -658,6 +660,54 @@ fn _par_growth(fp, fl): i64 {
     return 0;
 }
 
+# ── biofilm ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The biofilm rows (M2 part 2): the three functions through src/biofilm.cyr, BiofilmStage through its data and codec.
+fn _par_biofilm(fp, fl): i64 {
+    if (_par_eq(fp, fl, "enum BiofilmStage") == 1) {
+        var name = _par_blob(&_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF, _par_in(0));
+        _par_got_text(name, strlen(name));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<BiofilmStage>") == 1) {
+        var k = _par_in_enum(0, "BiofilmStage", &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+            JVN_BIOFILM_STAGE_COUNT);
+        var sb = str_builder_new();
+        var tj, vj = jvn_biofilm_stage_to_json(sb, k);
+        if (is_ok(tj) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<BiofilmStage>") == 1) {
+        var bp = _par_in_bytes(0);
+        if (bp == 0) { return 0 - 1; }
+        var tr, vr = jvn_biofilm_stage_from_json(bp, _par_bytes_n);
+        if (is_ok(tr) == 1) {
+            _par_got_enum("BiofilmStage", &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF, vr);
+        } else {
+            _par_got_err(vr);
+        }
+        return 1;
+    }
+    var a0: f64 = _par_in(0);
+    var a1: f64 = _par_in(1);
+    var a2: f64 = _par_in(2);
+    if (_par_eq(fp, fl, "biofilm::quorum_sensing") == 1) {
+        var tq, vq = jvn_quorum_sensing(a0, a1);
+        if (is_ok(tq) == 1) { _par_got_i(vq); } else { _par_got_err(vq); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "biofilm::diffusion_through_matrix") == 1) {
+        var td, vd = jvn_diffusion_through_matrix(a0, a1, a2);
+        return _par_got_result_f(td, vd);
+    }
+    if (_par_eq(fp, fl, "biofilm::attachment_rate") == 1) {
+        var ta, va = jvn_attachment_rate(a0, a1);
+        return _par_got_result_f(ta, va);
+    }
+    return 0;
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -978,6 +1028,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "numerics") == 1) { return _par_numerics(fp, fl); }
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     if (_par_eq(mp, ml, "growth") == 1) { return _par_growth(fp, fl); }
+    if (_par_eq(mp, ml, "biofilm") == 1) { return _par_biofilm(fp, fl); }
     return 0;
 }
 

@@ -3864,6 +3864,31 @@ fn jvn_error_from_json(buf, n): Result {
     return jvn_error_from_json_a(default_alloc(), buf, n);
 }
 
+# ── unit-enum codecs (ADR 007) ──
+# Every public enum is generated into its module's data file with its serde names (scripts/oracle/datafile.py); these
+# two are the codec each enum's `jvn_<enum>_to_json_a` / `jvn_<enum>_from_json_a` is.
+
+# Appends variant `k` of a generated enum (its name blob `bytes`, u16 offsets `offs`, `count` variants) as serde_json
+# writes a unit variant, its name in quotes, on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) for a value that
+# is no variant, or Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn _jvn_enum_to_json_a(a, sb, bytes, offs, count, k): Result {
+    var name = _jvn_enum_name(bytes, offs, count, k);
+    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# Reads a variant of a generated enum from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(its value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn _jvn_enum_from_json_a(a, buf, n, bytes, offs, count): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var k = _jvn_jr_enum(v, bytes, offs, count);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    return Ok(k);
+}
+
 # --- rng.cyr ---
 
 # rng.cyr — jivanu's seeded generator and Poisson sampler (port of rust-old/src/rng.rs, crate-private; M1 part 2).
@@ -5084,10 +5109,8 @@ fn jvn_growth_phase_name(p): i64 {
 # not grow.
 #must_use
 fn jvn_growth_phase_to_json_a(a, sb, p): Result {
-    var name = jvn_growth_phase_name(p);
-    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    return Ok(0);
+    return _jvn_enum_to_json_a(a, sb, &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF,
+        JVN_GROWTH_PHASE_COUNT, p);
 }
 
 # jvn_growth_phase_to_json_a on the default allocator (a builder from str_builder_new).
@@ -5100,10 +5123,8 @@ fn jvn_growth_phase_to_json(sb, p): Result {
 # the tree on allocator `a`, which the caller resets): Ok(the JVN_GROWTH_PHASE_* value), or Err(JVN_ERR_DESERIALIZE).
 #must_use
 fn jvn_growth_phase_from_json_a(a, buf, n): Result {
-    var v = _jvn_jr_parse(a, buf, n);
-    var k = _jvn_jr_enum(v, &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, JVN_GROWTH_PHASE_COUNT);
-    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
-    return Ok(k);
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF,
+        JVN_GROWTH_PHASE_COUNT);
 }
 
 # jvn_growth_phase_from_json_a on the default allocator (the tree is never freed: for a one-off read).
@@ -5535,10 +5556,8 @@ fn jvn_competition_outcome_name(c): i64 {
 # Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
 #must_use
 fn jvn_competition_outcome_to_json_a(a, sb, c): Result {
-    var name = jvn_competition_outcome_name(c);
-    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    return Ok(0);
+    return _jvn_enum_to_json_a(a, sb, &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES, &_JVN_COMPETITION_OUTCOME_VARIANT_OFF,
+        JVN_COMPETITION_OUTCOME_COUNT, c);
 }
 
 # jvn_competition_outcome_to_json_a on the default allocator (a builder from str_builder_new).
@@ -5551,15 +5570,142 @@ fn jvn_competition_outcome_to_json(sb, c): Result {
 # `{"Name":null}`; the tree on allocator `a`): Ok(the JVN_COMPETITION_OUTCOME_* value), or Err(JVN_ERR_DESERIALIZE).
 #must_use
 fn jvn_competition_outcome_from_json_a(a, buf, n): Result {
-    var v = _jvn_jr_parse(a, buf, n);
-    var k = _jvn_jr_enum(v, &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES, &_JVN_COMPETITION_OUTCOME_VARIANT_OFF,
-        JVN_COMPETITION_OUTCOME_COUNT);
-    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
-    return Ok(k);
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_COMPETITION_OUTCOME_VARIANT_BYTES,
+        &_JVN_COMPETITION_OUTCOME_VARIANT_OFF, JVN_COMPETITION_OUTCOME_COUNT);
 }
 
 # jvn_competition_outcome_from_json_a on the default allocator (the tree is never freed: for a one-off read).
 #must_use
 fn jvn_competition_outcome_from_json(buf, n): Result {
     return jvn_competition_outcome_from_json_a(default_alloc(), buf, n);
+}
+
+# --- biofilm_data.cyr ---
+
+# jivanu — biofilm data: biofilm.rs's enum with its serde names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/biofilm.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_biofilm.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/biofilm.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# biofilm::BiofilmStage: 4 variants.
+enum JvnBiofilmStage {
+    JVN_BIOFILM_STAGE_ATTACHMENT = 0;
+    JVN_BIOFILM_STAGE_MICROCOLONY = 1;
+    JVN_BIOFILM_STAGE_MATURATION = 2;
+    JVN_BIOFILM_STAGE_DISPERSAL = 3;
+}
+
+const JVN_BIOFILM_STAGE_COUNT = 4;
+
+# BiofilmStage's serde variant names:
+# the offset of each row's C string in _JVN_BIOFILM_STAGE_VARIANT_BYTES.
+var _JVN_BIOFILM_STAGE_VARIANT_OFF: u16[4] = {
+    0,  # Attachment
+    11,  # Microcolony
+    23,  # Maturation
+    34,  # Dispersal
+};
+
+# BiofilmStage's serde variant names: each row's C string, NUL-terminated.
+var _JVN_BIOFILM_STAGE_VARIANT_BYTES: u8[44] = {
+    65, 116, 116, 97, 99, 104, 109, 101, 110, 116, 0,  # Attachment
+    77, 105, 99, 114, 111, 99, 111, 108, 111, 110, 121, 0,  # Microcolony
+    77, 97, 116, 117, 114, 97, 116, 105, 111, 110, 0,  # Maturation
+    68, 105, 115, 112, 101, 114, 115, 97, 108, 0,  # Dispersal
+};
+
+# --- biofilm.cyr ---
+
+# biofilm.cyr — biofilm formation: quorum sensing, nutrient diffusion through the matrix, attachment (port of
+# rust-old/src/biofilm.rs; M2 part 2).
+#
+# Each function is biofilm.rs's in its operation order, validating its arguments in Rust's order with error.rs's
+# validators (a non-finite or out-of-range argument is JVN_ERR_COMPUTATION_ERROR); tests/golden/biofilm.tsv holds every
+# one against the accurate value (ADR 004). biofilm_data.cyr (generated) holds BiofilmStage with its serde names.
+
+# Quorum sensing: Ok(1) when the autoinducer concentration has reached the threshold (>=), Ok(0) otherwise, or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative concentration or a threshold not positive. Mirrors
+# `biofilm::quorum_sensing`.
+#must_use
+fn jvn_quorum_sensing(signal_concentration: f64, threshold: f64): Result {
+    var e = _jvn_validate_non_negative(signal_concentration);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(threshold);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var q = signal_concentration >= threshold;
+    return Ok(q);
+}
+
+# Nutrient flux through the biofilm matrix by Fick's first law, J = D·C_surface / thickness. Ok(J), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative nutrient or a thickness or diffusivity not positive. Mirrors
+# `biofilm::diffusion_through_matrix`.
+#must_use
+fn jvn_diffusion_through_matrix(nutrient: f64, thickness: f64, diffusivity: f64): Result {
+    var e = _jvn_validate_non_negative(nutrient);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(thickness);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(diffusivity);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var dn: f64 = diffusivity * nutrient;
+    var j: f64 = dn / thickness;
+    return Ok(j);
+}
+
+# The attachment rate clamp(surface energy, 0, 1) / (1 + flow): it rises with surface energy and falls with flow.
+# Ok(the rate), or Err(JVN_ERR_COMPUTATION_ERROR) for a non-finite surface energy or a negative flow. Mirrors
+# `biofilm::attachment_rate`.
+#must_use
+fn jvn_attachment_rate(surface_energy: f64, flow_rate: f64): Result {
+    var e = _jvn_validate_finite(surface_energy);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(flow_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var se: f64 = _jvn_clamp(surface_energy, 0.0, 1.0);
+    var den: f64 = 1.0 + flow_rate;
+    var r: f64 = se / den;
+    return Ok(r);
+}
+
+# ── BiofilmStage (biofilm_data.cyr's enum) ──
+
+# BiofilmStage `s`'s serde name (`"Maturation"`), or 0 when s is no JVN_BIOFILM_STAGE_* value.
+#must_use
+fn jvn_biofilm_stage_name(s): i64 {
+    return _jvn_enum_name(&_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF, JVN_BIOFILM_STAGE_COUNT,
+        s);
+}
+
+# Appends BiofilmStage `s` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_biofilm_stage_to_json_a(a, sb, s): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+        JVN_BIOFILM_STAGE_COUNT, s);
+}
+
+# jvn_biofilm_stage_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_biofilm_stage_to_json(sb, s): Result {
+    return jvn_biofilm_stage_to_json_a(default_alloc(), sb, s);
+}
+
+# Reads a BiofilmStage from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(the JVN_BIOFILM_STAGE_* value), or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_biofilm_stage_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+        JVN_BIOFILM_STAGE_COUNT);
+}
+
+# jvn_biofilm_stage_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_biofilm_stage_from_json(buf, n): Result {
+    return jvn_biofilm_stage_from_json_a(default_alloc(), buf, n);
 }

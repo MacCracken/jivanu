@@ -52,6 +52,9 @@ CLASS.update({f"growth::{fn}": "B" for fn in (
     "cardinal_ph", "maintenance_substrate_rate", "apparent_yield", "tilman_r_star", "cross_feeding_growth",
     "multi_species_chemostat")})
 CLASS.update({f"growth::{fn}": "C" for fn in ("exponential_growth", "logistic_growth", "baranyi_roberts", "gompertz")})
+CLASS.update({"biofilm::quorum_sensing": "A", "biofilm::diffusion_through_matrix": "B", "biofilm::attachment_rate": "B",
+              "enum BiofilmStage": "A", "serde_json::to_string<BiofilmStage>": "A",
+              "serde_json::from_slice<BiofilmStage>": "A"})
 CLASS.update({"growth::competition_outcome": "A", "growth::competition_step": "B",
               "growth::competition_step[hisab]": "B", "growth::n_strain_competition_step": "B",
               "growth::n_strain_competition_step[hisab]": "B", "growth::gillespie_birth_death": "C"})
@@ -1047,7 +1050,12 @@ def _gr_multi(mu, k, d):
 
 def growth_spec(root):
     """growth.rs's two enums by a line scan of the source (not rustsrc.py's reader)."""
-    lines = (root / "rust-old" / "src" / "growth.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n")
+    return module_enums(root, "growth")
+
+
+def module_enums(root, module):
+    """{enum: [variant]} of a module's pub enums, by a line scan of its source (not rustsrc.py's reader)."""
+    lines = (root / "rust-old" / "src" / f"{module}.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n")
     out, cur = {}, None
     for l in lines:
         s = l.strip()
@@ -1152,16 +1160,65 @@ def check_growth(root, rows):
             bad += 1
             print(f"  growth_data.cyr: {var}")
     for enum, prefix in (("GrowthPhase", "JVN_GROWTH_PHASE"), ("CompetitionOutcome", "JVN_COMPETITION_OUTCOME")):
-        vs = enums[enum]
-        if int(d.get(prefix + "_COUNT", -1)) != len(vs):
-            bad += 1
-            print(f"  growth_data.cyr: {prefix}_COUNT")
-        for k, v in enumerate(vs):
-            snake = "".join(("_" + ch if ch.isupper() and j else ch.upper()) for j, ch in enumerate(v)).upper()
-            if int(d.get(f"{prefix}_{snake}", -1)) != k or cstr_at(d, f"_{prefix}_VARIANT", k) != v:
-                bad += 1
-                print(f"  growth_data.cyr: {prefix}_{snake}")
+        bad += check_enum_data(d, "growth_data.cyr", prefix, enums[enum])
     return bad
+
+
+def check_enum_data(d, label, prefix, names):
+    """A generated enum against the source's variants: JVN_<ENUM>_COUNT, each member's value, each serde name."""
+    bad = 0
+    if int(d.get(prefix + "_COUNT", -1)) != len(names):
+        bad += 1
+        print(f"  {label}: {prefix}_COUNT")
+    for k, v in enumerate(names):
+        snake = "".join(("_" + ch if ch.isupper() and j else ch.upper()) for j, ch in enumerate(v)).upper()
+        if int(d.get(f"{prefix}_{snake}", -1)) != k or cstr_at(d, f"_{prefix}_VARIANT", k) != v:
+            bad += 1
+            print(f"  {label}: {prefix}_{snake}")
+    return bad
+
+
+# ── biofilm (M2 part 2): three expressions, each operation an exact rational rounded once ──
+
+def _bf_eval(fn, a):
+    if fn == "quorum_sensing":
+        _nonneg(a[0]); _pos(a[1])
+        return a[0] >= a[1]
+    if fn == "diffusion_through_matrix":
+        _nonneg(a[0]); _pos(a[1], a[2])
+        return x_div(x_mul(a[2], a[0]), a[1])
+    if fn == "attachment_rate":
+        _fin(a[0]); _nonneg(a[1])
+        se = fbits(clamp_rust(tobits(a[0]), 0, tobits(1.0)))
+        return x_div(se, x_add(1.0, a[1]))
+    raise KeyError(fn)
+
+
+def check_biofilm(root, rows):
+    stages = module_enums(root, "biofilm")["BiofilmStage"]
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn == "enum BiofilmStage":
+            ok = outs == ["s:" + stages[tok_i(ins[0])]]
+        elif fn == "serde_json::to_string<BiofilmStage>":
+            v = ins[0].split(".", 1)[1]
+            ok = v in stages and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+        elif fn == "serde_json::from_slice<BiofilmStage>":
+            ok = outs == _unit_read(check_json.unpct(ins[0][2:]), stages, "BiofilmStage")
+        else:
+            name = fn.split("::", 1)[1]
+            try:
+                r = _bf_eval(name, [fbits(tok_f(x)) for x in ins])
+                ok = outs == [f"i:{1 if r else 0}"] if name == "quorum_sensing" else (len(outs) == 1 and
+                                                                                       same_f(outs[0], r))
+            except _Refused as e:
+                ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED biofilm: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)}")
+    d = cyr_items(root / "src" / "biofilm_data.cyr")
+    return bad + check_enum_data(d, "biofilm_data.cyr", "JVN_BIOFILM_STAGE", stages)
 
 
 
@@ -1331,6 +1388,8 @@ def main(argv):
             bad += check_numerics(rows)
         if name == "growth":
             bad += check_growth(root, rows)
+        if name == "biofilm":
+            bad += check_biofilm(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

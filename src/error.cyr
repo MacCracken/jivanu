@@ -151,3 +151,28 @@ fn jvn_error_from_json_a(a, buf, n): Result {
 fn jvn_error_from_json(buf, n): Result {
     return jvn_error_from_json_a(default_alloc(), buf, n);
 }
+
+# ── unit-enum codecs (ADR 007) ──
+# Every public enum is generated into its module's data file with its serde names (scripts/oracle/datafile.py); these
+# two are the codec each enum's `jvn_<enum>_to_json_a` / `jvn_<enum>_from_json_a` is.
+
+# Appends variant `k` of a generated enum (its name blob `bytes`, u16 offsets `offs`, `count` variants) as serde_json
+# writes a unit variant, its name in quotes, on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) for a value that
+# is no variant, or Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn _jvn_enum_to_json_a(a, sb, bytes, offs, count, k): Result {
+    var name = _jvn_enum_name(bytes, offs, count, k);
+    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# Reads a variant of a generated enum from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(its value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn _jvn_enum_from_json_a(a, buf, n, bytes, offs, count): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var k = _jvn_jr_enum(v, bytes, offs, count);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    return Ok(k);
+}

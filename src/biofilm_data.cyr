@@ -1,0 +1,36 @@
+# jivanu — biofilm data: biofilm.rs's enum with its serde names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/biofilm.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_biofilm.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/biofilm.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# biofilm::BiofilmStage: 4 variants.
+enum JvnBiofilmStage {
+    JVN_BIOFILM_STAGE_ATTACHMENT = 0;
+    JVN_BIOFILM_STAGE_MICROCOLONY = 1;
+    JVN_BIOFILM_STAGE_MATURATION = 2;
+    JVN_BIOFILM_STAGE_DISPERSAL = 3;
+}
+
+const JVN_BIOFILM_STAGE_COUNT = 4;
+
+# BiofilmStage's serde variant names:
+# the offset of each row's C string in _JVN_BIOFILM_STAGE_VARIANT_BYTES.
+var _JVN_BIOFILM_STAGE_VARIANT_OFF: u16[4] = {
+    0,  # Attachment
+    11,  # Microcolony
+    23,  # Maturation
+    34,  # Dispersal
+};
+
+# BiofilmStage's serde variant names: each row's C string, NUL-terminated.
+var _JVN_BIOFILM_STAGE_VARIANT_BYTES: u8[44] = {
+    65, 116, 116, 97, 99, 104, 109, 101, 110, 116, 0,  # Attachment
+    77, 105, 99, 114, 111, 99, 111, 108, 111, 110, 121, 0,  # Microcolony
+    77, 97, 116, 117, 114, 97, 116, 105, 111, 110, 0,  # Maturation
+    68, 105, 115, 112, 101, 114, 115, 97, 108, 0,  # Dispersal
+};

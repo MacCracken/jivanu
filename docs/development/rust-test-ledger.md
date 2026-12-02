@@ -7,11 +7,11 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 84 ported; 25 at M2, 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 94 ported; 15 at M2, 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
-| `src/biofilm.rs` | 8 | 0 | 0 | 8 (M2) |
+| `src/biofilm.rs` | 8 | 8 | 0 | — |
 | `src/bridge.rs` | 37 | 0 | 0 | 37 (M7) |
 | `src/epidemiology.rs` | 31 | 0 | 0 | 31 (M5) |
 | `src/error.rs` | 7 | 7 | 0 | — |
@@ -24,14 +24,22 @@
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 0 | 0 | 14 (M2) |
-| `tests/integration.rs` | 22 | 4 | 0 | 3 (M2), 4 (M3), 4 (M4), 7 (M5) |
+| `tests/integration.rs` | 22 | 6 | 0 | 1 (M2), 4 (M3), 4 (M4), 7 (M5) |
 | `tests/validation.rs` | 18 | 2 | 0 | 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **84** | **0** | |
+| **Total** | **393** | **94** | **0** | |
 
 ## Where each is ported
 
 | Rust test | Cyrius test |
 |---|---|
+| `src/biofilm.rs` `test_attachment_rate_high_energy` | `tests/biofilm.tcyr` `test_attachment_rate_high_energy` |
+| `src/biofilm.rs` `test_attachment_rate_high_flow` | `tests/biofilm.tcyr` `test_attachment_rate_high_flow` |
+| `src/biofilm.rs` `test_biofilm_stage_ordering` | `tests/biofilm.tcyr` `test_biofilm_stage_ordering` |
+| `src/biofilm.rs` `test_biofilm_stage_serde_roundtrip` | `tests/biofilm.tcyr` `test_biofilm_stage_serde_roundtrip` |
+| `src/biofilm.rs` `test_diffusion` | `tests/biofilm.tcyr` `test_diffusion` |
+| `src/biofilm.rs` `test_quorum_sensing_above` | `tests/biofilm.tcyr` `test_quorum_sensing_above` |
+| `src/biofilm.rs` `test_quorum_sensing_at_threshold` | `tests/biofilm.tcyr` `test_quorum_sensing_at_threshold` |
+| `src/biofilm.rs` `test_quorum_sensing_below` | `tests/biofilm.tcyr` `test_quorum_sensing_below` |
 | `src/error.rs` `test_all_variants_serde_roundtrip` | `tests/error.tcyr` `test_all_variants_serde_roundtrip` |
 | `src/error.rs` `test_error_display` | `tests/error.tcyr` `test_error_display` |
 | `src/error.rs` `test_error_serde_roundtrip` | `tests/error.tcyr` `test_error_serde_roundtrip` |
@@ -111,8 +119,10 @@
 | `src/rng.rs` `test_reproducible` | `tests/rng.tcyr` `test_reproducible` |
 | `src/rng.rs` `test_uniform_range` | `tests/rng.tcyr` `test_uniform_range` |
 | `tests/integration.rs` `test_competition_outcome_coexistence` | `tests/growth.tcyr` `integration_competition_outcome_coexistence` |
+| `tests/integration.rs` `test_diffusion_proportional_to_nutrient` | `tests/biofilm.tcyr` `integration_diffusion_proportional_to_nutrient` |
 | `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
 | `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
+| `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
 | `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |

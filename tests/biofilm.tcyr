@@ -1,0 +1,141 @@
+# biofilm.tcyr — biofilm.rs's tests, ported (M2 part 2; scripts/rust_test_ledger.py tracks each).
+#
+# All 8 of biofilm.rs's tests and integration.rs's 2 biofilm tests, with the same inputs and tolerances. The golden
+# rows (tests/golden/biofilm.tsv) check every function on its grid besides.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/biofilm_data.cyr"
+include "src/biofilm.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# rust src/biofilm.rs: test_quorum_sensing_above
+fn test_quorum_sensing_above() {
+    test_group("biofilm: quorum above the threshold");
+    var t, v = jvn_quorum_sensing(10.0, 5.0);
+    assert(is_ok(t) == 1 && v == 1, "reached");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_quorum_sensing_below
+fn test_quorum_sensing_below() {
+    test_group("biofilm: quorum below the threshold");
+    var t, v = jvn_quorum_sensing(3.0, 5.0);
+    assert(is_ok(t) == 1 && v == 0, "not reached");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_quorum_sensing_at_threshold
+fn test_quorum_sensing_at_threshold() {
+    test_group("biofilm: quorum at the threshold");
+    var t, v = jvn_quorum_sensing(5.0, 5.0);
+    assert(is_ok(t) == 1 && v == 1, "reached (>=)");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_diffusion
+fn test_diffusion() {
+    test_group("biofilm: diffusion through the matrix");
+    var t, v = jvn_diffusion_through_matrix(10.0, 2.0, 0.5);
+    assert_eq(ok_near(t, v, 2.5, 0.0000000001), 1, "0.5 · 10 / 2");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_attachment_rate_high_energy
+fn test_attachment_rate_high_energy() {
+    test_group("biofilm: attachment at full surface energy, no flow");
+    var t, v = jvn_attachment_rate(1.0, 0.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_attachment_rate_high_flow
+fn test_attachment_rate_high_flow() {
+    test_group("biofilm: flow lowers attachment");
+    var t1, v1 = jvn_attachment_rate(0.5, 10.0);
+    var t2, v2 = jvn_attachment_rate(0.5, 0.0);
+    var low: f64 = v1;
+    var high: f64 = v2;
+    assert(is_ok(t1) == 1 && is_ok(t2) == 1 && low < high, "lower with flow");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_biofilm_stage_ordering
+fn test_biofilm_stage_ordering() {
+    test_group("biofilm: BiofilmStage ordering");
+    assert(JVN_BIOFILM_STAGE_ATTACHMENT < JVN_BIOFILM_STAGE_MICROCOLONY, "Attachment < Microcolony");
+    assert(JVN_BIOFILM_STAGE_MICROCOLONY < JVN_BIOFILM_STAGE_MATURATION, "Microcolony < Maturation");
+    return 0;
+}
+
+# rust src/biofilm.rs: test_biofilm_stage_serde_roundtrip
+fn test_biofilm_stage_serde_roundtrip() {
+    test_group("biofilm: BiofilmStage serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_biofilm_stage_to_json(sb, JVN_BIOFILM_STAGE_MATURATION);
+    assert_eq(is_ok(t), 1, "writes");
+    assert_eq(memeq(load64(sb), "\"Maturation\"", 12), 1, "as serde_json writes it");
+    var t2, back = jvn_biofilm_stage_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t2) == 1 && back == JVN_BIOFILM_STAGE_MATURATION, "reads back as Maturation");
+    var t3, v3 = jvn_biofilm_stage_from_json("\"Planktonic\"", 12);
+    assert_eq(v3, JVN_ERR_DESERIALIZE, "an unknown stage refuses");
+    var name = jvn_biofilm_stage_name(JVN_BIOFILM_STAGE_DISPERSAL);
+    assert(streq(name, "Dispersal"), "the name of Dispersal");
+    assert_eq(jvn_biofilm_stage_name(4), 0, "no name for 4");
+    return 0;
+}
+
+# rust tests/integration.rs: test_quorum_sensing_threshold
+fn integration_quorum_sensing_threshold() {
+    test_group("biofilm (integration): quorum threshold");
+    var t1, v1 = jvn_quorum_sensing(10.0, 5.0);
+    var t2, v2 = jvn_quorum_sensing(3.0, 5.0);
+    assert(is_ok(t1) == 1 && v1 == 1, "above: reached");
+    assert(is_ok(t2) == 1 && v2 == 0, "below: not reached");
+    return 0;
+}
+
+# rust tests/integration.rs: test_diffusion_proportional_to_nutrient
+fn integration_diffusion_proportional_to_nutrient() {
+    test_group("biofilm (integration): flux grows with the nutrient");
+    var t1, v1 = jvn_diffusion_through_matrix(1.0, 1.0, 0.5);
+    var t2, v2 = jvn_diffusion_through_matrix(10.0, 1.0, 0.5);
+    var low: f64 = v1;
+    var high: f64 = v2;
+    assert(is_ok(t1) == 1 && is_ok(t2) == 1 && high > low, "higher with more nutrient");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_quorum_sensing_above();
+    test_quorum_sensing_below();
+    test_quorum_sensing_at_threshold();
+    test_diffusion();
+    test_attachment_rate_high_energy();
+    test_attachment_rate_high_flow();
+    test_biofilm_stage_ordering();
+    test_biofilm_stage_serde_roundtrip();
+    integration_quorum_sensing_threshold();
+    integration_diffusion_proportional_to_nutrient();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

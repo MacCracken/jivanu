@@ -25,6 +25,7 @@ field; u64 at and past 2⁶³ and `-0`, which ADR 007's reader limits map). The 
 (NUL-separated, Rust's declaration order) for the codecs."""
 import math
 
+import datafile as D
 import golden as g
 import model_growth as G
 import model_json as J
@@ -163,51 +164,12 @@ def struct_fields(name):
 
 
 def data_file(enums):
-    out = [
-        "# jivanu — growth data: growth.rs's enums with their serde names",
-        "#",
-        "# GENERATED from jivanu 1.1.0's source (rust-old/src/growth.rs, the functional spec, read as text) by",
-        "# scripts/oracle/gen.py (emit/m_growth.py). Do not edit. Checked by validate.py (every name against the source),",
-        "# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/growth.tsv).",
-        "#",
-        "# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,",
-        "# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as",
-        "# a NUL-terminated blob with u16 offsets (for the JSON codecs).",
-        "",
-    ]
+    out = D.header("growth", "growth.rs's enums with their serde names", "m_growth.py")
     for enum, prefix, cyr in ENUMS:
-        vs = enums[enum]
-        out.append(f"# growth::{enum}: {len(vs)} variants.")
-        out.append(f"enum {cyr} {{")
-        out += [f"    {prefix}_{_snake(v)} = {k};" for k, v in enumerate(vs)]
-        out += ["}", "", f"const {prefix}_COUNT = {len(vs)};", ""]
-        out += _blob(f"_{prefix}_VARIANT", vs, f"{enum}'s serde variant names")
+        out += D.enum_section("growth", enum, prefix, cyr, enums[enum])
     for name, var in STRUCTS:
-        fields = [f for f, _ in struct_fields(name)]
-        data = [b for f in fields for b in list(f.encode("ascii")) + [0]]
-        out.append(f"# growth::{name}'s field names, NUL-separated in declaration order: {', '.join(fields)}.")
-        out.append(f"var {var}: u8[{len(data)}] = {{")
-        for f in fields:
-            out.append(f"    {', '.join(str(b) for b in list(f.encode('ascii')) + [0])},  # {f}")
-        out += ["};", ""]
+        out += D.fields_section("growth", name, var, [f for f, _ in struct_fields(name)])
     return "\n".join(out)
-
-
-def _snake(name):
-    return "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(name)).upper()
-
-
-def _blob(var, names, label):
-    offs, data, lines = [], [], []
-    for n in names:
-        offs.append(len(data))
-        bs = list(n.encode("ascii")) + [0]
-        data += bs
-        lines.append(f"    {', '.join(str(b) for b in bs)},  # {n}")
-    src = [f"# {label}:", f"# the offset of each row's C string in {var}_BYTES.", f"var {var}_OFF: u16[{len(offs)}] = {{"]
-    src += [f"    {o},  # {n}" for o, n in zip(offs, names)]
-    src += ["};", "", f"# {label}: each row's C string, NUL-terminated.", f"var {var}_BYTES: u8[{len(data)}] = {{"]
-    return src + lines + ["};", ""]
 
 
 UNIT_DOCS = ['"Lag"', '{"Lag":null}', ' { "Death" : null } ', '"L\\u0061g"', '"lag"', '"LAG"', '"NoSuchPhase"', '""',

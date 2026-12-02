@@ -22,7 +22,7 @@ root = Path(args[0] if args else ".").resolve()
 work = root / "build" / "oracle-probe"
 work.mkdir(parents=True, exist_ok=True)
 
-GENERATED = ["src/constants.cyr", "src/genetics_data.cyr", "src/growth_data.cyr"]
+GENERATED = ["src/constants.cyr", "src/genetics_data.cyr", "src/growth_data.cyr", "src/biofilm_data.cyr"]
 WIDTH = {"u8": 0xFF, "u16": 0xFFFF, "f64": None, "i64": None}
 M64 = (1 << 64) - 1
 

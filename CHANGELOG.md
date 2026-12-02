@@ -48,6 +48,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   5,671 rows, every one at 0 ulp on three targets; all 64 of growth.rs's tests (each competition test on both
   integrators); surface parity 43 of 43 for growth. Struct arguments, the interaction matrix and the integrator's
   scratch extend ADR 005 row 12.
+- M2 part 2: biofilm.rs (`src/biofilm.cyr`) — quorum sensing, diffusion through the matrix, the attachment rate and
+  BiofilmStage with its JSON codec (`src/biofilm_data.cyr`, generated); 754 golden rows at 0 ulp on three targets;
+  biofilm.rs's 8 tests and integration.rs's 2. The unit-enum codec and the data files' writer are now shared
+  (`_jvn_enum_to_json_a` / `_jvn_enum_from_json_a`, `scripts/oracle/datafile.py`).
 
 ### Performance
 

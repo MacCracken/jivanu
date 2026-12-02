@@ -1,0 +1,88 @@
+# biofilm.cyr — biofilm formation: quorum sensing, nutrient diffusion through the matrix, attachment (port of
+# rust-old/src/biofilm.rs; M2 part 2).
+#
+# Each function is biofilm.rs's in its operation order, validating its arguments in Rust's order with error.rs's
+# validators (a non-finite or out-of-range argument is JVN_ERR_COMPUTATION_ERROR); tests/golden/biofilm.tsv holds every
+# one against the accurate value (ADR 004). biofilm_data.cyr (generated) holds BiofilmStage with its serde names.
+
+# Quorum sensing: Ok(1) when the autoinducer concentration has reached the threshold (>=), Ok(0) otherwise, or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative concentration or a threshold not positive. Mirrors
+# `biofilm::quorum_sensing`.
+#must_use
+fn jvn_quorum_sensing(signal_concentration: f64, threshold: f64): Result {
+    var e = _jvn_validate_non_negative(signal_concentration);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(threshold);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var q = signal_concentration >= threshold;
+    return Ok(q);
+}
+
+# Nutrient flux through the biofilm matrix by Fick's first law, J = D·C_surface / thickness. Ok(J), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative nutrient or a thickness or diffusivity not positive. Mirrors
+# `biofilm::diffusion_through_matrix`.
+#must_use
+fn jvn_diffusion_through_matrix(nutrient: f64, thickness: f64, diffusivity: f64): Result {
+    var e = _jvn_validate_non_negative(nutrient);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(thickness);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(diffusivity);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var dn: f64 = diffusivity * nutrient;
+    var j: f64 = dn / thickness;
+    return Ok(j);
+}
+
+# The attachment rate clamp(surface energy, 0, 1) / (1 + flow): it rises with surface energy and falls with flow.
+# Ok(the rate), or Err(JVN_ERR_COMPUTATION_ERROR) for a non-finite surface energy or a negative flow. Mirrors
+# `biofilm::attachment_rate`.
+#must_use
+fn jvn_attachment_rate(surface_energy: f64, flow_rate: f64): Result {
+    var e = _jvn_validate_finite(surface_energy);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(flow_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var se: f64 = _jvn_clamp(surface_energy, 0.0, 1.0);
+    var den: f64 = 1.0 + flow_rate;
+    var r: f64 = se / den;
+    return Ok(r);
+}
+
+# ── BiofilmStage (biofilm_data.cyr's enum) ──
+
+# BiofilmStage `s`'s serde name (`"Maturation"`), or 0 when s is no JVN_BIOFILM_STAGE_* value.
+#must_use
+fn jvn_biofilm_stage_name(s): i64 {
+    return _jvn_enum_name(&_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF, JVN_BIOFILM_STAGE_COUNT,
+        s);
+}
+
+# Appends BiofilmStage `s` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_biofilm_stage_to_json_a(a, sb, s): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+        JVN_BIOFILM_STAGE_COUNT, s);
+}
+
+# jvn_biofilm_stage_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_biofilm_stage_to_json(sb, s): Result {
+    return jvn_biofilm_stage_to_json_a(default_alloc(), sb, s);
+}
+
+# Reads a BiofilmStage from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(the JVN_BIOFILM_STAGE_* value), or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_biofilm_stage_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+        JVN_BIOFILM_STAGE_COUNT);
+}
+
+# jvn_biofilm_stage_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_biofilm_stage_from_json(buf, n): Result {
+    return jvn_biofilm_stage_from_json_a(default_alloc(), buf, n);
+}

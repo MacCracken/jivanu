@@ -298,3 +298,19 @@ CLAUDE.md's f64 rules stand as written.
   (Rust 132.5), n_strain_step_5 1.16 µs (Rust 195.5), gillespie_birth_death_100 7.7 µs (Rust 813 ns, most of it the
   correctly rounded ln).
 
+### 5c. Part 2: biofilm (2026-12-02)
+
+- `src/biofilm.cyr` ports biofilm.rs: quorum_sensing, diffusion_through_matrix, attachment_rate and BiofilmStage's
+  codec; `src/biofilm_data.cyr` (generated) holds BiofilmStage.
+- **The third instance, extracted.** The data files' writer is now `scripts/oracle/datafile.py` (growth's output
+  byte-identical through it), `validate.py` checks every generated enum with one `check_enum_data`, and the unit-enum
+  codec is one pair, `_jvn_enum_to_json_a` / `_jvn_enum_from_json_a` (`src/error.cyr`), each enum's public codec a
+  wrapper over it (GrowthPhase's and CompetitionOutcome's included; their rows unchanged).
+- **Golden rows** (`biofilm.tsv`, 754): each function over 200 seeded points, every special value in each argument,
+  and its edges (the threshold and an ulp either side, a surface energy below 0, above 1 and −0, a flow of −0, an
+  overflowing flux); BiofilmStage's values and JSON. The two models agree on every row; 5 of 5 planted mutations fail
+  validation. **Replay: every row ok, every float at 0 ulp**, on the four test modes.
+- **Tests:** biofilm.rs's 8 and integration.rs's 2 (15 assertions); the fuzz harness reads BiofilmStage. Surface
+  parity: biofilm 10 of 10; the Rust-test ledger 94 of 393. biofilm.rs has no benchmark of its own (bridge.rs's
+  biofilm_kill_curve, M7, calls it).
+

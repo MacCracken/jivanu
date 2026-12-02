@@ -39,7 +39,8 @@ chemistry = ["kimiya"]
 # the genetics tables (scripts/oracle/gen.py; never edited by hand). Since M1 part 1: the vendored correctly rounded
 # primitives (scripts/vendor_mathx.py; tables first), Rust's f64 and u64 semantics, and the error codes. Since M1 part 3:
 # the vendored shortest-digit printer (scripts/vendor_fmtf.py) and the JSON helpers, ahead of the error codes' codec.
-# Since M2 part 1a: growth.rs's generated enums (src/growth_data.cyr) and its closed-form functions.
+# Since M2 part 1: growth.rs's generated enums and field names (src/growth_data.cyr) and its functions; since part 2,
+# biofilm.rs's (src/biofilm_data.cyr, src/biofilm.cyr).
 [lib]
 modules = [
     "src/constants.cyr",
@@ -55,6 +56,8 @@ modules = [
     "src/genetics_data.cyr",
     "src/growth_data.cyr",
     "src/growth.cyr",
+    "src/biofilm_data.cyr",
+    "src/biofilm.cyr",
 ]
 
 # The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
@@ -75,6 +78,8 @@ modules = [
     "src/genetics_data.cyr",
     "src/growth_data.cyr",
     "src/growth.cyr",
+    "src/biofilm_data.cyr",
+    "src/biofilm.cyr",
 ]
 
 [test]
