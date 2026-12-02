@@ -7,3 +7,4 @@ is a new issue. Each says where to file it and how to reproduce.
 | Draft | Upstream | Kind | Found |
 |---|---|---|---|
 | [2026-12-02-cyrius-port-clobbers-project-docs-and-omits-bench.addendum.md](2026-12-02-cyrius-port-clobbers-project-docs-and-omits-bench.addendum.md) | cyrius `docs/development/issues/2026-11-08-cyrius-port-clobbers-project-docs-and-omits-bench.md` | addendum | M0 step 1 |
+| [2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md](2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md) | cyrius | new | M0 step 3 |

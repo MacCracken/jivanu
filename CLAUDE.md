@@ -32,7 +32,7 @@ Cyrius port yet. The current list is in `state.md`.
 ## Quick Start
 
 ```sh
-cyrius deps                                   # resolve dependencies (vendors lib/); --features kimiya adds kimiya
+cyrius deps                                   # resolve dependencies (vendors lib/); --features chemistry adds kimiya
 cyrius build src/main.cyr build/jivanu        # compile
 cyrius test                                   # run tests/*.tcyr (tests/parity.tcyr replays the golden corpus, from M0 step 7)
 cyrius bench                                  # run benchmarks
@@ -46,7 +46,6 @@ python3 -I -B scripts/oracle/gen.py --digests .         # the corpus matches scr
 python3 -I -B scripts/oracle/validate.py .              # every golden row against its second, independent model
 ```
 
-(The oracle scripts arrive at M0 step 5.)
 
 ## Development Process
 

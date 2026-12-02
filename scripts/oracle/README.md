@@ -1,0 +1,53 @@
+# scripts/oracle — jivanu's reference: the golden corpus and its checks
+
+The reference is **accuracy** (ADR 004, ADR 006): every golden value is its function evaluated in binary64 with
+correctly rounded primitives, in the operation order of jivanu 1.1.0's source — never an implementation's printed
+bits. `rust-old/` is the **functional spec**: these tools read its source as text and run no Rust; no cargo step,
+crate or binary exists in the tooling. The parity harness (`tests/parity.tcyr`, M0 step 7) replays every row against
+the Cyrius port.
+
+```sh
+python3 -I -B scripts/oracle/gen.py --write .         # write tests/golden/ (never committed; ~0.5 s)
+python3 -I -B scripts/oracle/validate.py .            # every row against the independent model
+python3 -I -B scripts/oracle/gen.py --digests .       # the corpus matches digests.txt
+python3 -I -B scripts/oracle/gen.py --check .         # regenerate in memory: byte-identical to disk
+python3 -I -B scripts/oracle/mpfr.py                  # the MPFR binding's self-checks
+```
+
+After a deliberate change to an emitter: `--write`, `validate.py`, then `--write-digests` and commit `digests.txt`.
+
+## Two independent models
+
+| | `gen.py` (writes the rows) | `validate.py` (checks every row) |
+|---|---|---|
+| transcendentals (class C), √ | MPFR 4.x through ctypes (`mpfr.py`): 53 bits, binary64's exponent range, `mpfr_subnormalize` | Python's `decimal` (libmpdec; `exp`, `ln`, `log10`, `sqrt` correctly rounded at any precision) rounded to binary64 by Ziv's method; true ties in `pow` settled exactly with fractions (integer and dyadic exponents, `2^j`-th roots) |
+| arithmetic (B), semantics (A) | Python's binary64 arithmetic and Rust's rules written out | exact rationals (`fractions`), bit-level IEEE rules and a hand-rounded `u64 → f64` |
+| constants | `rustsrc.py`'s reader of `rust-old/src` | its own reader, with its own completeness count |
+| classes | as emitted | fixed per function: a row's class may not be widened |
+
+Neither imports the other's models; they share only the token codec (`golden.py`). A mutation test (an `exp` output
+1 ulp off, the exact tie `pow(9·2⁻⁴³⁰, 2.5)` rounded as glibc rounds it, a wrapped `saturating_mul`, a class widened
+from C to D) fails `validate.py` on every one.
+
+## The golden format (format 1, `golden.py`)
+
+One row per call: `fn <TAB> class <TAB> inputs <TAB> outputs <TAB> note`. Tokens: `f:<16 hex>` an f64's bits;
+`i:<decimal>` an integer (a u64 as unsigned decimal); `e:<Enum>.<Variant>`; `s:<pct>` percent-encoded bytes; `n:`
+None; `E:<Variant>` an `Err(JivanuError::<Variant>)`; `v:<len>` a sequence whose elements follow. A NaN output
+matches any NaN (Rust specifies no payload). The note is for review only.
+
+The header carries no library version: a correctly rounded value is the same under every MPFR, so `digests.txt` holds
+on any host with a correct MPFR (CI's runner included). A digest mismatch is a changed emitter, a changed spec reading,
+or an incorrect library.
+
+## What's generated (M0 step 5)
+
+| File | Rows | What it is |
+|---|---|---|
+| `tests/golden/constants.tsv` | 5 | every `const`/`static` item of the library code (lp's `EPS`, `DEGENERATE_SWITCH`; rng's `LCG_MULTIPLIER`, `TWO_POW_31`, `PTRS_THRESHOLD`), class A, with a completeness proof (`emit/m_constants.py`) |
+| `tests/golden/math.tsv` | 16,706 | every std operation the library calls (port plan §7.1), over special values and each call site's range (`emit/m_math.py`): C — `exp` 2,374, `ln` 2,452, `exp_m1` 1,575, `ln_1p` 1,618, `powf` 2,624, `log10` 1,153 (kimiya's pH); B — `sqrt` 822, `powi(x, 2)` 326; A — `floor` 724, `max`/`min` 876 each, `clamp` 225, `abs`/`neg` 22 each, `is_nan`/`is_finite` 25 each, `f64 as u64` 148, `u64 as f64` 217, u64 `saturating_add`/`_sub`/`_mul` 181 each, `i64::unsigned_abs` 8, `.sum()` 51 |
+| `tests/golden/modules.txt` | — | the modules the harness replays |
+
+Each module from M1 on adds an emitter (`emit/m_<module>.py`): a Python transcription of the module's source in its
+operation order, every primitive through `mpfr.py`, plus its data file when it has tables (`src/<module>_data.cyr`,
+committed, checked by `--check`).

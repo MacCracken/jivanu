@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `rust-old/` as the functional spec (read as text, never run), with the hisab 1.4.0 and kimiya 1.2.0 source it
   called in `rust-old/spec/`. M0 part 1: the `cyrius port` scaffold on Cyrius 6.7.18, with `CLAUDE.md`, the
   roadmap, `state.md` and the ADR index restored.
+- M0 part 2: the manifest (kimiya 2.0.1 as the optional dependency of `[lib.kimiya]`, feature `chemistry`) and a
+  Cyrius CI with no Rust in it; the math check (`scripts/probes/p0_math.cyr`, `docs/development/port-parity.md` §0);
+  the reference tooling (`scripts/oracle/`): the golden corpus written from MPFR and checked row by row against an
+  independent model on Python's decimal module, generated in CI and never committed, its digests committed.
 
 ## [1.1.0] - 2026-11-20
 

@@ -43,5 +43,6 @@ feature names remain as empty, deprecated features so downstream
 
 Cyrius has no feature-gated code, only optional dependencies and additive bundle profiles (P6, P7):
 `hisab` becomes `jvn_*_rk4` twins in every bundle, with hisab 1.4.0's RK4 transcribed (no dependency);
-`kimiya` becomes the additive `[lib.kimiya]` profile on an optional `[deps.kimiya]` (kimiya 2.0.1);
+`kimiya` becomes the additive `[lib.kimiya]` profile on an optional `[deps.kimiya]` (kimiya 2.0.1), turned on by the
+`chemistry` feature (a feature named like its dependency never activates it at Cyrius 6.7.18);
 `full` maps to `[lib.kimiya]`; `std` has no Cyrius counterpart; `logging` and `pramana` are not carried.

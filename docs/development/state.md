@@ -14,7 +14,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 
 | Milestone | Status |
 |---|---|
-| M0 Prep + scaffold | part 1 done 2026-12-02 (steps 0–2); next: part 2 (step 3 manifest and CI, step 4 math check, step 5 oracle tooling) |
+| M0 Prep + scaffold | parts 1–2 done 2026-12-02 (steps 0–5); next: part 3 (step 6 tables and constants, step 7 the parity harness, step 8 the three-target baselines and `scripts/gates.sh`) |
 | M1–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -31,10 +31,22 @@ M0 part 1 (2026-12-02):
   `cyrius.lock`, both committed as the siblings do) and `deps --locked`; `build`; `test` (the stubs); `bench`;
   `fmt --check`, `lint` (0 warnings) and `doc --check` on every `.cyr`; `audit` exit 0.
 
+M0 part 2 (2026-12-02):
+- Step 3: `cyrius.cyml` — `[deps]` stdlib leaves joining with their first caller (`math` now); kimiya 2.0.1 as
+  `[deps.kimiya]`, optional, turned on by the feature `chemistry` (a same-name feature never activates its
+  dependency at 6.7.18: `issues/` draft) and resolved into the committed `lib/` (34 locked); `[lib]` and
+  `[lib.kimiya]` join with `src/constants.cyr` (step 6). CI (`.github/workflows/ci.yml`, after pramana): checks,
+  corpus, test (plain, `--bounds`), bench; no Rust anywhere. `release.yml` is the scaffold's until M8.
+- Step 4: the math check — `scripts/probes/p0_math.cyr` and `p0_math_check.py`, 1,272 lines, every candidate
+  `_jvn_*` helper and literal agrees with Rust's semantics (`port-parity.md` §0).
+- Step 5: `scripts/oracle/` — the golden corpus (constants 5 rows, math 16,706) from MPFR, every row checked against
+  an independent decimal model (`validate.py`), digests committed, inputs and checks host-independent. Moved to
+  their first users: `exact_lp.py` and `stats.py` (step 9), `surface_parity.py` and `rust_test_ledger.py` (M1).
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
-- **Reference tooling**: Python 3 + MPFR (`libmpfr.so.6`) from M0 step 5; no Rust
+- **Reference tooling**: Python 3 (stdlib only) + MPFR (`libmpfr.so.6`; 4.2.2 here, any correct 4.x); no Rust
 
 ## Source
 
@@ -46,7 +58,9 @@ M0 part 1 (2026-12-02):
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported; ledger from M1).
 - Cyrius: the scaffold's smoke test.
-- Golden corpus: none yet (M0 step 5; generated, never committed).
+- Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, math 16,706 (C 11,796,
+  B 1,148, A 3,762); `validate.py` agrees on every row. Replayed against the port from M0 step 7.
+- Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
 
@@ -55,9 +69,10 @@ M0 part 1 (2026-12-02):
 
 ## Dependencies
 
-Declared in `cyrius.cyml` (the scaffold's list; step 3 sets the real one, with `bayan` and the optional kimiya):
+Declared in `cyrius.cyml`:
 
-- stdlib — string, fmt, alloc, vec, str, syscalls, io, args
+- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math (result, fnptr, bayan join at M1)
+- optional — kimiya 2.0.1 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
 - test stdlib — assert, bench
 
 ## Consumers
@@ -67,5 +82,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M0 part 2: step 3 (the full `cyrius.cyml` with `bayan`, `[deps.kimiya]`, `[lib]`/`[lib.kimiya]`, CI from pramana's
-workflow), step 4 (the math check), step 5 (the oracle tooling).
+M0 part 3: step 6 (the constants and tables generated into `src/`, with `[lib]` and `[lib.kimiya]`), step 7 (the
+parity harness, `tests/parity.tcyr`, replaying the corpus; aarch64 and PE join CI), step 8 (`scripts/gates.sh`,
+the three-target baselines).

@@ -10,8 +10,31 @@ cyrius = "6.7.18"
 entry = "src/main.cyr"
 output = "build/jivanu"
 
+# The stdlib leaves the code calls (port plan §4 step 3). A leaf joins with its first caller, so the list never names
+# a module nothing uses: math with the math check (M0 step 4, scripts/probes/p0_math.cyr) and the Rust-semantics
+# helpers; result, fnptr and bayan (the JSON readers, ADR 007) join at M1.
 [deps]
-stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args"]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math"]
+
+# kimiya for [lib.kimiya] (port plan P7; rasayan's optional-dependency pattern for bote): the four chemistry bridges
+# call arrhenius_rate, ph_from_h_concentration and half_life_first_order (kimiya 2.0.1's Cyrius names, unprefixed,
+# each returning a Result). Only `cyrius deps --features chemistry` resolves it (it is resolved and locked in the
+# committed lib/, as rasayan's bote), and a [lib] build never compiles it; its own dependencies (hisab 3.4.1,
+# sakshi 2.5.10, the ganita and tagged leaves) resolve and lock with it.
+# The feature is `chemistry`, not `kimiya`: at 6.7.18 a feature named like the optional dependency it turns on never
+# activates it ("skip optional dep (no active feature)"; docs/development/issues/2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md).
+[deps.kimiya]
+git = "https://github.com/MacCracken/kimiya.git"
+tag = "2.0.1"
+modules = ["dist/kimiya.cyr"]
+optional = true
+
+[features]
+default = []
+chemistry = ["kimiya"]
+
+# [lib] (dist/jivanu.cyr) and the additive [lib.kimiya] (= [lib] + src/bridge_kimiya.cyr) join with the first library
+# module, src/constants.cyr (M0 step 6), in dependency order; no src/ file includes another (port plan P6, P7).
 
 [test]
 stdlib = ["assert", "bench"]

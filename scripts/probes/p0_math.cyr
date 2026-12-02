@@ -1,0 +1,504 @@
+# Probe 0 (port plan §4 step 4): the math check. How Cyrius 6.7.18 behaves where jivanu 1.1.0 relies on Rust 1.100's
+# semantics — f64 min / max / clamp on NaN and signed zeros, NaN comparisons, is_nan / is_finite, floor, powi(x, 2),
+# Rust's saturating `f64 as u64`, `u64 as f64`, the unsigned compares and saturating add / sub / mul the populations
+# use, `i64::unsigned_abs`, the LCG step (wrapping multiply, logical shift), the −0.0 seed of `.sum()`, negation, and
+# the exponent-free spelling of the spec's `1e-N` literals.
+#
+# Every line is `<kind> <op> <arg>... = <result>`, each value as its 64-bit pattern in hex:
+#   H — a candidate `_jvn_*` helper (M1 moves them into src/): it must give Rust's answer;
+#   S — a stdlib builtin, printed beside it to record where the stdlib differs from Rust (informational);
+#   L — a literal as the compiler reads it: it must be the correctly rounded binary64 of the spec's literal.
+# scripts/probes/p0_math_check.py re-derives every expected value from Rust's documented semantics (Python, exact
+# integers and IEEE binary64) and fails on any H or L mismatch. No Rust is run (ADR 004).
+#
+#   cyrius build scripts/probes/p0_math.cyr build/p0_math && ./build/p0_math > build/p0_math.out
+#   python3 -I -B scripts/probes/p0_math_check.py build/p0_math.out
+
+# ── output ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Start a line: the kind letter and the operation name.
+fn _ln(kind, op) {
+    print(kind, strlen(kind));
+    print(" ", 1);
+    print(op, strlen(op));
+    return 0;
+}
+
+# One argument, as ` 0x<bits>`.
+fn _arg(v) {
+    print(" 0x", 3);
+    fmt_hex(v);
+    return 0;
+}
+
+# The result, as ` = 0x<bits>`, and the end of the line.
+fn _res(v) {
+    print(" = 0x", 5);
+    fmt_hex(v);
+    println("");
+    return 0;
+}
+
+# A line with no argument.
+fn p0(kind, op, r) {
+    _ln(kind, op);
+    _res(r);
+    return 0;
+}
+
+# A line with one argument.
+fn p1(kind, op, a, r) {
+    _ln(kind, op);
+    _arg(a);
+    _res(r);
+    return 0;
+}
+
+# A line with two arguments.
+fn p2(kind, op, a, b, r) {
+    _ln(kind, op);
+    _arg(a);
+    _arg(b);
+    _res(r);
+    return 0;
+}
+
+# A line with three arguments.
+fn p3(kind, op, a, b, c, r) {
+    _ln(kind, op);
+    _arg(a);
+    _arg(b);
+    _arg(c);
+    _res(r);
+    return 0;
+}
+
+# ── candidate helpers (rasayan's forms for the f64 ones, port-parity.md §0.8 there; the u64 ones are new) ──────────
+
+# Rust's `a.max(b)` as rustc 1.100.0 lowers it: a NaN operand is ignored, equal operands give b.
+fn _jvn_max(a: f64, b: f64): f64 {
+    if (b != b) { return a; }
+    if (a > b) { return a; }
+    return b;
+}
+
+# Rust's `a.min(b)`, with the same NaN and equal-operand rules.
+fn _jvn_min(a: f64, b: f64): f64 {
+    if (b != b) { return a; }
+    if (a < b) { return a; }
+    return b;
+}
+
+# Rust's `x.clamp(lo, hi)`: x < lo gives lo, then x > hi gives hi; a NaN x passes through.
+fn _jvn_clamp(x: f64, lo: f64, hi: f64): f64 {
+    var r: f64 = x;
+    if (r < lo) { r = lo; }
+    if (r > hi) { r = hi; }
+    return r;
+}
+
+# Rust's `x.is_nan()`.
+fn _jvn_is_nan(x: f64): i64 {
+    return x != x;
+}
+
+# Rust's `x.is_finite()`.
+fn _jvn_is_finite(x: f64): i64 {
+    return (x - x) == 0.0;
+}
+
+# Rust's `x.powi(2)`, which rustc expands to one multiply.
+fn _jvn_powi2(x: f64): f64 {
+    var r: f64 = x * x;
+    return r;
+}
+
+# Rust's saturating `x as u64`: NaN and anything below 1 truncate to 0, 2^64 and above give u64::MAX, and [2^63, 2^64)
+# goes through x − 2^63 (exact there) with the top bit set. Returns the u64 bit pattern.
+fn _jvn_f64_to_u64(x: f64): i64 {
+    if (x != x) { return 0; }
+    if (x <= -1.0) { return 0; }
+    if (x < 9223372036854775808.0) { return f64_to(x); }
+    if (x >= 18446744073709551616.0) { return -1; }
+    var y: f64 = x - 9223372036854775808.0;
+    return f64_to(y) | 0x8000000000000000;
+}
+
+# Rust's `x as f64` for a u64 bit pattern x: below 2^63 the signed conversion is the same; at or above it, halve with
+# the lost bit kept as a sticky bit (so the one rounding stays correct), convert, and double (exact).
+fn _jvn_u64_to_f64(x): f64 {
+    if (x >= 0) {
+        var s: f64 = f64_from(x);
+        return s;
+    }
+    var half = (x >> 1) | (x & 1);
+    var h: f64 = f64_from(half);
+    var r: f64 = h + h;
+    return r;
+}
+
+# a < b as u64: flipping both sign bits turns the unsigned order into the signed one (the stdlib's _f64p_ult form).
+fn _jvn_u64_lt(a, b): i64 {
+    return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000);
+}
+
+# Rust's `a.saturating_add(b)` on u64.
+fn _jvn_u64_sat_add(a, b): i64 {
+    var s = a + b;
+    if (_jvn_u64_lt(s, a)) { return -1; }
+    return s;
+}
+
+# Rust's `a.saturating_sub(b)` on u64.
+fn _jvn_u64_sat_sub(a, b): i64 {
+    if (_jvn_u64_lt(a, b)) { return 0; }
+    return a - b;
+}
+
+# Rust's `a.saturating_mul(b)` on u64: the product overflows exactly when its unsigned high word is non-zero.
+fn _jvn_u64_sat_mul(a, b): i64 {
+    if (mulh64(a, b) != 0) { return -1; }
+    return a * b;
+}
+
+# Rust's `x.unsigned_abs()` for an i64: |x| as a u64 pattern; i64::MIN gives 2^63.
+fn _jvn_unsigned_abs(x): i64 {
+    if (x < 0) { return 0 - x; }
+    return x;
+}
+
+# One step of jivanu's LCG (rng.rs): state · 6364136223846793005 + 1, wrapping.
+fn _jvn_lcg_next(state): i64 {
+    return state * 6364136223846793005 + 1;
+}
+
+# The uniform the LCG state gives (rng.rs `next_f64`): the high 31 bits, `>> 33` (a logical shift), over 2^31.
+fn _jvn_lcg_f64(state): f64 {
+    var hi: f64 = f64_from(state >> 33);
+    var r: f64 = hi / 2147483648.0;
+    return r;
+}
+
+# Rust's f64 `.sum()` over n values at p: a left fold seeded at −0.0 (so an empty sum is −0.0).
+fn _jvn_sum(p, n): f64 {
+    var z: f64 = 0.0;
+    var s: f64 = -z;
+    var i = 0;
+    while (i < n) {
+        var v: f64 = 0.0;
+        store64(&v, load64(p + i * 8));
+        s = s + v;
+        i = i + 1;
+    }
+    return s;
+}
+
+# ── the cases ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Load the f64 whose pattern is at slot i of the buffer at p.
+fn _f(p, i): f64 {
+    var v: f64 = 0.0;
+    store64(&v, load64(p + i * 8));
+    return v;
+}
+
+# Every case, in the order port-parity.md §0 lists them.
+fn main() {
+    alloc_init();
+
+    # The special values (12): +0, -0, 1, -1, 2, 0.5, NaN, -NaN with a payload, +inf, -inf, the smallest subnormal, MAX.
+    var fv: i64[12];
+    fv[0] = 0x0;
+    fv[1] = 0x8000000000000000;
+    fv[2] = 0x3FF0000000000000;
+    fv[3] = 0xBFF0000000000000;
+    fv[4] = 0x4000000000000000;
+    fv[5] = 0x3FE0000000000000;
+    fv[6] = 0x7FF8000000000000;
+    fv[7] = 0xFFF8000000000001;
+    fv[8] = 0x7FF0000000000000;
+    fv[9] = 0xFFF0000000000000;
+    fv[10] = 0x1;
+    fv[11] = 0x7FEFFFFFFFFFFFFF;
+    var nf = 12;
+
+    # min / max over every ordered pair, the helpers and the stdlib.
+    var i = 0;
+    while (i < nf) {
+        var j = 0;
+        while (j < nf) {
+            var a: f64 = _f(&fv, i);
+            var b: f64 = _f(&fv, j);
+            p2("H", "max", fv[i], fv[j], _jvn_max(a, b));
+            p2("H", "min", fv[i], fv[j], _jvn_min(a, b));
+            p2("S", "max", fv[i], fv[j], f64_max(a, b));
+            p2("S", "min", fv[i], fv[j], f64_min(a, b));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+
+    # clamp: every special value against six (lo, hi) pairs.
+    var cb: i64[12];
+    cb[0] = 0x0;
+    cb[1] = 0x3FF0000000000000;
+    cb[2] = 0xBFF0000000000000;
+    cb[3] = 0x3FF0000000000000;
+    cb[4] = 0x8000000000000000;
+    cb[5] = 0x0;
+    cb[6] = 0x3FF0000000000000;
+    cb[7] = 0x3FF0000000000000;
+    cb[8] = 0xFFF0000000000000;
+    cb[9] = 0x7FF0000000000000;
+    cb[10] = 0x0;
+    cb[11] = 0x7FEFFFFFFFFFFFFF;
+    i = 0;
+    while (i < nf) {
+        var k = 0;
+        while (k < 6) {
+            var x: f64 = _f(&fv, i);
+            var lo: f64 = _f(&cb, 2 * k);
+            var hi: f64 = _f(&cb, 2 * k + 1);
+            p3("H", "clamp", fv[i], cb[2 * k], cb[2 * k + 1], _jvn_clamp(x, lo, hi));
+            p3("S", "clamp", fv[i], cb[2 * k], cb[2 * k + 1], f64_clamp(x, lo, hi));
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+
+    # NaN and signed zeros in typed comparisons (the guards' `x > 0.0` tests), over +0, -0, 1, NaN.
+    var cv: i64[4];
+    cv[0] = 0x0;
+    cv[1] = 0x8000000000000000;
+    cv[2] = 0x3FF0000000000000;
+    cv[3] = 0x7FF8000000000000;
+    i = 0;
+    while (i < 4) {
+        var j2 = 0;
+        while (j2 < 4) {
+            var a2: f64 = _f(&cv, i);
+            var b2: f64 = _f(&cv, j2);
+            p2("H", "gt", cv[i], cv[j2], a2 > b2);
+            p2("H", "lt", cv[i], cv[j2], a2 < b2);
+            p2("H", "ge", cv[i], cv[j2], a2 >= b2);
+            p2("H", "le", cv[i], cv[j2], a2 <= b2);
+            p2("H", "eq", cv[i], cv[j2], a2 == b2);
+            p2("H", "ne", cv[i], cv[j2], a2 != b2);
+            j2 = j2 + 1;
+        }
+        i = i + 1;
+    }
+
+    # is_nan / is_finite: the special values and a signalling-NaN pattern.
+    i = 0;
+    while (i < nf) {
+        var y: f64 = _f(&fv, i);
+        p1("H", "is_nan", fv[i], _jvn_is_nan(y));
+        p1("H", "is_finite", fv[i], _jvn_is_finite(y));
+        i = i + 1;
+    }
+    var snan: f64 = 0.0;
+    store64(&snan, 0x7FF0000000000001);
+    p1("H", "is_nan", 0x7FF0000000000001, _jvn_is_nan(snan));
+    p1("H", "is_finite", 0x7FF0000000000001, _jvn_is_finite(snan));
+
+    # floor (PTRS): the builtin is the port's floor, so its lines must equal Rust's.
+    var fl: i64[22];
+    i = 0;
+    while (i < nf) { fl[i] = fv[i]; i = i + 1; }
+    fl[12] = 0x3FD3333333333333;
+    fl[13] = 0xBFD3333333333333;
+    fl[14] = 0x4004000000000000;
+    fl[15] = 0xC004000000000000;
+    fl[16] = 0x432FFFFFFFFFFFFF;
+    fl[17] = 0xC32FFFFFFFFFFFFF;
+    fl[18] = 0x3FEFFFFFFFFFFFFF;
+    fl[19] = 0xBFEFFFFFFFFFFFFF;
+    fl[20] = 0x8000000000000001;
+    fl[21] = 0x4330000000000001;
+    i = 0;
+    while (i < 22) {
+        var z: f64 = _f(&fl, i);
+        p1("H", "floor", fl[i], f64_floor(z));
+        i = i + 1;
+    }
+
+    # powi(x, 2) = x * x.
+    var pw: i64[5];
+    pw[0] = 0x3FF199999999999A;
+    pw[1] = 0x3FB999999999999A;
+    pw[2] = 0x8000000000000000;
+    pw[3] = 0x5FE0000000000000;
+    pw[4] = 0x7FF8000000000000;
+    i = 0;
+    while (i < 5) {
+        var q: f64 = _f(&pw, i);
+        p1("H", "powi2", pw[i], _jvn_powi2(q));
+        i = i + 1;
+    }
+
+    # f64 -> u64 (Rust's saturating cast) and the stdlib's signed f64_to beside it.
+    var cu: i64[20];
+    cu[0] = 0x7FF8000000000000;
+    cu[1] = 0x7FF0000000000000;
+    cu[2] = 0xFFF0000000000000;
+    cu[3] = 0xBFF8000000000000;
+    cu[4] = 0xBFF0000000000000;
+    cu[5] = 0xBFE0000000000000;
+    cu[6] = 0x8000000000000000;
+    cu[7] = 0x0;
+    cu[8] = 0x3FE0000000000000;
+    cu[9] = 0x3FEFFFFFFFFFFFFF;
+    cu[10] = 0x4004000000000000;
+    cu[11] = 0x4340000000000000;
+    cu[12] = 0x43DFFFFFFFFFFFFF;
+    cu[13] = 0x43E0000000000000;
+    cu[14] = 0x43E0000000000001;
+    cu[15] = 0x43EFFFFFFFFFFFFF;
+    cu[16] = 0x43F0000000000000;
+    cu[17] = 0x444B1AE4D6E2EF50;
+    cu[18] = 0x7FEFFFFFFFFFFFFF;
+    cu[19] = 0xBFEFFFFFFFFFFFFF;
+    i = 0;
+    while (i < 20) {
+        var c: f64 = _f(&cu, i);
+        p1("H", "f64_to_u64", cu[i], _jvn_f64_to_u64(c));
+        p1("S", "f64_to_u64", cu[i], f64_to(c));
+        i = i + 1;
+    }
+
+    # u64 -> f64 (Rust's `as f64`), and the stdlib's signed f64_from beside it.
+    var uf: i64[16];
+    uf[0] = 0x0;
+    uf[1] = 0x1;
+    uf[2] = 0x20000000000000;
+    uf[3] = 0x20000000000001;
+    uf[4] = 0x7FFFFFFFFFFFFFFF;
+    uf[5] = 0x8000000000000000;
+    uf[6] = 0x8000000000000001;
+    uf[7] = 0x8000000000000400;
+    uf[8] = 0x8000000000000401;
+    uf[9] = 0x8000000000000C00;
+    uf[10] = 0xFFFFFFFFFFFFFBFF;
+    uf[11] = 0xFFFFFFFFFFFFFC00;
+    uf[12] = 0xFFFFFFFFFFFFFFFF;
+    uf[13] = 0xFFFFFFFFFFFFF7FF;
+    uf[14] = 0xFFFFFFFFFFFFF800;
+    uf[15] = 0xC000000000000600;
+    i = 0;
+    while (i < 16) {
+        p1("H", "u64_to_f64", uf[i], _jvn_u64_to_f64(uf[i]));
+        p1("S", "u64_to_f64", uf[i], f64_from(uf[i]));
+        i = i + 1;
+    }
+
+    # u64 compare and saturating arithmetic over every ordered pair of eight edges.
+    var ue: i64[8];
+    ue[0] = 0x0;
+    ue[1] = 0x1;
+    ue[2] = 0x2;
+    ue[3] = 0xFFFFFFFF;
+    ue[4] = 0x7FFFFFFFFFFFFFFF;
+    ue[5] = 0x8000000000000000;
+    ue[6] = 0xFFFFFFFFFFFFFFFE;
+    ue[7] = 0xFFFFFFFFFFFFFFFF;
+    i = 0;
+    while (i < 8) {
+        var j3 = 0;
+        while (j3 < 8) {
+            p2("H", "u64_lt", ue[i], ue[j3], _jvn_u64_lt(ue[i], ue[j3]));
+            p2("H", "u64_sat_add", ue[i], ue[j3], _jvn_u64_sat_add(ue[i], ue[j3]));
+            p2("H", "u64_sat_sub", ue[i], ue[j3], _jvn_u64_sat_sub(ue[i], ue[j3]));
+            p2("H", "u64_sat_mul", ue[i], ue[j3], _jvn_u64_sat_mul(ue[i], ue[j3]));
+            j3 = j3 + 1;
+        }
+        i = i + 1;
+    }
+
+    # i64::unsigned_abs (stochastic's `change.unsigned_abs()`).
+    var ua: i64[6];
+    ua[0] = 0x0;
+    ua[1] = 0x1;
+    ua[2] = 0xFFFFFFFFFFFFFFFF;
+    ua[3] = 0x8000000000000000;
+    ua[4] = 0x7FFFFFFFFFFFFFFF;
+    ua[5] = 0xC000000000000000;
+    i = 0;
+    while (i < 6) {
+        p1("H", "unsigned_abs", ua[i], _jvn_unsigned_abs(ua[i]));
+        i = i + 1;
+    }
+
+    # The LCG: Lcg::new(seed) is state = seed + 1 (wrapping); after each step, the state and its uniform.
+    var sd: i64[5];
+    sd[0] = 0x0;
+    sd[1] = 0x1;
+    sd[2] = 0x2A;
+    sd[3] = 0x8000000000000000;
+    sd[4] = 0xFFFFFFFFFFFFFFFF;
+    i = 0;
+    while (i < 5) {
+        var st = sd[i] + 1;
+        var n = 1;
+        while (n <= 1000) {
+            st = _jvn_lcg_next(st);
+            if (n <= 3 || n == 10 || n == 1000) {
+                p2("H", "lcg_state", sd[i], n, st);
+                p2("H", "lcg_f64", sd[i], n, _jvn_lcg_f64(st));
+            }
+            n = n + 1;
+        }
+        i = i + 1;
+    }
+
+    # `.sum()` from -0.0: the empty sum and small mixes of signed zeros.
+    var sm: i64[2];
+    p0("H", "sum", _jvn_sum(&sm, 0));
+    sm[0] = 0x8000000000000000;
+    p1("H", "sum", sm[0], _jvn_sum(&sm, 1));
+    sm[0] = 0x0;
+    p1("H", "sum", sm[0], _jvn_sum(&sm, 1));
+    sm[0] = 0x8000000000000000;
+    sm[1] = 0x8000000000000000;
+    p2("H", "sum", sm[0], sm[1], _jvn_sum(&sm, 2));
+    sm[0] = 0x8000000000000000;
+    sm[1] = 0x0;
+    p2("H", "sum", sm[0], sm[1], _jvn_sum(&sm, 2));
+    sm[0] = 0x3FF0000000000000;
+    sm[1] = 0xBFF0000000000000;
+    p2("H", "sum", sm[0], sm[1], _jvn_sum(&sm, 2));
+
+    # Negation: Rust's `-x` is unary minus on a typed f64; `0.0 - x` beside it differs at +0.
+    var ng: i64[3];
+    ng[0] = 0x0;
+    ng[1] = 0x8000000000000000;
+    ng[2] = 0x3FF0000000000000;
+    i = 0;
+    while (i < 3) {
+        var w: f64 = _f(&ng, i);
+        var m: f64 = -w;
+        var zm: f64 = 0.0 - w;
+        p1("H", "neg", ng[i], m);
+        p1("S", "neg", ng[i], zm);
+        i = i + 1;
+    }
+
+    # The spec's exponent literals, spelled out, and its other constants.
+    var l15: f64 = 0.000000000000001;
+    var l9: f64 = 0.000000001;
+    var l7: f64 = 0.0000001;
+    var t31: f64 = 2147483648.0;
+    var thr: f64 = 30.0;
+    var wat: f64 = 18.015;
+    p0("L", "1e-15", l15);
+    p0("L", "1e-9", l9);
+    p0("L", "1e-7", l7);
+    p0("L", "2147483648.0", t31);
+    p0("L", "30.0", thr);
+    p0("L", "18.015", wat);
+    p0("L", "6364136223846793005", 6364136223846793005);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

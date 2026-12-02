@@ -5,46 +5,152 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_call:   # reusable: release.yml gates on this CI workflow
+  workflow_call:   # release.yml gates on this workflow
 
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels its older run; a run on main always finishes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash   # -eo pipefail: a failure anywhere in a pipe fails its step
+
+# The jivanu port's gates (port plan §6), after pramana's layout. No Rust is installed or run anywhere (ADR 004):
+# the reference is the golden corpus, which Python + MPFR write (scripts/oracle/). checks, corpus and bench start
+# together; test starts when the corpus is up. The aarch64 (qemu) and PE (wine) parity replays join the test matrix
+# with tests/parity.tcyr (M0 step 7).
 jobs:
-  build-and-test:
-    name: Build & Test
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
-      - name: Install Cyrius toolchain
-        # The cyrius.cyml [package].cyrius pin is the single source of
-        # truth for the toolchain version — never hardcode it here. Read
-        # the pin and hand it to the canonical upstream installer, which
-        # fetches + lays out $HOME/.cyrius/{bin,lib}. Do NOT hand-roll
-        # curl+tar+cp — scripts/install.sh is the supported entry point
-        # (matches patra / sigil).
-        run: |
-          set -e
-          CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-          echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
-          echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-cyrius
 
-      - name: Resolve dependencies
-        run: cyrius deps
+      - name: Lockfile matches lib/ (kimiya's optional bundle included; resolves the tags, writes nothing)
+        run: cyrius deps --features chemistry --locked
+
+      - name: The Cyrius sources
+        # Everything `cyrius audit` walks, plus the probes. nullglob: a pattern with no file yet expands to nothing.
+        run: |
+          shopt -s nullglob
+          files=(src/*.cyr tests/*.cyr tests/*.tcyr tests/*.bcyr tests/*.fcyr scripts/probes/*.cyr docs/examples/*.cyr)
+          echo "SOURCES=${files[*]}" >> "$GITHUB_ENV"
+
+      - name: Format
+        run: cyrius fmt --check $SOURCES
+
+      - name: Lint (fails on any warning)
+        run: cyrius lint --exit-with-count $SOURCES
+
+      - name: Docs (every public fn has its comment)
+        run: cyrius doc --check $SOURCES
+
+      - name: Include audit
+        run: cyrius vet src/main.cyr
 
       - name: Build
         run: |
           mkdir -p build
           cyrius build src/main.cyr build/${{ github.event.repository.name }}
 
-      - name: Test
-        # v5.6.28: bare `cyrius test` picks up the [build].test entry
-        # AND auto-discovers tests/*.tcyr — avoids the previous
-        # `cyrius test src/test.cyr` form that hard-failed when the
-        # stub didn't exist (Issue 1) and also wouldn't ever exercise
-        # tests/${proj}.tcyr.
-        run: cyrius test
+      - name: Math check (M0 step 4; port-parity.md §0)
+        run: |
+          cyrius build scripts/probes/p0_math.cyr build/p0_math
+          ./build/p0_math > build/p0_math.out
+          python3 -I -B scripts/probes/p0_math_check.py build/p0_math.out
+
+  corpus:
+    # Python's accurate models of jivanu 1.1.0 write tests/golden/ (gen.py, on MPFR); validate.py checks every row
+    # against an independent model (Python's decimal module, exact rationals); the digests prove the corpus is the one
+    # recorded. Correctly rounded values do not depend on the runner's MPFR version, so the digests hold here.
+    name: Golden corpus (generated, never committed; ADR 004)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - name: MPFR
+        run: sudo apt-get install -y --no-install-recommends libmpfr6
+
+      - name: MPFR binding self-checks
+        run: python3 -I -B scripts/oracle/mpfr.py
+
+      - name: Generate
+        run: python3 -I -B scripts/oracle/gen.py --write .
+
+      - name: Validate every row against the independent model
+        run: python3 -I -B scripts/oracle/validate.py .
+
+      - name: Digests as recorded
+        run: python3 -I -B scripts/oracle/gen.py --digests .
+
+      - name: Hand the corpus to the test jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: golden-corpus
+          path: tests/golden/
+          if-no-files-found: error
+          retention-days: 3
+
+  test:
+    name: Test (${{ matrix.mode }})
+    needs: [corpus]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: plain
+            flags: ''
+          - mode: bounds-checked
+            flags: '--bounds'
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - uses: ./.github/actions/setup-cyrius
+
+      - name: The corpus job's golden corpus
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: golden-corpus
+          path: tests/golden/
+
+      - name: Test (warning-free, not just passing)
+        # A compiler warning is a bug (CLAUDE.md), so any `warning:` in the output fails the step.
+        run: |
+          cyrius test ${{ matrix.flags }} 2>&1 | tee "$RUNNER_TEMP/test.log"
+          if grep -n 'warning:' "$RUNNER_TEMP/test.log"; then
+            echo "::error::cyrius test ${{ matrix.flags }} printed the warnings above; it must be warning-free"
+            exit 1
+          fi
+
+  bench:
+    name: Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - uses: ./.github/actions/setup-cyrius
+
+      - name: Bench (every bench builds and runs; the numbers are a record, not a gate)
+        run: |
+          cyrius bench 2>&1 | tee "$RUNNER_TEMP/bench.log"
+          if grep -n 'warning:' "$RUNNER_TEMP/bench.log"; then
+            echo "::error::cyrius bench printed the warnings above; its compiles must be warning-free"
+            exit 1
+          fi
+          {
+            echo "### cyrius bench on ${RUNNER_OS} (a shared runner)"
+            echo '```'
+            grep -E ' avg |passed, .* failed' "$RUNNER_TEMP/bench.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -29,6 +29,7 @@ Every observable difference between jivanu 1.1.0 and the Cyrius 2.0 is a row her
 | 7 | seeded Poisson streams drawn with glibc's `ln` / `sqrt` | streams drawn with correctly rounded primitives; a PTRS accept/reject decision can differ where glibc misrounds. M0 probe 2 counts them; the count and the affected λ ranges are entered here | class A against the accurate model | P11 |
 | 8 | the deprecated no-op features `logging` and `pramana` | not carried | — | P1 |
 | 9 | `trajectory_capacity`'s `isize::MAX / 64` step limit is the only allocation guard; Rust aborts on an allocation failure below it | the same limit and error (`JVN_ERR_COMPUTATION`); an allocation that fails below it returns `JVN_ERR_OUT_OF_MEMORY` instead of aborting | the limit's code class A | plan §2.12 |
+| 10 | `features = ["kimiya"]` (and `full`) turn on the four kimiya bridges | the bridges are in the `[lib.kimiya]` bundle; its dependency resolves with `cyrius deps --features chemistry` (a feature named like its dependency never activates it at 6.7.18: upstream draft) | — (build interface) | M0 step 3 |
 
 ## Consequences
 
