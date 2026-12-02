@@ -45,6 +45,8 @@ modules = [
     "src/f64.cyr",
     "src/u64.cyr",
     "src/error.cyr",
+    "src/rng.cyr",
+    "src/numerics.cyr",
     "src/genetics_data.cyr",
 ]
 
@@ -59,6 +61,8 @@ modules = [
     "src/f64.cyr",
     "src/u64.cyr",
     "src/error.cyr",
+    "src/rng.cyr",
+    "src/numerics.cyr",
     "src/genetics_data.cyr",
 ]
 

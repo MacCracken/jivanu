@@ -41,6 +41,8 @@ CLASS = {
     "translate_codon_to_aa": "A", "AminoAcid::from_one_letter": "A",
     "enum JivanuError": "A", "error::validate_finite": "A", "error::validate_positive": "A",
     "error::validate_non_negative": "A", "error::trajectory_capacity": "A",
+    "rng::Lcg::next_f64": "A", "rng::Lcg::poisson": "C", "rng::ln_factorial": "C",
+    "hisab::num::rk4": "B", "hisab::num::rk4_trajectory": "B",
 }
 
 
@@ -675,6 +677,160 @@ def check_error(root, rows):
     return bad
 
 
+# ── rng.rs: a second transcription on the decimal primitives ─────────────────────────────────────────────────────
+
+class _Rng:
+    """rng.rs again, written apart from model_rng.py: exact integers for the LCG, the decimal model's ln / exp / sqrt."""
+
+    def __init__(self, seed, mult):
+        self.s, self.mult = (seed + 1) % 2 ** 64, mult
+
+    def uniform(self):
+        self.s = (self.s * self.mult + 1) % 2 ** 64
+        return float(Fraction(self.s >> 33, 2 ** 31))
+
+    def draw(self, lam):
+        if lam < 30.0:
+            limit, k, p = cr_exp(-lam), 0, 1.0
+            while True:
+                k += 1
+                p = p * self.uniform()
+                if p <= limit:
+                    return max(k - 1, 0)
+        sl = cr_sqrt(lam)
+        ll = cr_ln(lam)
+        b = 0.931 + 2.53 * sl
+        a = -0.059 + 0.02483 * b
+        lia = cr_ln(1.1239 + 1.1328 / (b - 3.4))
+        vr = 0.9277 - 3.6224 / (b - 2.0)
+        while True:
+            u = self.uniform() - 0.5
+            v = self.uniform()
+            us = 0.5 - abs(u)
+            k = float(math.floor((2.0 * a / us + b) * u + lam + 0.43))
+            if us >= 0.07 and v <= vr:
+                return int(k) if k >= 0 else 0
+            if k < 0.0 or (us < 0.013 and v > us):
+                continue
+            if cr_ln(v) + lia - cr_ln(a / (us * us) + b) <= -lam + k * ll - _ln_fact(k):
+                return int(k) if k >= 0 else 0
+
+
+def _ln_fact(k):
+    if k < 20.0:
+        prod, i = 1.0, 2.0
+        while i <= k:
+            prod, i = prod * i, i + 1.0
+        return cr_ln(prod)
+    x = k + 1.0
+    x2 = x * x
+    return ((x - 0.5) * cr_ln(x) - x + 0.5 * cr_ln(2.0 * math.pi) + 1.0 / (12.0 * x)
+            - 1.0 / (360.0 * x * x2) + 1.0 / (1260.0 * x * x2 * x2))
+
+
+def check_rng(root, rows):
+    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
+    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn == "rng::Lcg::next_f64":
+            r = _Rng(tok_i(ins[0]), mult)
+            u = 0.0
+            for _ in range(tok_i(ins[1])):
+                u = r.uniform()
+            ok = tok_i(outs[0]) == r.s and same_f(outs[1], u)
+        elif fn == "rng::Lcg::poisson":
+            r = _Rng(tok_i(ins[0]), mult)
+            lam, n = fbits(tok_f(ins[1])), tok_i(ins[2])
+            want = [f"v:{n}"] + [f"i:{r.draw(lam)}" for _ in range(n)]
+            ok = outs == want + [f"i:{r.s}"]
+        elif fn == "rng::ln_factorial":
+            ok = same_f(outs[0], _ln_fact(fbits(tok_f(ins[0]))))
+        else:
+            ok = False
+        if not ok:
+            print(f"  FAILED rng: {fn} {' '.join(ins)}")
+            bad += 1
+    return bad
+
+
+# ── hisab 1.4.0's RK4 on jivanu's right-hand sides: a second transcription ─────────────────────────────────────────
+
+def _deriv(system, p, y):
+    """jivanu's closures, re-entered from the Rust text: each component as Rust's precedence groups it."""
+    if system == 1:
+        b, g_ = p
+        return [((-b) * y[0]) * y[1], ((b * y[0]) * y[1]) - (g_ * y[1]), g_ * y[1]]
+    if system == 2:
+        b, s_, g_ = p
+        return [((-b) * y[0]) * y[2], ((b * y[0]) * y[2]) - (s_ * y[1]), (s_ * y[1]) - (g_ * y[2]), g_ * y[2]]
+    if system == 3:
+        b, g_, d, nu = p
+        return [((((-b) * y[0]) * y[1]) + (d * y[2])) - (nu * y[0]), ((b * y[0]) * y[1]) - (g_ * y[1]),
+                ((g_ * y[1]) - (d * y[2])) + (nu * y[0])]
+    if system == 4:
+        r1, r2, k1, k2, a12, a21 = p
+        return [(r1 * y[0]) * (1.0 - ((y[0] + (a12 * y[1])) / k1)), (r2 * y[1]) * (1.0 - ((y[1] + (a21 * y[0])) / k2))]
+    if system == 5:
+        ke, k12, k21 = p
+        return [((-(ke + k12)) * y[0]) + (k21 * y[1]), (k12 * y[0]) - (k21 * y[1])]
+    raise KeyError(system)
+
+
+def _rk4_points(system, p, t0, y0, t_end, n):
+    h = (t_end - t0) / float(n)
+    y, comp, t = list(y0), [0.0] * len(y0), t0
+    pts = [(t, list(y))]
+    for _ in range(n):
+        half = 0.5 * h
+        k1 = _deriv(system, p, y)
+        k2 = _deriv(system, p, [yi + half * ki for yi, ki in zip(y, k1)])
+        k3 = _deriv(system, p, [yi + half * ki for yi, ki in zip(y, k2)])
+        k4 = _deriv(system, p, [yi + h * ki for yi, ki in zip(y, k3)])
+        sixth = h / 6.0
+        for i, yi in enumerate(y):
+            d = sixth * (((k1[i] + 2.0 * k2[i]) + 2.0 * k3[i]) + k4[i])
+            s = yi + d
+            comp[i] += ((yi - s) + d) if abs(yi) >= abs(d) else ((d - s) + yi)
+            y[i] = s + comp[i]
+        t = t + h
+        pts.append((t, list(y)))
+    return pts
+
+
+def tok_v(t):
+    assert t.startswith("v:"), t
+    return int(t[2:])
+
+
+def check_numerics(rows):
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        system, np_ = tok_i(ins[0]), tok_v(ins[1])
+        p = [fbits(tok_f(x)) for x in ins[2:2 + np_]]
+        t0 = fbits(tok_f(ins[2 + np_]))
+        dim = tok_v(ins[3 + np_])
+        y0 = [fbits(tok_f(x)) for x in ins[4 + np_:4 + np_ + dim]]
+        t_end, n = fbits(tok_f(ins[4 + np_ + dim])), tok_i(ins[5 + np_ + dim])
+        if n == 0:
+            ok = outs == ["E:SimulationFailed"]
+        else:
+            pts = _rk4_points(system, p, t0, y0, t_end, n)
+            want = []
+            if fn == "hisab::num::rk4":
+                want = [len(pts[-1][1])] + pts[-1][1]
+                ok = tok_v(outs[0]) == want[0] and all(same_f(o, w) for o, w in zip(outs[1:], want[1:]))
+                ok = ok and len(outs) == 1 + dim
+            else:
+                flat = [x for t, y in pts for x in [t] + y]
+                ok = tok_v(outs[0]) == len(pts) and len(outs) == 1 + len(flat) and all(
+                    same_f(o, w) for o, w in zip(outs[1:], flat))
+        if not ok:
+            print(f"  FAILED numerics: {fn} {' '.join(ins)[:120]}")
+            bad += 1
+    return bad
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -683,6 +839,10 @@ def main(argv):
         print("validate: correction files must not exist:", ", ".join(stray))
         return 1
     modules = [l.strip() for l in (gold / "modules.txt").read_text().splitlines() if l.strip() and l[0] != "#"]
+    unlisted = sorted(p.stem for p in gold.glob("*.tsv") if p.stem not in modules)
+    if unlisted:                               # a golden file the list leaves out would never be checked
+        print("validate: golden files missing from modules.txt:", ", ".join(unlisted))
+        return 1
     total_bad = 0
     for name in modules:
         rows = g.read_rows((gold / f"{name}.tsv").read_text(encoding="utf-8"))
@@ -707,6 +867,10 @@ def main(argv):
             bad += check_genetics_tables(root, rows)
         if name == "error":
             bad += check_error(root, rows)
+        if name == "rng":
+            bad += check_rng(root, rows)
+        if name == "numerics":
+            bad += check_numerics(rows)
         total_bad += bad
         print(f"{name}: {len(rows)} rows, {len(rows) - sum(v[1] for v in tally.values())} agree, {bad} disagree")
         for (fn, cls), (ok, ko) in sorted(tally.items()):

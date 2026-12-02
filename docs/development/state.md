@@ -15,7 +15,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | Milestone | Status |
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
-| M1 Foundation | part 1 done 2026-12-02 (errors, primitives, f64/u64 semantics); next: part 2 (rng, numerics), part 3 (JSON with probe 7, the ledgers) |
+| M1 Foundation | parts 1–2 done 2026-12-02 (errors, primitives, f64/u64 semantics, rng, numerics); next: part 3 (JSON with probe 7, the ledgers) |
 | M2–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -77,6 +77,16 @@ M1 part 1 (2026-12-02):
   `tests/parity_math.cyr`). `result` joined `[deps] stdlib`.
 - Gates 28 s, all green; coverage 2/2 public functions.
 
+M1 part 2 (2026-12-02):
+- `src/rng.cyr`: the LCG (`JvnLcg`), Knuth's and PTRS's Poisson samplers and `ln k!`, in rng.rs's operation order
+  on the correctly rounded ln / exp (golden `rng.tsv`, 324 rows: 42 LCG, 75 Poisson sequences, 207 ln k!); all 7
+  rng.rs tests in `tests/rng.tcyr`.
+- `src/numerics.cyr`: hisab 1.4.0's RK4 (`_jvn_rk4_step`, `_jvn_rk4`, `_jvn_rk4_trajectory`) with caller-owned
+  scratch (golden `numerics.tsv`, 1,245 rows on jivanu's SIR, SEIR, SIRS, competition and two-compartment
+  right-hand sides, in `tests/parity_systems.cyr` until their modules port); `tests/numerics.tcyr` guards the
+  tables with sentinels — the regression for a typed-pointer bug the harness caught (`work + n * 8` on a `*f64`).
+- Gates 54 s, all green.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -87,17 +97,19 @@ M1 part 1 (2026-12-02):
 - **Rust spec**: `rust-old/` — 3,174 code lines in `src/` (8,839 lines with tests), 118 public functions and
   methods, 34 serde types; plus `rust-old/spec/` (hisab 1.4.0, kimiya 1.2.0 text).
 - **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr`;
-  `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); the scaffold's `src/main.cyr` and test stubs.
+  `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr` (part 2); the
+  scaffold's `src/main.cyr` and test stubs.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported; ledger from M1).
 - Cyrius: the scaffold's smoke test.
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
-  genetics_tables 298, math 15,553 (C 10,643, B 1,148, A 3,762); `validate.py` agrees on every row.
-- Parity harness: 15,918 ok, 0 failed, 0 pending — every class-C row at 0 ulp; the same summary on x86_64 ELF,
-  `--bounds`, PE (wine) and aarch64 (qemu).
-- Ported Rust tests: error.rs 5 of 7 (`tests/error.tcyr`, 17 assertions).
+  genetics_tables 298, math 15,553 (C 10,643, B 1,148, A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282);
+  `validate.py` agrees on every row.
+- Parity harness: 17,487 ok, 0 failed, 0 pending; the same summary on x86_64 ELF, `--bounds`, PE (wine) and
+  aarch64 (qemu).
+- Ported Rust tests: error.rs 5 of 7, rng.rs 7 of 7 (`tests/error.tcyr`, `tests/rng.tcyr`); `tests/numerics.tcyr`.
 - Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
@@ -120,5 +132,5 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M1 part 2: `src/rng.cyr` (the LCG, Knuth, PTRS, `ln k!`; golden rows on the accurate model, the 7 rng.rs tests) and
-`src/numerics.cyr` (hisab 1.4.0's RK4, from kimiya's transcription). Part 3: JSON (with probe 7) and the ledgers.
+M1 part 3: the JSON writers and readers (vendored shortest-digit printer, bayan; ADR 007) with probe 7 and the
+error serde tests; `scripts/surface_parity.py` and `scripts/rust_test_ledger.py`. Then M2 (growth, biofilm, taxonomy).

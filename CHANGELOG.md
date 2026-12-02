@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - M1 part 1: the error codes and validators (`src/error.cyr`); correctly rounded exp, expm1, ln, pow and log1p,
   vendored from kimiya 2.0.1 and pramana 2.0.1 (`src/mathx.cyr`; every class-C golden row at 0 ulp on three
   targets); Rust's f64 and u64 semantics (`src/f64.cyr`, `src/u64.cyr`).
+- M1 part 2: the seeded generator and Poisson samplers (`src/rng.cyr`; every golden draw reproduced) and hisab
+  1.4.0's RK4 over a system (`src/numerics.cyr`; 1,245 golden rows on jivanu's right-hand sides at 0 ulp).
 
 ## [1.1.0] - 2026-11-20
 

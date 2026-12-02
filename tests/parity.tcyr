@@ -28,7 +28,10 @@ include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
 include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
 include "src/genetics_data.cyr"
+include "tests/parity_systems.cyr"
 include "tests/parity_core.cyr"
 
 # The Rust variant name of a JVN_ERR_* code (src/error.cyr).
@@ -235,6 +238,95 @@ fn _par_genetics_tables(fp, fl): i64 {
     return 0;
 }
 
+# ── rng ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The rng rows: the LCG's state and uniform after n steps, n Poisson draws and the final state, ln k!.
+fn _par_rng(fp, fl): i64 {
+    if (_par_eq(fp, fl, "rng::ln_factorial") == 1) {
+        var k: f64 = _par_in(0);
+        var lf: f64 = _jvn_ln_factorial(k);
+        _par_got_f(lf);
+        return 1;
+    }
+    var r: JvnLcg;
+    _jvn_lcg_init(&r, _par_in(0));
+    if (_par_eq(fp, fl, "rng::Lcg::next_f64") == 1) {
+        var u: f64 = 0.0;
+        var i = 0;
+        while (i < _par_in(1)) {
+            u = _jvn_lcg_next_f64(&r);
+            i = i + 1;
+        }
+        _par_got_i(r.state);
+        _par_got_f(u);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "rng::Lcg::poisson") == 1) {
+        var lam: f64 = _par_in(1);
+        var n = _par_in(2);
+        _par_got_seq(n);
+        var j = 0;
+        while (j < n) {
+            var d = _jvn_lcg_poisson(&r, lam);
+            _par_got_i(d);
+            j = j + 1;
+        }
+        _par_got_i(r.state);
+        return 1;
+    }
+    return 0;
+}
+
+# ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The numerics rows: hisab 1.4.0's RK4 (final state, or every point) on test-side right-hand sides.
+fn _par_numerics(fp, fl): i64 {
+    var traj = _par_eq(fp, fl, "hisab::num::rk4_trajectory");
+    if (traj == 0 && _par_eq(fp, fl, "hisab::num::rk4") == 0) { return 0; }
+    var f = _par_rhs(_par_in(0));
+    if (f == 0) { return 0 - 1; }
+    var np = _par_in(1);
+    var ctx = alloc(np * 8 + 8);
+    var k = 0;
+    while (k < np) {
+        store64(ctx + k * 8, _par_in(2 + k));
+        k = k + 1;
+    }
+    var t0: f64 = _par_in(2 + np);
+    var dim = _par_in(3 + np);
+    var y = alloc(dim * 8 + 8);
+    k = 0;
+    while (k < dim) {
+        store64(y + k * 8, _par_in(4 + np + k));
+        k = k + 1;
+    }
+    var t_end: f64 = _par_in(4 + np + dim);
+    var steps = _par_in(5 + np + dim);
+    var work = alloc(6 * dim * 8 + 8);
+    if (traj == 0) {
+        var t, v = _jvn_rk4(f, ctx, t0, y, dim, t_end, steps, work);
+        if (is_ok(t) == 0) { _par_got_err(v); return 1; }
+        _par_got_seq(dim);
+        k = 0;
+        while (k < dim) {
+            _par_got_f(load64(y + k * 8));
+            k = k + 1;
+        }
+        return 1;
+    }
+    var cap = steps + 1;
+    var out = alloc(cap * (1 + dim) * 8 + 8);
+    var t2, pts = _jvn_rk4_trajectory(f, ctx, t0, y, dim, t_end, steps, work, out, cap);
+    if (is_ok(t2) == 0) { _par_got_err(pts); return 1; }
+    _par_got_seq(pts);
+    k = 0;
+    while (k < pts * (1 + dim)) {
+        _par_got_f(load64(out + k * 8));
+        k = k + 1;
+    }
+    return 1;
+}
+
 # ── math ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # The math rows: class C on the vendored primitives, classes A and B on the helpers and builtins.
@@ -291,6 +383,8 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "math") == 1) { return _par_math(fp, fl); }
     if (_par_eq(mp, ml, "genetics_tables") == 1) { return _par_genetics_tables(fp, fl); }
     if (_par_eq(mp, ml, "error") == 1) { return _par_error(fp, fl); }
+    if (_par_eq(mp, ml, "rng") == 1) { return _par_rng(fp, fl); }
+    if (_par_eq(mp, ml, "numerics") == 1) { return _par_numerics(fp, fl); }
     return 0;
 }
 

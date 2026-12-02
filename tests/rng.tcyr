@@ -1,0 +1,186 @@
+# rng.tcyr — rng.rs's seven unit tests, ported (M1 part 2; the golden rows are tests/golden/rng.tsv).
+#
+# test_uniform_range, test_reproducible, test_matches_original_inline_generator, test_ln_factorial_matches_direct_sum,
+# test_poisson_small_lambda_moments, test_poisson_ptrs_moments, test_poisson_large_lambda_not_capped — the same seeds,
+# counts and tolerances. The stdlib's assert has no float tolerance, so each bound is an explicit comparison.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+
+# test_uniform_range: 10,000 draws from seed 7, each in [0, 1).
+fn test_uniform_range() {
+    test_group("rng: uniform range");
+    var r: JvnLcg;
+    _jvn_lcg_init(&r, 7);
+    var inside = 1;
+    var i = 0;
+    while (i < 10000) {
+        var u: f64 = _jvn_lcg_next_f64(&r);
+        if (u < 0.0 || u >= 1.0) { inside = 0; }
+        i = i + 1;
+    }
+    assert_eq(inside, 1, "10,000 draws in [0, 1)");
+    return 0;
+}
+
+# test_reproducible: two generators from seed 42 give the same 100 bit patterns.
+fn test_reproducible() {
+    test_group("rng: reproducible");
+    var a: JvnLcg;
+    var b: JvnLcg;
+    _jvn_lcg_init(&a, 42);
+    _jvn_lcg_init(&b, 42);
+    var same = 1;
+    var i = 0;
+    while (i < 100) {
+        var x: f64 = _jvn_lcg_next_f64(&a);
+        var y: f64 = _jvn_lcg_next_f64(&b);
+        if (load64(&x) != load64(&y)) { same = 0; }
+        i = i + 1;
+    }
+    assert_eq(same, 1, "the same 100 draws");
+    return 0;
+}
+
+# test_matches_original_inline_generator: 1,000 draws per seed equal the inline state · M + 1, (state >> 33) / 2^31.
+fn test_matches_original_inline_generator() {
+    test_group("rng: the original inline generator");
+    var seeds: i64[4];
+    seeds[0] = 0;
+    seeds[1] = 1;
+    seeds[2] = 42;
+    seeds[3] = 0xFFFFFFFFFFFFFFFF;
+    var same = 1;
+    var s = 0;
+    while (s < 4) {
+        var state = seeds[s] + 1;
+        var r: JvnLcg;
+        _jvn_lcg_init(&r, seeds[s]);
+        var i = 0;
+        while (i < 1000) {
+            state = state * 6364136223846793005 + 1;
+            var hi: f64 = f64_from(state >> 33);
+            var want: f64 = hi / 2147483648.0;
+            var got: f64 = _jvn_lcg_next_f64(&r);
+            if (load64(&got) != load64(&want)) { same = 0; }
+            i = i + 1;
+        }
+        s = s + 1;
+    }
+    assert_eq(same, 1, "4 seeds x 1,000 draws bit for bit");
+    return 0;
+}
+
+# test_ln_factorial_matches_direct_sum: |Σ ln i − ln_factorial(k)| < 1e-10 for k = 0 … 59.
+fn test_ln_factorial_matches_direct_sum() {
+    test_group("rng: ln_factorial against the direct sum");
+    var ok = 1;
+    var k = 0;
+    while (k < 60) {
+        var direct: f64 = 0.0;
+        var i = 2;
+        while (i <= k) {
+            var fi: f64 = f64_from(i);
+            var li: f64 = _jvn_km_cr_ln(fi);
+            direct = direct + li;
+            i = i + 1;
+        }
+        var kf: f64 = f64_from(k);
+        var approx: f64 = _jvn_ln_factorial(kf);
+        var d: f64 = direct - approx;
+        var ad: f64 = f64_abs(d);
+        if (ad >= 0.0000000001) { ok = 0; }
+        k = k + 1;
+    }
+    assert_eq(ok, 1, "k = 0 … 59 within 1e-10");
+    return 0;
+}
+
+# The sample mean and variance of n Poisson draws at λ from seed 12345 (rng.rs's sample_moments).
+fn moments(lambda: f64, n, out: *f64) {
+    var r: JvnLcg;
+    _jvn_lcg_init(&r, 12345);
+    var draws = alloc(n * 8);
+    var sum: f64 = 0.0;
+    var i = 0;
+    while (i < n) {
+        var d: f64 = _jvn_u64_to_f64(_jvn_lcg_poisson(&r, lambda));
+        store64(draws + i * 8, d);
+        sum = sum + d;
+        i = i + 1;
+    }
+    var nf: f64 = f64_from(n);
+    var mean: f64 = sum / nf;
+    var ss: f64 = 0.0;
+    i = 0;
+    while (i < n) {
+        var x: f64 = 0.0;
+        store64(&x, load64(draws + i * 8));
+        var dx: f64 = x - mean;
+        var sq: f64 = dx * dx;
+        ss = ss + sq;
+        i = i + 1;
+    }
+    var n1: f64 = f64_from(n - 1);
+    out[0] = mean;
+    out[1] = ss / n1;
+    return 0;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# test_poisson_small_lambda_moments: λ = 4, 50,000 draws: mean within 0.05, variance within 0.15.
+fn test_poisson_small_lambda_moments() {
+    test_group("rng: Poisson moments, λ = 4 (Knuth)");
+    var m: f64[2];
+    moments(4.0, 50000, &m);
+    assert_eq(near(m[0], 4.0, 0.05), 1, "mean within 0.05 of 4");
+    assert_eq(near(m[1], 4.0, 0.15), 1, "variance within 0.15 of 4");
+    return 0;
+}
+
+# test_poisson_ptrs_moments: λ = 100, 50,000 draws: mean within 0.3, variance within 3.
+fn test_poisson_ptrs_moments() {
+    test_group("rng: Poisson moments, λ = 100 (PTRS)");
+    var m: f64[2];
+    moments(100.0, 50000, &m);
+    assert_eq(near(m[0], 100.0, 0.3), 1, "mean within 0.3 of 100");
+    assert_eq(near(m[1], 100.0, 3.0), 1, "variance within 3 of 100");
+    return 0;
+}
+
+# test_poisson_large_lambda_not_capped: λ = 10,000, 5,000 draws: mean within 10 (Knuth alone saturates near 745).
+fn test_poisson_large_lambda_not_capped() {
+    test_group("rng: Poisson at λ = 10,000 is not capped");
+    var m: f64[2];
+    moments(10000.0, 5000, &m);
+    assert_eq(near(m[0], 10000.0, 10.0), 1, "mean within 10 of 10,000");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_uniform_range();
+    test_reproducible();
+    test_matches_original_inline_generator();
+    test_ln_factorial_matches_direct_sum();
+    test_poisson_small_lambda_moments();
+    test_poisson_ptrs_moments();
+    test_poisson_large_lambda_not_capped();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

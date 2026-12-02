@@ -2969,6 +2969,294 @@ fn _jvn_trajectory_capacity(steps): Result {
     return Ok(n);
 }
 
+# --- rng.cyr ---
+
+# rng.cyr — jivanu's seeded generator and Poisson sampler (port of rust-old/src/rng.rs, crate-private; M1 part 2).
+#
+# A 64-bit linear congruential generator (Knuth's MMIX multiplier) whose high 31 bits form a uniform variate; the same
+# seed gives the same stream on every target (probe 1: 10^7 steps bit-identical on x86_64, aarch64 and PE). Poisson
+# variates by Knuth's multiplication method below λ = 30 and Hörmann's PTRS (1993) at or above it, transcribed in
+# rng.rs's operation order (P10): each compound expression is one binary64 operation per local, the transcendentals on
+# src/mathx.cyr's correctly rounded ln and exp, √ on the exact builtin, so the draws are the accurate model's bits
+# (ADR 006; probe 2 found no decision that differs from glibc's in 5·10^7 PTRS draws). The state is a u64 bit pattern;
+# `*` and `+` wrap as `wrapping_mul` / `wrapping_add`, `>>` is the logical shift (src/u64.cyr's notes).
+
+# The generator: Rust's `Lcg { state: u64 }`.
+struct JvnLcg {
+    state: i64;
+}
+
+# Lcg::new(seed): the state is seed + 1, wrapping, so a zero seed is usable.
+fn _jvn_lcg_init(r: *JvnLcg, seed) {
+    r.state = seed + 1;
+    return 0;
+}
+
+# Lcg::next_f64: one step, then the high 31 bits over 2^31, a uniform in [0, 1) (the conversion and division are exact).
+#must_use
+fn _jvn_lcg_next_f64(r: *JvnLcg): f64 {
+    var s = r.state * _JVN_RNG_LCG_MULTIPLIER + 1;
+    r.state = s;
+    var hi: f64 = f64_from(s >> 33);
+    var u: f64 = hi / _JVN_RNG_TWO_POW_31;
+    return u;
+}
+
+# ln(k!) for a non-negative integer-valued k: the direct product's ln below 20, else the Stirling series for ln Γ(k + 1)
+# (rng.rs's comment: error below 1e-14 for x ≥ 21), in rng.rs's left-to-right order.
+#must_use
+fn _jvn_ln_factorial(k: f64): f64 {
+    if (k < 20.0) {
+        var product: f64 = 1.0;
+        var i: f64 = 2.0;
+        while (i <= k) {
+            product = product * i;
+            i = i + 1.0;
+        }
+        var lp: f64 = _jvn_km_cr_ln(product);
+        return lp;
+    }
+    var x: f64 = k + 1.0;
+    var x2: f64 = x * x;
+    var lx: f64 = _jvn_km_cr_ln(x);
+    var t1: f64 = x - 0.5;
+    var t2: f64 = t1 * lx;
+    var t3: f64 = t2 - x;
+    var pi: f64 = 0x400921FB54442D18;
+    var tau: f64 = 2.0 * pi;
+    var ltau: f64 = _jvn_km_cr_ln(tau);
+    var t4: f64 = 0.5 * ltau;
+    var t5: f64 = t3 + t4;
+    var d1: f64 = 12.0 * x;
+    var e1: f64 = 1.0 / d1;
+    var t6: f64 = t5 + e1;
+    var d2a: f64 = 360.0 * x;
+    var d2: f64 = d2a * x2;
+    var e2: f64 = 1.0 / d2;
+    var t7: f64 = t6 - e2;
+    var d3a: f64 = 1260.0 * x;
+    var d3b: f64 = d3a * x2;
+    var d3: f64 = d3b * x2;
+    var e3: f64 = 1.0 / d3;
+    var r: f64 = t7 + e3;
+    return r;
+}
+
+# Knuth's method: multiply uniforms until the product drops to e^-λ; the count less one (a u64).
+#must_use
+fn _jvn_poisson_knuth(r: *JvnLcg, lambda: f64): i64 {
+    var nl: f64 = -lambda;
+    var l: f64 = _jvn_km_cr_exp(nl);
+    var k = 0;
+    var p: f64 = 1.0;
+    while (1) {
+        k = k + 1;
+        var u: f64 = _jvn_lcg_next_f64(r);
+        p = p * u;
+        if (p <= l) { break; }
+    }
+    return _jvn_u64_sat_sub(k, 1);
+}
+
+# Hörmann's PTRS (transformed rejection with squeeze), constant expected time; a u64.
+#must_use
+fn _jvn_poisson_ptrs(r: *JvnLcg, lambda: f64): i64 {
+    var slam: f64 = f64_sqrt(lambda);
+    var loglam: f64 = _jvn_km_cr_ln(lambda);
+    var bs: f64 = 2.53 * slam;
+    var b: f64 = 0.931 + bs;
+    var ab: f64 = 0.02483 * b;
+    var a0: f64 = -0.059;
+    var a: f64 = a0 + ab;
+    var b34: f64 = b - 3.4;
+    var q1: f64 = 1.1328 / b34;
+    var s1: f64 = 1.1239 + q1;
+    var ln_invalpha: f64 = _jvn_km_cr_ln(s1);
+    var b20: f64 = b - 2.0;
+    var q2: f64 = 3.6224 / b20;
+    var vr: f64 = 0.9277 - q2;
+    while (1) {
+        var u0: f64 = _jvn_lcg_next_f64(r);
+        var u: f64 = u0 - 0.5;
+        var v: f64 = _jvn_lcg_next_f64(r);
+        var au: f64 = f64_abs(u);
+        var us: f64 = 0.5 - au;
+        var a2: f64 = 2.0 * a;
+        var a2us: f64 = a2 / us;
+        var c1: f64 = a2us + b;
+        var c2: f64 = c1 * u;
+        var c3: f64 = c2 + lambda;
+        var c4: f64 = c3 + 0.43;
+        var k: f64 = f64_floor(c4);
+        if (us >= 0.07 && v <= vr) { return _jvn_f64_to_u64(k); }
+        if (k < 0.0 || (us < 0.013 && v > us)) { continue; }
+        var lv: f64 = _jvn_km_cr_ln(v);
+        var us2: f64 = us * us;
+        var aus: f64 = a / us2;
+        var aub: f64 = aus + b;
+        var lab: f64 = _jvn_km_cr_ln(aub);
+        var l1: f64 = lv + ln_invalpha;
+        var lhs: f64 = l1 - lab;
+        var nlam: f64 = -lambda;
+        var kl: f64 = k * loglam;
+        var r1: f64 = nlam + kl;
+        var lf: f64 = _jvn_ln_factorial(k);
+        var rhs: f64 = r1 - lf;
+        if (lhs <= rhs) { return _jvn_f64_to_u64(k); }
+    }
+    return 0;
+}
+
+# Lcg::poisson: a Poisson variate with mean λ (finite and positive, the callers' precondition), as a u64.
+#must_use
+fn _jvn_lcg_poisson(r: *JvnLcg, lambda: f64): i64 {
+    if (lambda < _JVN_RNG_PTRS_THRESHOLD) { return _jvn_poisson_knuth(r, lambda); }
+    return _jvn_poisson_ptrs(r, lambda);
+}
+
+# --- numerics.cyr ---
+
+# numerics.cyr — hisab 1.4.0's classical RK4 over a system, transcribed (port plan P6; M1 part 2).
+#
+# jivanu 1.1.0's `hisab` build integrates its ODE models (SIR, SEIR, SIRS, two-strain and n-strain competition,
+# two-compartment PK) with hisab 1.4.0's `num::rk4` and `num::rk4_trajectory`
+# (rust-old/spec/hisab-1.4.0/src/num/ode.rs).
+# hisab 3.x's num_rk4 is one scalar step, so these are hisab 1.4.0's operation for operation: the four stages, then each
+# component's increment h/6·(k1 + 2·k2 + 2·k3 + k4) added with Neumaier compensation, `comp` carrying each component's
+# running correction across steps, `t += h` accumulated, the scratch zeroed once (Rust's `vec![0.0; dim]`) and reused.
+# Only + − × ÷ are on the path (class B; every golden row 0 ulp). kimiya's src/numerics.cyr transcribes the same
+# routines on its own work-table pool; jivanu's take caller-owned scratch instead (P12: no allocation per call).
+#
+# The Rust closure `Fn(f64, &[f64], &mut [f64])` is a function pointer and a context: f(ctx, t, y, dy, n), called
+# through callptr, with y and dy pointers to n f64 (kimiya's convention). `work` is the caller's 6·n f64 (k1, k2, k3,
+# k4, tmp, comp, in that order). `work` is a typed `*f64`, so `work + j * n` is the j-th table: a typed
+# pointer steps by elements (8 bytes each), never bytes (CLAUDE.md; tests/numerics.tcyr guards it). hisab's
+# HisabError::ZeroSteps for 0 steps is JVN_ERR_SIMULATION_FAILED, the mapping every jivanu caller applies
+# (`.map_err(|e| JivanuError::SimulationFailed(e.to_string()))`).
+
+# One RK4 step in place: hisab 1.4.0's `rk4_step`.
+fn _jvn_rk4_step(f, ctx, t: f64, h: f64, y: *f64, k1: *f64, k2: *f64, k3: *f64, k4: *f64, tmp: *f64, comp: *f64, n) {
+    callptr(f, ctx, t, y, k1, n);
+    var hh: f64 = 0.5 * h;
+    var i = 0;
+    while (i < n) {
+        var a1: f64 = hh * k1[i];
+        tmp[i] = y[i] + a1;
+        i = i + 1;
+    }
+    var th: f64 = t + hh;
+    callptr(f, ctx, th, tmp, k2, n);
+    i = 0;
+    while (i < n) {
+        var a2: f64 = hh * k2[i];
+        tmp[i] = y[i] + a2;
+        i = i + 1;
+    }
+    callptr(f, ctx, th, tmp, k3, n);
+    i = 0;
+    while (i < n) {
+        var a3: f64 = h * k3[i];
+        tmp[i] = y[i] + a3;
+        i = i + 1;
+    }
+    var tf: f64 = t + h;
+    callptr(f, ctx, tf, tmp, k4, n);
+    var h6: f64 = h / 6.0;
+    i = 0;
+    while (i < n) {
+        var w2: f64 = 2.0 * k2[i];
+        var w3: f64 = 2.0 * k3[i];
+        var s1: f64 = k1[i] + w2;
+        var s2: f64 = s1 + w3;
+        var s3: f64 = s2 + k4[i];
+        var delta: f64 = h6 * s3;
+        var yi: f64 = y[i];
+        var new_sum: f64 = yi + delta;
+        var ay: f64 = f64_abs(yi);
+        var ad: f64 = f64_abs(delta);
+        var c: f64 = comp[i];
+        if (ay >= ad) {
+            var e1: f64 = yi - new_sum;
+            var e2: f64 = e1 + delta;
+            c = c + e2;
+        } else {
+            var e3: f64 = delta - new_sum;
+            var e4: f64 = e3 + yi;
+            c = c + e4;
+        }
+        comp[i] = c;
+        var ny: f64 = new_sum + c;
+        y[i] = ny;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# Zero the 6·n words of an RK4 work buffer (Rust's `vec![0.0; dim]` for k1 … k4, tmp and comp).
+fn _jvn_rk4_zero(work: *f64, n) {
+    var z: f64 = 0.0;
+    var i = 0;
+    while (i < 6 * n) {
+        work[i] = z;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# hisab 1.4.0's `num::rk4`: `steps` steps of size (t_end − t0) / steps from t0. y (n f64) holds the initial state and
+# receives the final one. Ok(steps), or Err(JVN_ERR_SIMULATION_FAILED) for 0 steps (ZeroSteps).
+#must_use
+fn _jvn_rk4(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64): Result {
+    if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var sf: f64 = _jvn_u64_to_f64(steps);
+    var span: f64 = t_end - t0;
+    var h: f64 = span / sf;
+    _jvn_rk4_zero(work, n);
+    var t: f64 = t0;
+    var s = 0;
+    while (_jvn_u64_lt(s, steps) == 1) {
+        _jvn_rk4_step(f, ctx, t, h, y, work, work + n, work + 2 * n, work + 3 * n, work + 4 * n, work + 5 * n, n);
+        t = t + h;
+        s = s + 1;
+    }
+    return Ok(steps);
+}
+
+# Stores trajectory point k = (t, y[0 .. n)) at out + 8·k·(1 + n) when k < cap.
+fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n) {
+    if (_jvn_u64_lt(k, cap) == 0) { return 0; }
+    var base = k * (1 + n);
+    out[base] = t;
+    var i = 0;
+    while (i < n) {
+        out[base + 1 + i] = y[i];
+        i = i + 1;
+    }
+    return 0;
+}
+
+# hisab 1.4.0's `num::rk4_trajectory`: as _jvn_rk4, storing every point (t, y) — the initial one, then one after each
+# step — into out (cap points); y ends at the final state. Ok(steps + 1), the point count, or
+# Err(JVN_ERR_SIMULATION_FAILED) for 0 steps.
+#must_use
+fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap): Result {
+    if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var sf: f64 = _jvn_u64_to_f64(steps);
+    var span: f64 = t_end - t0;
+    var h: f64 = span / sf;
+    _jvn_rk4_zero(work, n);
+    var t: f64 = t0;
+    _jvn_rk4_point(out, cap, 0, t, y, n);
+    var s = 0;
+    while (_jvn_u64_lt(s, steps) == 1) {
+        _jvn_rk4_step(f, ctx, t, h, y, work, work + n, work + 2 * n, work + 3 * n, work + 4 * n, work + 5 * n, n);
+        t = t + h;
+        s = s + 1;
+        _jvn_rk4_point(out, cap, s, t, y, n);
+    }
+    return Ok(steps + 1);
+}
+
 # --- genetics_data.cyr ---
 
 # jivanu — genetics data: the AminoAcid table, the codon table, the one-letter lookup, the genetics enums

@@ -203,3 +203,15 @@ CLAUDE.md's f64 rules stand as written.
 - A program linking kimiya's bundle and jivanu's `[lib.kimiya]` holds 132,040 bytes of static data (two copies of the
   same tables), past the compiler's 128 KiB advisory, which neither reaches alone: probe 6 allows that advisory and no
   other warning (the ganita addendum records it).
+
+### 4b. Part 2: the generator, the samplers and RK4 (2026-12-02)
+
+- `src/rng.cyr` reproduces every rng row: 42 LCG states and uniforms, 75 Poisson sequences (5,700 draws, both
+  samplers, λ from 10⁻¹² to 10¹² and to the ulp around 30), 207 ln k! at 0 ulp. validate.py's second model (the decimal
+  primitives) agrees on every row, so the branch decisions are the same under two independent libraries.
+- `src/numerics.cyr` reproduces every numerics row at 0 ulp: 1,200 final states and 45 trajectories (6,498 floats).
+- **A bug the harness caught.** The first version passed `work + n * 8` (and `16`, …, `40`) for the stage tables on a
+  typed `*f64`, which steps 8·n *elements*: the stages wrote past the 6·n-word table. The final-state rows passed (the
+  stray writes landed in unused memory) and a standalone run matched by luck; the trajectory rows failed, their output
+  buffer lying right after the table. Fixed to `work + j * n`. `tests/numerics.tcyr` now surrounds both tables with
+  1,028 sentinel words; with the old offsets it fails, with the fix it passes.

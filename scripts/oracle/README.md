@@ -49,6 +49,8 @@ or an incorrect library.
 | `tests/golden/math.tsv` | 15,553 | every std operation the library calls (port plan §7.1), over special values and each call site's range (`emit/m_math.py`): C — `exp` 2,374, `ln` 2,452, `exp_m1` 1,575, `ln_1p` 1,618, `powf` 2,624 (`log10` is kimiya's: probe 6); B — `sqrt` 822, `powi(x, 2)` 326; A — `floor` 724, `max`/`min` 876 each, `clamp` 225, `abs`/`neg` 22 each, `is_nan`/`is_finite` 25 each, `f64 as u64` 148, `u64 as f64` 217, u64 `saturating_add`/`_sub`/`_mul` 181 each, `i64::unsigned_abs` 8, `.sum()` 51 |
 | `tests/golden/error.tsv` | 62 | M1 part 1: error.rs — the four variants by code, the three validators over the special values, `trajectory_capacity` around `isize::MAX / 64` and the u64 edges (`emit/m_error.py`) |
 | `tests/golden/genetics_tables.tsv` | 298 | M0 step 6: every cell of genetics.rs's tables through the Rust API's names — the seven `AminoAcid` methods × 21 variants, `translate_codon_to_aa` × 64, `from_one_letter` over both cases, `*` and invalid characters, the three enums' variants by value (`emit/m_genetics_tables.py`) |
+| `tests/golden/rng.tsv` | 324 | M1 part 2: rng.rs on `model_rng.py` — the LCG's state and uniform after n steps (42, A), 75 Poisson sequences of 50 or 1,000 draws across λ (C), ln k! (207, C) |
+| `tests/golden/numerics.tsv` | 1,245 | M1 part 2: hisab 1.4.0's `rk4` (1,200) and `rk4_trajectory` (45) on jivanu's five right-hand sides (`model_rk4.py`), class B |
 | `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
 | `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
 | `tests/golden/modules.txt` | — | the modules the harness replays |

@@ -1,0 +1,114 @@
+# parity_systems.cyr — the right-hand sides jivanu passes to RK4, test-side until their modules port (M1 part 2).
+#
+# The closures at jivanu 1.1.0's `hisab::num::rk4` call sites, as callbacks f(ctx, t, y, dy, n) with the parameters in
+# the context (n f64), every operation on its own typed local in Rust's grouping. The parity harness replays
+# tests/golden/numerics.tsv through src/numerics.cyr with them. They move into src/ with their modules (epidemiology
+# and pharmacokinetics at M5, growth's competition at M2), in these forms, and this file goes away.
+
+# System 1, SIR (epidemiology.rs): dS = −β·S·I, dI = β·S·I − γ·I, dR = γ·I.
+fn _par_rhs_sir(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var gamma: f64 = ctx[1];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    dy[0] = a * y[1];
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[1];
+    var d: f64 = gamma * y[1];
+    dy[1] = c - d;
+    dy[2] = gamma * y[1];
+    return 0;
+}
+
+# System 2, SEIR (epidemiology.rs): dS = −β·S·I, dE = β·S·I − σ·E, dI = σ·E − γ·I, dR = γ·I (I is y[2]).
+fn _par_rhs_seir(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var sigma: f64 = ctx[1];
+    var gamma: f64 = ctx[2];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    dy[0] = a * y[2];
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[2];
+    var d: f64 = sigma * y[1];
+    dy[1] = c - d;
+    var e: f64 = sigma * y[1];
+    var f: f64 = gamma * y[2];
+    dy[2] = e - f;
+    dy[3] = gamma * y[2];
+    return 0;
+}
+
+# System 3, SIRS (epidemiology.rs): dS = −β·S·I + δ·R − ν·S, dI = β·S·I − γ·I, dR = γ·I − δ·R + ν·S.
+fn _par_rhs_sirs(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var gamma: f64 = ctx[1];
+    var delta: f64 = ctx[2];
+    var nu: f64 = ctx[3];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    var a2: f64 = a * y[1];
+    var w: f64 = delta * y[2];
+    var a3: f64 = a2 + w;
+    var v: f64 = nu * y[0];
+    dy[0] = a3 - v;
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[1];
+    var d: f64 = gamma * y[1];
+    dy[1] = c - d;
+    var e: f64 = gamma * y[1];
+    var f: f64 = delta * y[2];
+    var g: f64 = e - f;
+    var h: f64 = nu * y[0];
+    dy[2] = g + h;
+    return 0;
+}
+
+# System 4, two-strain competition (growth.rs): dN1 = r1·N1·(1 − (N1 + α12·N2)/K1), and symmetrically for N2.
+fn _par_rhs_competition(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var r1: f64 = ctx[0];
+    var r2: f64 = ctx[1];
+    var k1: f64 = ctx[2];
+    var k2: f64 = ctx[3];
+    var a12: f64 = ctx[4];
+    var a21: f64 = ctx[5];
+    var p0: f64 = r1 * y[0];
+    var q0: f64 = a12 * y[1];
+    var s0: f64 = y[0] + q0;
+    var f0: f64 = s0 / k1;
+    var m0: f64 = 1.0 - f0;
+    dy[0] = p0 * m0;
+    var p1: f64 = r2 * y[1];
+    var q1: f64 = a21 * y[0];
+    var s1: f64 = y[1] + q1;
+    var f1: f64 = s1 / k2;
+    var m1: f64 = 1.0 - f1;
+    dy[1] = p1 * m1;
+    return 0;
+}
+
+# System 5, two-compartment PK (pharmacokinetics.rs): dC1 = −(k_e + k_12)·C1 + k_21·C2, dC2 = k_12·C1 − k_21·C2.
+fn _par_rhs_two_compartment(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var ke: f64 = ctx[0];
+    var k12: f64 = ctx[1];
+    var k21: f64 = ctx[2];
+    var s: f64 = ke + k12;
+    var ns: f64 = -s;
+    var a: f64 = ns * y[0];
+    var b: f64 = k21 * y[1];
+    dy[0] = a + b;
+    var c: f64 = k12 * y[0];
+    var d: f64 = k21 * y[1];
+    dy[1] = c - d;
+    return 0;
+}
+
+# The callback of system k (1 … 5), or 0.
+fn _par_rhs(k): i64 {
+    if (k == 1) { return &_par_rhs_sir; }
+    if (k == 2) { return &_par_rhs_seir; }
+    if (k == 3) { return &_par_rhs_sirs; }
+    if (k == 4) { return &_par_rhs_competition; }
+    if (k == 5) { return &_par_rhs_two_compartment; }
+    return 0;
+}
