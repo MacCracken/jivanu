@@ -16,8 +16,9 @@
 > the Cyrius libraries lack). The Rust → Cyrius mapping (§7) comes from the Cyrius 6.7.18 guide, stdlib and open
 > issues, and the sibling ports' code.
 >
-> 🟡 **Status:** planned 2026-12-02. Decisions P1–P12 (§0.2) await the maintainer; on acceptance ADR 004 records
-> them and M0 starts.
+> 🟡 **Status:** planned 2026-12-02. The maintainer **accepted P1–P12** (§0.2) the same day ("Accept all");
+> [ADR 004](../adr/004-cyrius-port-accuracy-reference.md) records them. **Next: M0 part 1** (steps 0–2), after this
+> plan and ADR 004 are committed.
 
 | Thing | Value | Source |
 |---|---|---|
@@ -46,7 +47,7 @@
 - **The maintainer does all git.** Each verified milestone part ends with a summary and a request to commit before
   the next part starts.
 
-### 0.2 Proposed (for acceptance; ADR 004 records them, ADRs 005–007 are written at M0 step 2)
+### 0.2 Accepted 2026-12-02 (maintainer: "Accept all"; ADR 004, with 005–007 written at M0 step 2)
 
 | # | Decision | Why | Alternative |
 |---|---|---|---|
@@ -430,7 +431,7 @@ dynamic FBA, gene–reaction rules and essentiality screens, SBML import/export,
 
 | Milestone | Status | Golden rows | Reference tests | Benches | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold | ⬜ awaiting P1–P12 | — | — | Rust record: 27 (1.1.0, 2026-11-19) | |
+| M0 Prep + scaffold | ⬜ next (P1–P12 accepted 2026-12-02, ADR 004) | — | — | Rust record: 27 (1.1.0, 2026-11-19) | |
 | M1 Foundation | ⬜ | | 14 (error 7, rng 7) | | |
 | M2 Growth | ⬜ | | 86 unit + their integration/validation | | |
 | M3 Metabolism | ⬜ | | 59 unit + … | | |
