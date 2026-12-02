@@ -1,16 +1,230 @@
 # jivanu fuzz harness
+#
+# `cyrius fuzz --poison --bounds` runs it (port plan §6: every reader of untrusted input), over 50,000 seeded inputs:
+# a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
+# deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
+# parsed on an arena reset per input. Each type's codec joins with its milestone (M2 growth, biofilm and taxonomy;
+# M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
 
-# The fuzz target: one input of len bytes at data.
-fn fuzz_main(data, len) {
-    if (len == 0) { return 0; }
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+
+var _fz_state = 0x2545F4914F6CDD1D;
+var _fz_bad = 0;
+var _fz_arena = 0;
+var _fz_struct = 0;
+var _fz_vec = 0;
+var _fz_text = 0;
+var _fz_enum = 0;
+var _fz_errors = 0;
+
+# xorshift64*: the next pseudo-random word.
+fn fz_next(): i64 {
+    var x = _fz_state;
+    x = x ^ (x >> 12);
+    x = x ^ (x << 25);
+    x = x ^ (x >> 27);
+    _fz_state = x;
+    return x * 0x2545F4914F6CDD1D;
+}
+
+# A pseudo-random integer in 0 .. n - 1.
+fn fz_below(n): i64 {
+    var r = fz_next() >> 1;
+    return r % n;
+}
+
+# 1 when the `n` f64 words at `w` are all finite.
+fn fz_all_finite(w: *f64, n): i64 {
+    var k = 0;
+    while (k < n) {
+        var x: f64 = w[k];
+        if (_jvn_is_finite(x) == 0) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# The JSON readers on one input: any outcome is fine, but an accepted struct or array holds only finite f64s, an
+# accepted u64 is non-negative (bayan's i64 limit), an accepted string or variant name is valid UTF-8.
+fn fuzz_json(data, len) {
+    reset_via(_fz_arena);
+    var v = _jvn_jr_parse(_fz_arena, data, len);
+    if (v == 0) { return 0; }
+    var w: f64[8];
+    if (_jvn_jr_f64_fields(v, &w, 3, "s\0i\0r\0") == 1) {
+        _fz_struct = _fz_struct + 1;
+        if (fz_all_finite(&w, 3) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var n = _jvn_jr_arr(v);
+    if (n >= 0 && n <= 8) {
+        if (_jvn_jr_f64_array(v, &w, n) == 1) {
+            _fz_vec = _fz_vec + 1;
+            if (fz_all_finite(&w, n) == 0) { _fz_bad = _fz_bad + 1; }
+        }
+        var u: i64[8];
+        if (_jvn_jr_u64_array(v, &u, n) == 1) {
+            var k = 0;
+            while (k < n) {
+                if (u[k] < 0) { _fz_bad = _fz_bad + 1; }
+                k = k + 1;
+            }
+        }
+    }
+    var sp = 0;
+    var sn = 0;
+    if (_jvn_jr_str(v, &sp, &sn) == 1) {
+        _fz_text = _fz_text + 1;
+        if (_jvn_utf8_valid(sp, sn) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var x = 0;
+    if (_jvn_jr_u64(v, &x) == 1 && x < 0) { _fz_bad = _fz_bad + 1; }
+    if (_jvn_jr_bool(v, &x) == 1 && x != 0 && x != 1) { _fz_bad = _fz_bad + 1; }
+    var key = 0;
+    if (_jvn_jr_unit(v, &key) == 1) {
+        _fz_enum = _fz_enum + 1;
+        if (_jvn_jr_str_is(key, "Lag") == 1 && str_len(key) != 3) { _fz_bad = _fz_bad + 1; }
+    }
+    var val = 0;
+    if (_jvn_jr_newtype(v, &key, &val) == 1 && val == 0) { _fz_bad = _fz_bad + 1; }
     return 0;
 }
 
-# Runs the fuzz target once on a fixed input.
+# The error codec on one input: a document it accepts is a code 1 … 7, and writing that code then reading it back
+# gives the same code.
+fn fuzz_error(data, len) {
+    reset_via(_fz_arena);
+    var t, code = jvn_error_from_json_a(_fz_arena, data, len);
+    if (is_ok(t) == 0) {
+        if (code != JVN_ERR_DESERIALIZE) { _fz_bad = _fz_bad + 1; }
+        return 0;
+    }
+    _fz_errors = _fz_errors + 1;
+    if (code < JVN_ERR_INVALID_CONCENTRATION || code > JVN_ERR_DESERIALIZE) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    var sb = str_builder_new_a(_fz_arena);
+    var t2, v2 = jvn_error_to_json_a(_fz_arena, sb, code);
+    if (is_ok(t2) == 0) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    var t3, back = jvn_error_from_json_a(_fz_arena, load64(sb), load64(sb + 8));
+    if (is_ok(t3) == 0 || back != code) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
+# The fuzz target: one input of len bytes at data.
+fn fuzz_main(data, len) {
+    fuzz_json(data, len);
+    fuzz_error(data, len);
+    return 0;
+}
+
+# Seed s with up to 3 random edits (a byte changed, inserted or deleted, a truncation, a case flip) into buf (cap
+# bytes). Returns the length.
+fn fz_mutate(buf, cap, s): i64 {
+    var n = strlen(s);
+    if (n > cap) { n = cap; }
+    memcpy(buf, s, n);
+    var edits = fz_below(4);
+    var k = 0;
+    while (k < edits) {
+        var op = fz_below(5);
+        if (op == 0 && n > 0) { store8(buf + fz_below(n), fz_below(256)); }
+        if (op == 1 && n < cap) {
+            var at = fz_below(n + 1);
+            var j = n;
+            while (j > at) {
+                store8(buf + j, load8(buf + j - 1));
+                j = j - 1;
+            }
+            store8(buf + at, fz_below(256));
+            n = n + 1;
+        }
+        if (op == 2 && n > 0) {
+            var at2 = fz_below(n);
+            var j2 = at2;
+            while (j2 + 1 < n) {
+                store8(buf + j2, load8(buf + j2 + 1));
+                j2 = j2 + 1;
+            }
+            n = n - 1;
+        }
+        if (op == 3) { n = fz_below(n + 1); }
+        if (op == 4 && n > 0) {
+            var at3 = fz_below(n);
+            var c = load8(buf + at3);
+            if (c >= 97 && c <= 122) { store8(buf + at3, c - 32); }
+        }
+        k = k + 1;
+    }
+    return n;
+}
+
+# Runs the targets over 50,000 seeded inputs and reports.
 fn main() {
     alloc_init();
-    fuzz_main("test", 4);
-    println("fuzz: ok");
+    var cap = 2048;
+    var buf = alloc(cap + 1);
+    _fz_arena = arena_allocator_growable(65536);
+    var nseeds = 16;
+    var seeds = alloc(8 * nseeds);
+    store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
+    store64(seeds + 8, "[0.99,0.01,0.0]");
+    store64(seeds + 16, "{\"r\":1e400,\"x\":[1,{\"y\":null}],\"s\":-0,\"i\":2}");
+    store64(seeds + 24, "[1.5,-0.0,0.04,1e-7,100]");
+    store64(seeds + 32, "\"a\\u00e9\\ud83d\\ude00\\n\"");
+    store64(seeds + 40, "18446744073709551615");
+    store64(seeds + 48, "[0,1,9223372036854775807,9223372036854775808]");
+    store64(seeds + 56, "{\"SimulationFailed\":\"diverged\"}");
+    store64(seeds + 64, "{\"InvalidRate\":\"\\ud800\"}");
+    store64(seeds + 72, "\"Lag\"");
+    store64(seeds + 80, "{\"Lag\":null}");
+    store64(seeds + 88, "[[[[[[1]]]]],{\"a\":\"\\u0000\"},true,false,null]");
+    store64(seeds + 96, "{\"time\":1.5,\"populations\":[10,0,18446744073709551615]}");
+    store64(seeds + 104, "{\"id\":\"R1\",\"stoichiometry\":[[\"glc\",-1.0],[\"atp\",2.0]],\"reversible\":false}");
+    store64(seeds + 112, "true");
+    store64(seeds + 120, "{\"s\":2.2250738585072011e-308,\"i\":5e-324,\"r\":96485.33212331001}");
+    var i = 0;
+    while (i < 50000) {
+        var n = 0;
+        if (fz_below(4) == 0) {
+            n = fz_below(41);
+            var k = 0;
+            while (k < n) {
+                store8(buf + k, fz_below(256));
+                k = k + 1;
+            }
+        } else {
+            n = fz_mutate(buf, cap, load64(seeds + 8 * fz_below(nseeds)));
+        }
+        fuzz_main(buf, n);
+        i = i + 1;
+    }
+    if (_fz_bad != 0) {
+        print("fuzz: out-of-range results: ", 28);
+        println_int(_fz_bad);
+        return 1;
+    }
+    print("fuzz: ok (50000 inputs; read as a struct: ", 42);
+    fmt_int(_fz_struct);
+    print(", as a Vec<f64>: ", 17);
+    fmt_int(_fz_vec);
+    print(", as a string: ", 15);
+    fmt_int(_fz_text);
+    print(", as a unit variant: ", 21);
+    fmt_int(_fz_enum);
+    print(", as a JivanuError, written and read back: ", 43);
+    fmt_int(_fz_errors);
+    println(")");
     return 0;
 }
 

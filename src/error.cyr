@@ -96,3 +96,60 @@ fn _jvn_trajectory_capacity(steps): Result {
     if (n == 0 || _jvn_u64_lt(_JVN_TRAJECTORY_MAX_POINTS, n) == 1) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     return Ok(n);
 }
+
+# ── JSON (ADR 007; ADR 005 row 11) ──
+# serde writes a JivanuError as its newtype variant, `{"SimulationFailed":"<payload>"}`. The port's codes carry no
+# payload, so the string is the code's fixed message (jvn_error_message); a reader takes any valid string there and
+# drops it. The port's own codes (BufferTooSmall, OutOfMemory, Deserialize) are written and read the same way.
+
+# Appends error `code` as serde_json writes a JivanuError, `{"<Variant>":"<message>"}`, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) when `code` is no error (JVN_ERR_NONE or an unknown value), or
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_error_to_json_a(a, sb, code): Result {
+    if (code < JVN_ERR_INVALID_CONCENTRATION || code > JVN_ERR_DESERIALIZE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var name = jvn_error_name(code);
+    var msg = jvn_error_message(code);
+    var nn = strlen(name);
+    var nm = strlen(msg);
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_str(a, sb, name, nn);
+    e = e | _jvn_jw_byte(a, sb, 58);
+    e = e | _jvn_jw_str(a, sb, msg, nm);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_error_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_error_to_json(sb, code): Result {
+    return jvn_error_to_json_a(default_alloc(), sb, code);
+}
+
+# Reads a JivanuError from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which the
+# caller resets): Ok(code), or Err(JVN_ERR_DESERIALIZE). The document must be an object of exactly one key, a variant
+# name, whose value is a string (valid UTF-8; its text is dropped).
+#must_use
+fn jvn_error_from_json_a(a, buf, n): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var key = 0;
+    var val = 0;
+    if (_jvn_jr_newtype(v, &key, &val) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var p = 0;
+    var len = 0;
+    if (_jvn_jr_str(val, &p, &len) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var code = JVN_ERR_INVALID_CONCENTRATION;
+    while (code <= JVN_ERR_DESERIALIZE) {
+        var name = jvn_error_name(code);
+        if (_jvn_jr_str_is(key, name) == 1) { return Ok(code); }
+        code = code + 1;
+    }
+    return Err(JVN_ERR_DESERIALIZE);
+}
+
+# jvn_error_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_error_from_json(buf, n): Result {
+    return jvn_error_from_json_a(default_alloc(), buf, n);
+}

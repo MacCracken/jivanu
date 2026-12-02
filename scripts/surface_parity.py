@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Surface parity (port plan §6, every milestone's gate): every public item of the Rust spec has its Cyrius name.
+
+    python3 -I -B scripts/surface_parity.py .
+
+Adapted from rasayan's scripts/surface_parity.py (ushma's before it). For each Rust module whose milestone has come
+(`PORTED`), it lists rust-old/src/<module>.rs's public items before `#[cfg(test)]` and checks that src/*.cyr defines
+the name the port's rules (P8, the written `jvn_` prefix) give:
+
+- `pub fn f`                                -> `fn jvn_f(`
+- `impl T { pub fn m }`                     -> `fn jvn_<t>_m(`, with <t> from TYPES
+- `pub struct T` / `pub enum T`             -> `struct <TYPES[T]>` / `enum <TYPES[T]>`
+- `#[derive(Serialize)]` / `Deserialize`    -> `fn jvn_<t>_to_json(` / `fn jvn_<t>_from_json(` (P9, ADR 007)
+- `impl Default for T`                      -> `fn jvn_<t>_default(`
+- `pub const X: f64 | u32 | usize`          -> `const JVN_<MODULE>_X =` (src/constants.cyr, generated)
+- `JivanuError::Variant`                    -> `JVN_ERR_<SNAKE>` in `enum JvnError` (ADR 005 row 1)
+- `T::Variant`, another public enum         -> `JVN_<T>_<SNAKE>` in `enum <TYPES[T]>`
+
+Where the rules give no single name, MAPPED lists the names that carry the item, and they are checked too: there are
+no exemptions (`stdlib <file> <decl>` names a declaration of the vendored stdlib, lib/<file>.cyr). Every file under
+rust-old/src is PORTED, SCHEDULED (its milestone not yet come; counted) or WIRING (module declarations, which Cyrius's
+flat namespace and the [lib] module lists replace). The crate-private modules (`rng`, `lp`) have no public item; their
+functions are checked by the golden corpus and the Rust-test ledger. Exits 1 on a missing name, an unaccounted file or
+a MAPPED entry that names no Rust item.
+"""
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+
+# The modules whose milestone has come.
+PORTED = ["error", "rng"]
+# The rest, with their milestone (port plan §3.1).
+SCHEDULED = {
+    "growth": "M2", "biofilm": "M2", "taxonomy": "M2",
+    "lp": "M3", "metabolism": "M3",
+    "genetics": "M4",
+    "epidemiology": "M5", "pharmacokinetics": "M5", "resistance": "M5",
+    "stochastic": "M6",
+    "bridge": "M7",
+}
+WIRING = {
+    "lib": "module declarations, the `pub use` re-export and the features: the [lib] / [lib.kimiya] lists",
+}
+# Rust type -> (Cyrius type, the `jvn_<t>_` prefix of its functions). Each module adds its types at its milestone.
+TYPES = {
+    "JivanuError": ("JvnError", "error"),
+}
+# Rust item -> the Cyrius names that carry it, where the rules give none.
+MAPPED = {
+    # Display: the fixed part of the message, and the variant's name (ADR 005 row 1: no payload).
+    "error::JivanuError: Display": ["fn jvn_error_message", "fn jvn_error_name"],
+    # `Result<T>` is the stdlib's value-form Result, its Err payload a JVN_ERR_* code (ADR 005 row 1).
+    "error::type Result": ["stdlib result enum Result"],
+}
+# Public scalar constants: the Rust types src/constants.cyr carries as `const`.
+SCALAR = ("f64", "u32", "usize", "u64")
+
+
+def snake(camel):
+    return re.sub(r"(?<!^)([A-Z])", r"_\1", camel).lower()
+
+
+def rust_source(module):
+    src = (root / f"rust-old/src/{module}.rs").read_text()
+    cut = src.find("#[cfg(test)]")
+    return src if cut < 0 else src[:cut]
+
+
+def rust_items(module):
+    """(label, kind, type, name) for each public item (`pub`, not `pub(crate)`)."""
+    src = rust_source(module)
+    items = []
+    impl = None
+    depth = 0
+    derives = []
+    for line in src.splitlines():
+        s = line.strip()
+        dm = re.match(r"#\[derive\(([^)]*)\)\]", s)
+        if dm and depth == 0:
+            derives = [d.strip().split("::")[-1] for d in dm.group(1).split(",")]
+        if depth == 0:
+            im = re.match(r"impl(?:<[^>]*>)?\s+(?:(\w+(?:::\w+)*)\s+for\s+)?(\w+)", s)
+            if im:
+                impl = im.group(2) if im.group(1) is None else None
+            tm = re.match(r"pub (struct|enum) (\w+)", s)
+            if tm:
+                kind, ty = tm.groups()
+                items.append((f"{kind} {ty}", kind, ty, ty))
+                for d in ("Serialize", "Deserialize"):
+                    if d in derives:
+                        items.append((f"{ty}: {d}", d, ty, ty))
+                if "Error" in derives:
+                    items.append((f"{ty}: Display", "Display", ty, ty))
+                derives = []
+            cm = re.match(r"pub const ([A-Z][A-Z0-9_]*)\s*:\s*(&?\[?&?(?:'static\s+)?\w+)", s)
+            if cm:
+                name, ty = cm.groups()
+                items.append((f"const {name}", "const", ty.lstrip("&[").replace("'static ", ""), name))
+            am = re.match(r"pub type (\w+)", s)
+            if am:
+                items.append((f"type {am.group(1)}", "type", None, am.group(1)))
+        tr = re.match(r"impl(?:<[^>]*>)?\s+(?:std::fmt::|core::fmt::)?(Default|Display)\s+for\s+(\w+)", s)
+        if tr and depth == 0:
+            items.append((f"{tr.group(2)}: {tr.group(1)}", tr.group(1), tr.group(2), tr.group(2)))
+        fm = re.match(r"pub (?:const |async )?fn (\w+)", s)
+        if fm:
+            if impl and depth >= 1:
+                items.append((f"{impl}::{fm.group(1)}", "method", impl, fm.group(1)))
+            elif depth == 0:
+                items.append((fm.group(1), "fn", None, fm.group(1)))
+        depth += line.count("{") - line.count("}")
+        if depth == 0 and s.endswith("}"):
+            impl = None
+    if module == "error":
+        body = src[src.index("pub enum JivanuError"):]
+        body = body[: body.index("\n}")]
+        for v in re.findall(r"^\s{4}([A-Z]\w+)", body, re.M):
+            items.append((f"JivanuError::{v}", "variant", "JivanuError", v))
+    for em in re.finditer(r"^pub enum (\w+) \{\n(.*?)^\}", src, re.M | re.S):
+        if em.group(1) == "JivanuError":
+            continue
+        for v in re.findall(r"^\s{4}([A-Z]\w+)", em.group(2), re.M):
+            items.append((f"{em.group(1)}::{v}", "member", em.group(1), v))
+    return items
+
+
+cyr = "\n".join(p.read_text() for p in sorted((root / "src").glob("*.cyr")))
+
+
+def defined(spec):
+    """`fn x`, `const X`, `struct X`, `enum X` defined at the start of a line of src/*.cyr, or `stdlib <file> <kind>
+    <name>` in lib/<file>.cyr."""
+    if spec.startswith("stdlib "):
+        _, f, kind, name = spec.split(" ")
+        path = root / "lib" / f"{f}.cyr"
+        return path.exists() and re.search(rf"^{kind} {name}\b", path.read_text(), re.M) is not None
+    kind, name = spec.split(" ", 1)
+    pat = {"fn": rf"^fn {name}\(", "const": rf"^(?:const|var) {name}\s*(?::\s*\w+\s*)?=",
+           "struct": rf"^struct {name}\b", "enum": rf"^enum {name}\b"}[kind]
+    return re.search(pat, cyr, re.M) is not None
+
+
+def const_name(module, name):
+    return f"const JVN_{module.upper()}_{name}"
+
+
+def counterpart(module, kind, ty, name):
+    """The Cyrius names an item's rule gives, or None when the rule gives none."""
+    t = TYPES.get(ty)
+    if kind == "fn":
+        return [f"fn jvn_{name}"]
+    if kind == "method" and t:
+        return [f"fn jvn_{t[1]}_{name}"]
+    if kind in ("struct", "enum") and t:
+        return [f"{kind} {t[0]}"]
+    if kind == "Serialize" and t:
+        return [f"fn jvn_{t[1]}_to_json"]
+    if kind == "Deserialize" and t:
+        return [f"fn jvn_{t[1]}_from_json"]
+    if kind == "Default" and t:
+        return [f"fn jvn_{t[1]}_default"]
+    if kind == "const" and ty in SCALAR:
+        return [const_name(module, name)]
+    if kind == "variant":
+        return [f"const JVN_ERR_{snake(name).upper()}"]
+    if kind == "member" and t:
+        return [f"{t[0]} JVN_{t[1].upper()}_{snake(name).upper()}"]
+    return None
+
+
+def variant_defined(spec, enum="JvnError"):
+    """An error code is a member of `enum JvnError`; an enum value of its enum."""
+    head, name = spec.split(" ", 1)
+    if head != "const":
+        enum = head
+    m = re.search(rf"^enum {enum} \{{(.*?)^\}}", cyr, re.M | re.S)
+    return m is not None and re.search(rf"\b{name}\s*=", m.group(1)) is not None
+
+
+missing = 0
+seen_mapped = set()
+for module in PORTED:
+    items = rust_items(module)
+    found = 0
+    for label, kind, ty, name in items:
+        key = f"{module}::{label}"
+        names = MAPPED.get(key)
+        if names is not None:
+            seen_mapped.add(key)
+        else:
+            names = counterpart(module, kind, ty, name)
+        if names is None:
+            missing += 1
+            print(f"MISSING  {key}: no rule gives its Cyrius name and MAPPED has no entry")
+            continue
+        absent = [n for n in names if not (variant_defined(n) if kind in ("variant", "member") else defined(n))]
+        if absent:
+            missing += 1
+            print(f"MISSING  {key}: {', '.join(absent)}")
+        else:
+            found += 1
+    print(f"{module:<20} {found}/{len(items)} Rust public items have their Cyrius names")
+for key in MAPPED:
+    module, label = key.split("::", 1)
+    if key in seen_mapped:
+        continue
+    if module in SCHEDULED and label in {lab for lab, *_ in rust_items(module)}:
+        continue  # mapped ahead of its milestone; checked once the module is PORTED
+    missing += 1
+    print(f"STALE    MAPPED names {key}, which is no public Rust item")
+# Public scalar constants would be generated for every module at once (src/constants.cyr), so they are checked
+# everywhere; jivanu 1.1.0 has none (its five constants are private: rng.rs's three, lp.rs's two).
+consts = 0
+for module in SCHEDULED:
+    for label, kind, ty, name in rust_items(module):
+        if kind == "const" and ty in SCALAR:
+            consts += 1
+            if not defined(const_name(module, name)):
+                missing += 1
+                print(f"MISSING  {module}::{label}: {const_name(module, name)}")
+print(f"{'constants':<20} {consts} public scalar constants of the scheduled modules have their Cyrius names")
+for module, ms in SCHEDULED.items():
+    print(f"{module:<20} {len(rust_items(module))} Rust public items, scheduled for {ms}")
+known = set(PORTED) | set(SCHEDULED) | set(WIRING)
+for path in sorted((root / "rust-old/src").rglob("*.rs")):
+    mod = str(path.relative_to(root / "rust-old/src"))[:-3]
+    if mod not in known:
+        missing += 1
+        print(f"UNKNOWN  rust-old/src/{mod}.rs is not ported, scheduled or wiring")
+for mod, why in WIRING.items():
+    print(f"{mod:<20} wiring: {why}")
+print(f"surface parity: {missing} missing")
+sys.exit(1 if missing else 0)

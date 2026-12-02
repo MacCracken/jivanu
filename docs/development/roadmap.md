@@ -12,8 +12,8 @@ with no Rust in the tooling (ADR 004).
 | Milestone | Scope | Status |
 |---|---|---|
 | M0 | Prep and scaffold: the frozen spec, `cyrius port`, ADRs 004–007, the manifest and CI, the Python + MPFR oracle, the parity harness, the three-target baselines, the probes | done 2026-12-02 |
-| M1 | Foundation: errors, correctly rounded primitives, JSON, the RK4 transcription, the LCG and Poisson samplers, constants | next |
-| M2 | Growth, biofilm, taxonomy | |
+| M1 | Foundation: errors, correctly rounded primitives, JSON, the RK4 transcription, the LCG and Poisson samplers, constants | done 2026-12-02 |
+| M2 | Growth, biofilm, taxonomy | next |
 | M3 | Metabolism and the simplex (FBA/FVA) | |
 | M4 | Genetics | |
 | M5 | Epidemiology, pharmacokinetics, resistance | |

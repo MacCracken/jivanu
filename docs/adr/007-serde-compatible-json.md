@@ -43,3 +43,32 @@ serde_json 1.0.154 on 330,628 doubles and 1,234 documents while its Rust still r
 
 - **`#derive(Serialize)` compared by parsed value**: different semantics, unsupported field kinds, open issues.
 - **Run serde_json to produce the reference documents**: makes Rust a dependency of the tooling (ADR 004).
+
+## Amendment (M1 part 3, 2026-12-02): as built
+
+- **The printer comes from impetus, not through rasayan.** `scripts/vendor_fmtf.py` copies, from impetus's tag
+  2.0.0 (its file's sha256 pinned), the dependency closure of `im_fmt_f64_json` only — 15 items, as pramana vendors
+  it — renamed `_jvn_im_*`, the printer `_jvn_fmt_f64_json`. Its `--check` proves the copy is that tag's text renamed
+  and, where `../rasayan` is checked out, **identical in code to rasayan's `src/fmtf.cyr`**, the copy rasayan's probe 11
+  measured against serde_json 1.0.154. Rust's Display form is not vendored: no output the port keeps uses it (ADR 005
+  row 1: errors carry no formatted payload).
+- **Two models, not one.** The golden `json.tsv` (31,404 rows, class A) is written by `scripts/oracle/model_json.py`
+  (rasayan's model: Python's `repr` digits, `json.dumps`, the `json` module with serde's rules) and checked row by row
+  by `check_json.py`, which shares none of it: the shortest digits by exact-fraction search over the rounding
+  interval, a byte-level escaper, a hand-written RFC 8259 parser, correctly rounded decimal-to-binary64 by fractions.
+  Nine of nine planted mutations (a digit, the exponent form, a hex case, a sign, a read value, a refusal, a limit
+  note dropped or wrong, a message) fail validation.
+- **The reader limits are measured rows, not prose.** A reader row keeps serde_json's decision; where bayan makes the
+  port read otherwise — an integer at or past 2⁶³ (or below −2⁶³) anywhere refuses the document; an integer `-0`
+  reads as +0 — the note names the port's tokens (`[ADR 007 reader limit: the port reads …]`). `check_json.py` derives
+  the same notes independently, and the harness accepts such a row only when the port gives exactly those tokens:
+  70 rows (u64 58, f64 7, Vec<f64> 2, Vec<u64> 2, i64 1). The port-own error variants are ADR 005 row 11 (1 row).
+- **Unit variants** also read in serde's map form, `{"Lag":null}`, which serde_json accepts; a newtype variant only as
+  an object of exactly one key.
+- **No `Option` shape.** None of the 34 types has an `Option` field (P9 listed one from rasayan's types), so no Option
+  helper is written; `null` appears only as a non-finite f64, written as serde_json writes it and refused on read.
+- **Probe 7** (`scripts/probes/probe_json.py`, `p7_json.cyr`): 1,155 documents of all 34 types — the field names and
+  types read from the spec's text; typical, special and seeded values; serde-rule mutations — every written one
+  byte-identical, every read decision serde_json's, on x86_64 ELF, aarch64 and PE (port-parity.md §4c).
+- **Fuzzing**: `tests/jivanu.fcyr` runs every reader and the error codec on 50,000 seeded inputs under
+  `cyrius fuzz --poison --bounds`; an accepted value is always in range, and an accepted error round-trips.

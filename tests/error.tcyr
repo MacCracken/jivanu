@@ -1,18 +1,21 @@
-# error.tcyr — error.rs's unit tests, ported (M1 part 1; the Rust-test ledger tracks each from M1 part 3).
+# error.tcyr — error.rs's unit tests, ported (M1 parts 1 and 3; scripts/rust_test_ledger.py tracks each).
 #
-# Five of error.rs's seven tests: test_error_display, test_validate_finite, test_validate_positive,
-# test_validate_non_negative, test_trajectory_capacity. The two serde roundtrips (test_error_serde_roundtrip,
-# test_all_variants_serde_roundtrip) need the JSON codecs and join with them (M1 part 3). The golden rows
-# (tests/golden/error.tsv) cover every validator and capacity edge; these keep the source's own cases.
+# All seven of error.rs's tests: test_error_display, test_validate_finite, test_validate_positive,
+# test_validate_non_negative, test_trajectory_capacity (M1 part 1), and the two serde roundtrips,
+# test_error_serde_roundtrip and test_all_variants_serde_roundtrip (M1 part 3, with the JSON codec). The golden rows
+# (tests/golden/error.tsv, json.tsv) cover every validator, capacity edge and document; these keep the source's cases.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 include "src/error.cyr"
 
 # test_error_display: the Display text without the payload (ADR 005 row 1), and the variant name.
+# rust src/error.rs: test_error_display
 fn test_error_display() {
     test_group("error: display");
     var msg = jvn_error_message(JVN_ERR_INVALID_CONCENTRATION);
@@ -25,6 +28,7 @@ fn test_error_display() {
 }
 
 # test_validate_finite.
+# rust src/error.rs: test_validate_finite
 fn test_validate_finite() {
     test_group("error: validate_finite");
     var z: f64 = 0.0;
@@ -35,6 +39,7 @@ fn test_validate_finite() {
 }
 
 # test_validate_positive.
+# rust src/error.rs: test_validate_positive
 fn test_validate_positive() {
     test_group("error: validate_positive");
     var z: f64 = 0.0;
@@ -46,6 +51,7 @@ fn test_validate_positive() {
 }
 
 # test_validate_non_negative.
+# rust src/error.rs: test_validate_non_negative
 fn test_validate_non_negative() {
     test_group("error: validate_non_negative");
     var z: f64 = 0.0;
@@ -58,6 +64,7 @@ fn test_validate_non_negative() {
 }
 
 # test_trajectory_capacity.
+# rust src/error.rs: test_trajectory_capacity
 fn test_trajectory_capacity() {
     test_group("error: trajectory_capacity");
     var t0, v0 = _jvn_trajectory_capacity(0);
@@ -72,6 +79,87 @@ fn test_trajectory_capacity() {
     return 0;
 }
 
+# The document a builder holds, as a Str (its bytes stay in the builder).
+fn built(sb): Str {
+    return str_new(load64(sb), load64(sb + 8));
+}
+
+# 1 when builder `sb` holds exactly C string `want`.
+fn holds(sb, want): i64 {
+    var n = strlen(want);
+    if (load64(sb + 8) != n) { return 0; }
+    return memeq(load64(sb), want, n);
+}
+
+# Reads C string `doc` as a JivanuError document: the code, or -1 when it is refused with Deserialize.
+fn read_doc(doc): i64 {
+    var t, v = jvn_error_from_json(doc, strlen(doc));
+    if (is_ok(t) == 1) { return v; }
+    if (v == JVN_ERR_DESERIALIZE) { return 0 - 1; }
+    return 0 - 2;
+}
+
+# test_error_serde_roundtrip: SimulationFailed written, then read, displays the same. serde writes the newtype variant
+# as {"SimulationFailed":"<payload>"}; the port's payload is the fixed message (ADR 005 row 1).
+# rust src/error.rs: test_error_serde_roundtrip
+fn test_error_serde_roundtrip() {
+    test_group("error: serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_error_to_json(sb, JVN_ERR_SIMULATION_FAILED);
+    assert_eq(is_ok(t), 1, "SimulationFailed writes");
+    assert_eq(holds(sb, "{\"SimulationFailed\":\"simulation failed\"}"), 1, "as serde_json writes the variant");
+    var d = built(sb);
+    var t2, back = jvn_error_from_json(str_data(d), str_len(d));
+    assert_eq(is_ok(t2), 1, "and reads back");
+    assert_eq(back, JVN_ERR_SIMULATION_FAILED, "as SimulationFailed");
+    var m1 = jvn_error_message(JVN_ERR_SIMULATION_FAILED);
+    var m2 = jvn_error_message(back);
+    assert(streq(m1, m2), "with the same display");
+    var rust_doc = read_doc("{\"SimulationFailed\":\"diverged\"}");
+    assert_eq(rust_doc, JVN_ERR_SIMULATION_FAILED, "a Rust 1.x document reads, its payload (\"diverged\") dropped");
+    return 0;
+}
+
+# test_all_variants_serde_roundtrip: every variant (Rust's four, then the port's three) writes and reads back as
+# itself; then the documents serde refuses, and the codes that are no error.
+# rust src/error.rs: test_all_variants_serde_roundtrip
+fn test_all_variants_serde_roundtrip() {
+    test_group("error: every variant's serde roundtrip");
+    var same = 1;
+    var code = JVN_ERR_INVALID_CONCENTRATION;
+    while (code <= JVN_ERR_DESERIALIZE) {
+        var sb = str_builder_new();
+        var t, v = jvn_error_to_json(sb, code);
+        if (is_ok(t) == 0) { same = 0; }
+        var d = built(sb);
+        var t2, back = jvn_error_from_json(str_data(d), str_len(d));
+        if (is_ok(t2) == 0 || back != code) { same = 0; }
+        code = code + 1;
+    }
+    assert_eq(same, 1, "codes 1 … 7 round-trip");
+    var sb0 = str_builder_new();
+    var t3, v3 = jvn_error_to_json(sb0, JVN_ERR_NONE);
+    assert_eq(is_ok(t3), 0, "JVN_ERR_NONE is no error to write");
+    assert_eq(v3, JVN_ERR_COMPUTATION_ERROR, "ComputationError");
+    var t4, v4 = jvn_error_to_json(sb0, 99);
+    assert_eq(is_ok(t4), 0, "nor is an unknown value");
+    assert_eq(load64(sb0 + 8), 0, "and neither wrote a byte");
+    assert_eq(read_doc(" { \"InvalidRate\" : \"x\" } "), JVN_ERR_INVALID_RATE, "whitespace anywhere");
+    assert_eq(read_doc("{\"InvalidRate\":\"\"}"), JVN_ERR_INVALID_RATE, "an empty payload");
+    assert_eq(read_doc("\"InvalidRate\""), 0 - 1, "the unit form refuses (a newtype variant)");
+    assert_eq(read_doc("{}"), 0 - 1, "no variant refuses");
+    assert_eq(read_doc("{\"InvalidRate\":\"a\",\"InvalidRate\":\"b\"}"), 0 - 1, "two keys refuse");
+    assert_eq(read_doc("{\"InvalidRate\":\"a\",\"x\":1}"), 0 - 1, "a second key refuses");
+    assert_eq(read_doc("{\"Invalidrate\":\"a\"}"), 0 - 1, "an unknown variant refuses (case matters)");
+    assert_eq(read_doc("{\"None\":\"a\"}"), 0 - 1, "None is no variant");
+    assert_eq(read_doc("{\"InvalidRate\":1}"), 0 - 1, "a payload that is no string refuses");
+    assert_eq(read_doc("{\"InvalidRate\":null}"), 0 - 1, "null refuses");
+    assert_eq(read_doc("{\"InvalidRate\":\"\\ud800\"}"), 0 - 1, "a lone surrogate payload refuses");
+    assert_eq(read_doc("{\"InvalidRate\":\"a\"} x"), 0 - 1, "trailing bytes refuse");
+    assert_eq(read_doc(""), 0 - 1, "an empty document refuses");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -80,6 +168,8 @@ fn main() {
     test_validate_positive();
     test_validate_non_negative();
     test_trajectory_capacity();
+    test_error_serde_roundtrip();
+    test_all_variants_serde_roundtrip();
     return assert_summary();
 }
 

@@ -1,0 +1,386 @@
+# Probe 7 (port plan §4 step 9.7, moved to M1 part 3; ADR 007): every serde shape jivanu has, written and read with
+# src/json.cyr's helpers against serde_json's model.
+#
+# scripts/probes/probe_json.py writes build/probes/p7_docs.tsv: for each of jivanu 1.1.0's 34 serde types, documents
+# of its own shape (typical, special values, seeded; unit and newtype variants; serde-rule mutations), each with its
+# value as leaves (the format is in probe_json.py's docstring) and serde_json's text. For each document this probe
+# - rebuilds the text from the leaves with the writers (`_jvn_jw_*`) when serde_json wrote it (W = 1), and compares
+#   the bytes;
+# - reads the document back by the leaves' shape with the readers (`_jvn_jr_*`: a struct by name or as a sequence,
+#   a Vec, a tuple of exact length, every leaf type, a unit variant in either form, a newtype variant), and compares
+#   the outcome with serde_json's decision: `same` must give the leaves back bit for bit, `refuse` must refuse, and
+#   `limit` (a u64 at or past 2^63, ADR 007's reader limit) must refuse.
+# Exit status 1 when a document differs.
+#
+#   python3 -I -B scripts/probes/probe_json.py && cyrius build scripts/probes/p7_json.cyr build/p7 && ./build/p7
+
+include "dist/jivanu.cyr"
+
+var _P7_MAX = 8192;
+var _p7_k = 0;          # the current document's leaf kinds (one byte each, as a word)
+var _p7_v = 0;          # values: f64 bits, an integer, or a pointer to decoded bytes (NUL-terminated)
+var _p7_l = 0;          # decoded byte lengths
+var _p7_n = 0;
+var _p7_refused = 0;
+var _p7_differ = 0;
+
+# The value of hex digit c (lowercase), or -1.
+fn p7_hexd(c): i64 {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    return 0 - 1;
+}
+
+# Decodes the `n` hex digits at p into a fresh NUL-terminated buffer; its length is n / 2.
+fn p7_unhex(p, n): i64 {
+    var out = alloc(n / 2 + 1);
+    var i = 0;
+    while (i + 1 < n) {
+        store8(out + i / 2, p7_hexd(load8(p + i)) * 16 + p7_hexd(load8(p + i + 1)));
+        i = i + 2;
+    }
+    store8(out + n / 2, 0);
+    return out;
+}
+
+# A signed decimal at [p, p + n) (a u64 past 2^63 wraps to its word).
+fn p7_int(p, n): i64 {
+    var neg = 0;
+    var k = 0;
+    if (n > 0 && load8(p) == 45) { neg = 1; k = 1; }
+    var v = 0;
+    while (k < n) {
+        v = v * 10 + (load8(p + k) - 48);
+        k = k + 1;
+    }
+    if (neg == 1) { return 0 - v; }
+    return v;
+}
+
+# Parses the space-separated leaves at [p, p + n) into the token lists. Returns the count, or -1.
+fn p7_leaves(p, n): i64 {
+    var cnt = 0;
+    var at = 0;
+    while (at < n) {
+        var end = at;
+        while (end < n && load8(p + end) != 32) { end = end + 1; }
+        if (cnt >= _P7_MAX) { return 0 - 1; }
+        var kind = load8(p + at);
+        var body = p + at + 2;
+        var bl = end - at - 2;
+        var v = 0;
+        var l = 0;
+        if (kind == 102) {
+            var j = 0;
+            while (j < bl) {
+                v = v * 16 + p7_hexd(load8(body + j));
+                j = j + 1;
+            }
+        } elif (kind == 117 || kind == 105 || kind == 98) {
+            v = p7_int(body, bl);
+        } elif (kind == 115 || kind == 101 || kind == 107 || kind == 78) {
+            v = p7_unhex(body, bl);
+            l = bl / 2;
+        }
+        store64(_p7_k + cnt * 8, kind);
+        store64(_p7_v + cnt * 8, v);
+        store64(_p7_l + cnt * 8, l);
+        cnt = cnt + 1;
+        at = end + 1;
+    }
+    return cnt;
+}
+
+# Leaf i's kind byte.
+fn p7_kind(i): i64 { return load64(_p7_k + i * 8); }
+
+# Leaf i's value: f64 bits, an integer, or a pointer to its decoded bytes.
+fn p7_val(i): i64 { return load64(_p7_v + i * 8); }
+
+# Leaf i's decoded byte length (0 for a number).
+fn p7_len(i): i64 { return load64(_p7_l + i * 8); }
+
+# 1 when leaf kind c opens a container ({ [ ( <), 2 when it closes one, else 0.
+fn p7_bracket(c): i64 {
+    if (c == 123 || c == 91 || c == 40 || c == 60) { return 1; }
+    if (c == 125 || c == 93 || c == 41 || c == 62) { return 2; }
+    return 0;
+}
+
+# The index after the container opened at leaf i.
+fn p7_end(i): i64 {
+    var depth = 0;
+    var j = i;
+    while (j < _p7_n) {
+        var b = p7_bracket(p7_kind(j));
+        if (b == 1) { depth = depth + 1; }
+        if (b == 2) {
+            depth = depth - 1;
+            if (depth == 0) { return j + 1; }
+        }
+        j = j + 1;
+    }
+    return j;
+}
+
+# The direct children of the container opened at leaf i: its fields (k: leaves) or its elements.
+fn p7_children(i): i64 {
+    var obj = p7_kind(i) == 123;
+    var n = 0;
+    var j = i + 1;
+    while (j < _p7_n && p7_bracket(p7_kind(j)) != 2) {
+        if (obj == 1) {
+            n = n + 1;
+            j = j + 1;
+            if (p7_bracket(p7_kind(j)) == 1) { j = p7_end(j); } else { j = j + 1; }
+        } else {
+            n = n + 1;
+            if (p7_bracket(p7_kind(j)) == 1) { j = p7_end(j); } else { j = j + 1; }
+        }
+    }
+    return n;
+}
+
+# Writes the leaves as serde_json writes the value, on allocator a: 0, or nonzero when a write was refused.
+fn p7_write(a, sb): i64 {
+    var first[64];
+    var arr[64];
+    var depth = 0;
+    store64(&first, 1);
+    store64(&arr, 0);
+    var after_key = 0;
+    var e = 0;
+    var i = 0;
+    while (i < _p7_n) {
+        var c = p7_kind(i);
+        var b = p7_bracket(c);
+        if (b == 2) {
+            if (c == 62) { e = e | _jvn_jw_byte(a, sb, 125); }
+            elif (c == 41) { e = e | _jvn_jw_byte(a, sb, 93); }
+            else { e = e | _jvn_jw_byte(a, sb, c); }
+            depth = depth - 1;
+            i = i + 1;
+            continue;
+        }
+        if (c == 107) {
+            e = e | _jvn_jw_key(a, sb, p7_val(i), load64(&first + depth * 8));
+            store64(&first + depth * 8, 0);
+            after_key = 1;
+            i = i + 1;
+            continue;
+        }
+        if (c == 78) {
+            e = e | _jvn_jw_str(a, sb, p7_val(i), p7_len(i));
+            e = e | _jvn_jw_byte(a, sb, 58);
+            after_key = 1;
+            i = i + 1;
+            continue;
+        }
+        if (after_key == 0 && depth > 0 && load64(&arr + depth * 8) == 1) {
+            if (load64(&first + depth * 8) == 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+            store64(&first + depth * 8, 0);
+        }
+        after_key = 0;
+        if (b == 1) {
+            if (c == 60) { e = e | _jvn_jw_byte(a, sb, 123); }
+            elif (c == 40) { e = e | _jvn_jw_byte(a, sb, 91); }
+            else { e = e | _jvn_jw_byte(a, sb, c); }
+            depth = depth + 1;
+            store64(&first + depth * 8, 1);
+            var is_arr = 0;
+            if (c == 91 || c == 40) { is_arr = 1; }
+            store64(&arr + depth * 8, is_arr);
+        } elif (c == 102) {
+            var x: f64 = p7_val(i);
+            e = e | _jvn_jw_f64(a, sb, x);
+        } elif (c == 117) {
+            e = e | _jvn_jw_u64(a, sb, p7_val(i));
+        } elif (c == 105) {
+            e = e | _jvn_jw_i64(a, sb, p7_val(i));
+        } elif (c == 98) {
+            e = e | _jvn_jw_bool(a, sb, p7_val(i));
+        } elif (c == 115) {
+            e = e | _jvn_jw_str(a, sb, p7_val(i), p7_len(i));
+        } elif (c == 101) {
+            e = e | _jvn_jw_unit(a, sb, p7_val(i));
+        }
+        i = i + 1;
+    }
+    return e;
+}
+
+# Reads tree node `node` as the value whose leaves start at i, by serde's rules: sets _p7_refused when a reader
+# refuses, _p7_differ when a value read is not the leaf's. Returns the index after the value.
+fn p7_read(node, i): i64 {
+    var c = p7_kind(i);
+    if (c == 123) {
+        var nf = p7_children(i);
+        var form = _jvn_jr_form(node, nf);
+        if (form == 0) {
+            _p7_refused = 1;
+            return p7_end(i);
+        }
+        var j = i + 1;
+        var f = 0;
+        while (p7_kind(j) != 125) {
+            var child = _jvn_jr_at(node, form, f, p7_val(j));
+            if (child == 0) {
+                _p7_refused = 1;
+                return p7_end(i);
+            }
+            j = p7_read(child, j + 1);
+            f = f + 1;
+        }
+        return j + 1;
+    }
+    if (c == 91 || c == 40) {
+        var cnt = p7_children(i);
+        var len = _jvn_jr_arr(node);
+        if (len < 0 || (c == 40 && len != cnt)) {
+            _p7_refused = 1;
+            return p7_end(i);
+        }
+        if (len != cnt) {
+            _p7_differ = 1;
+            return p7_end(i);
+        }
+        var j2 = i + 1;
+        var idx = 0;
+        while (p7_bracket(p7_kind(j2)) != 2) {
+            j2 = p7_read(bayan_json_v_arr_get(node, idx), j2);
+            idx = idx + 1;
+        }
+        return j2 + 1;
+    }
+    if (c == 60) {
+        var key = 0;
+        var val = 0;
+        if (_jvn_jr_newtype(node, &key, &val) == 0 || _jvn_jr_str_is(key, p7_val(i + 1)) == 0) {
+            _p7_refused = 1;
+            return p7_end(i);
+        }
+        var j3 = p7_read(val, i + 2);
+        return j3 + 1;
+    }
+    var w = 0;
+    var wl = 0;
+    var got = 0;
+    if (c == 102) { got = _jvn_jr_f64(node, &w); }
+    elif (c == 117) { got = _jvn_jr_u64(node, &w); }
+    elif (c == 105) { got = _jvn_jr_int(node, 0 - 9223372036854775807 - 1, 9223372036854775807, &w); }
+    elif (c == 98) { got = _jvn_jr_bool(node, &w); }
+    elif (c == 115) {
+        got = _jvn_jr_str(node, &w, &wl);
+        if (got == 1 && (wl != p7_len(i) || memeq(w, p7_val(i), wl) == 0)) { _p7_differ = 1; }
+        if (got == 0) { _p7_refused = 1; }
+        return i + 1;
+    } elif (c == 101) {
+        var k2 = 0;
+        got = _jvn_jr_unit(node, &k2);
+        if (got == 1 && _jvn_jr_str_is(k2, p7_val(i)) == 0) { got = 0; }
+        if (got == 0) { _p7_refused = 1; }
+        return i + 1;
+    }
+    if (got == 0) {
+        _p7_refused = 1;
+        return i + 1;
+    }
+    if (w != p7_val(i)) { _p7_differ = 1; }
+    return i + 1;
+}
+
+# The end of the tab-separated field starting at p (before `end`).
+fn p7_field(p, end): i64 {
+    var q = p;
+    while (q < end && load8(q) != 9) { q = q + 1; }
+    return q;
+}
+
+# Reads build/probes/p7_docs.tsv, writes and reads every document, and prints the summary line. 1 if one differs.
+fn main(): i64 {
+    alloc_init();
+    _p7_k = alloc(_P7_MAX * 8);
+    _p7_v = alloc(_P7_MAX * 8);
+    _p7_l = alloc(_P7_MAX * 8);
+    var lenw = 0;
+    var buf = file_read_whole("build/probes/p7_docs.tsv", &lenw);
+    if (buf == 0) {
+        println("p7: no build/probes/p7_docs.tsv (run scripts/probes/probe_json.py first)");
+        return 1;
+    }
+    var a = default_alloc();
+    var docs = 0;
+    var written = 0;
+    var same = 0;
+    var refused = 0;
+    var limited = 0;
+    var bad = 0;
+    var at = buf;
+    var stop = buf + lenw;
+    while (at < stop) {
+        var eol = at;
+        while (eol < stop && load8(eol) != 10) { eol = eol + 1; }
+        var f1 = p7_field(at, eol);
+        var f2 = p7_field(f1 + 1, eol);
+        var f3 = p7_field(f2 + 1, eol);
+        var f4 = p7_field(f3 + 1, eol);
+        var f5 = p7_field(f4 + 1, eol);
+        var wflag = load8(f2 + 1) - 48;
+        var ex = load8(f3 + 1);              # 's' same, 'r' refuse, 'l' limit
+        _p7_n = p7_leaves(f4 + 1, f5 - f4 - 1);
+        var doc = p7_unhex(f5 + 1, eol - f5 - 1);
+        var dn = (eol - f5 - 1) / 2;
+        var ok = 1;
+        if (_p7_n < 0) { ok = 0; }
+        if (ok == 1 && wflag == 1) {
+            var sb = str_builder_new();
+            if (p7_write(a, sb) != 0 || load64(sb + 8) != dn || memeq(load64(sb), doc, dn) == 0) {
+                ok = 0;
+                syscall(1, 1, "p7: WRITE differs: ", 19);
+            } else {
+                written = written + 1;
+            }
+        }
+        if (ok == 1) {
+            _p7_refused = 0;
+            _p7_differ = 0;
+            var tree = _jvn_jr_parse(a, doc, dn);
+            if (tree == 0) { _p7_refused = 1; } else { p7_read(tree, 0); }
+            if (ex == 115 && _p7_refused == 0 && _p7_differ == 0) { same = same + 1; }
+            elif (ex == 114 && _p7_refused == 1) { refused = refused + 1; }
+            elif (ex == 108 && _p7_refused == 1) { limited = limited + 1; }
+            else {
+                ok = 0;
+                syscall(1, 1, "p7: READ differs: ", 18);
+            }
+        }
+        if (ok == 0) {
+            bad = bad + 1;
+            syscall(1, 1, at, f2 - at);
+            println("");
+        }
+        docs = docs + 1;
+        at = eol + 1;
+    }
+    var sb2 = str_builder_new();
+    str_builder_add_cstr(sb2, "p7: ");
+    str_builder_add_int(sb2, docs);
+    str_builder_add_cstr(sb2, " documents of 34 types: ");
+    str_builder_add_int(sb2, written);
+    str_builder_add_cstr(sb2, " written byte-identical; read: ");
+    str_builder_add_int(sb2, same);
+    str_builder_add_cstr(sb2, " back bit for bit, ");
+    str_builder_add_int(sb2, refused);
+    str_builder_add_cstr(sb2, " refused as serde_json refuses, ");
+    str_builder_add_int(sb2, limited);
+    str_builder_add_cstr(sb2, " refused by ADR 007's reader limit; ");
+    str_builder_add_int(sb2, bad);
+    str_builder_add_cstr(sb2, " differ");
+    syscall(1, 1, load64(sb2), load64(sb2 + 8));
+    println("");
+    if (bad != 0) { return 1; }
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

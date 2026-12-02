@@ -15,8 +15,9 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | Milestone | Status |
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
-| M1 Foundation | parts 1–2 done 2026-12-02 (errors, primitives, f64/u64 semantics, rng, numerics); next: part 3 (JSON with probe 7, the ledgers) |
-| M2–M8 | not started |
+| M1 Foundation | done 2026-12-02 (parts 1–3: errors, primitives, f64/u64 semantics, rng, numerics, JSON, the ledgers) |
+| M2 Growth | next: part 1 (growth) |
+| M3–M8 | not started |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -87,6 +88,18 @@ M1 part 2 (2026-12-02):
   tables with sentinels — the regression for a typed-pointer bug the harness caught (`work + n * 8` on a `*f64`).
 - Gates 54 s, all green.
 
+M1 part 3 (2026-12-02; M1 done):
+- `src/fmtf.cyr`: impetus 2.0.0's serde_json f64 printer (15 items, `scripts/vendor_fmtf.py`, identical in code to
+  rasayan's copy); `src/json.cyr`: the writer and reader helpers (readers on bayan, now in `[deps] stdlib` with its
+  leaves); `jvn_error_to_json` / `jvn_error_from_json` (ADR 005 row 11); ADR 007's as-built amendment.
+- Golden `json.tsv`, 31,404 rows, from `model_json.py`, checked by `check_json.py` (a second model sharing none of the
+  first); every writer row byte-identical; 71 reader rows accepted against their notes (70 bayan reader limits,
+  1 port-own error variant).
+- Probe 7: 1,155 documents of all 34 serde types, 0 differ on x86_64 ELF, aarch64 and PE. `tests/jivanu.fcyr`:
+  50,000 fuzzed inputs through the readers. error.rs's 2 serde tests (error.rs 7 of 7 now).
+- `scripts/surface_parity.py` (0 missing) and `scripts/rust_test_ledger.py` (14 of 393 ported, 0 due unported;
+  `rust-test-ledger.md`), in the gates and CI. Gates 58 s, all green; coverage 6/6 public functions.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -96,20 +109,22 @@ M1 part 2 (2026-12-02):
 
 - **Rust spec**: `rust-old/` — 3,174 code lines in `src/` (8,839 lines with tests), 118 public functions and
   methods, 34 serde types; plus `rust-old/spec/` (hisab 1.4.0, kimiya 1.2.0 text).
-- **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr`;
-  `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr` (part 2); the
-  scaffold's `src/main.cyr` and test stubs.
+- **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr` and
+  `src/fmtf.cyr`; `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr`
+  (part 2); `src/json.cyr` and the error codec (part 3); the scaffold's `src/main.cyr` and bench stub.
 
 ## Tests
 
-- Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported; ledger from M1).
-- Cyrius: the scaffold's smoke test.
+- Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
+  (`rust-test-ledger.md`): 14 of 393 `#[test]`s ported, 0 due unported; 95 at M2, 67 at M3, 67 at M4, 95 at M5,
+  17 at M6, 38 at M7.
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
-  genetics_tables 298, math 15,553 (C 10,643, B 1,148, A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282);
-  `validate.py` agrees on every row.
-- Parity harness: 17,487 ok, 0 failed, 0 pending; the same summary on x86_64 ELF, `--bounds`, PE (wine) and
-  aarch64 (qemu).
-- Ported Rust tests: error.rs 5 of 7, rng.rs 7 of 7 (`tests/error.tcyr`, `tests/rng.tcyr`); `tests/numerics.tcyr`.
+  genetics_tables 298, json 31,404 (A), math 15,553 (C 10,643, B 1,148, A 3,762), numerics 1,245 (B), rng 324
+  (A 42, C 282); `validate.py` agrees on every row.
+- Parity harness: 48,820 ok, 71 accepted (ADR 007's reader limits 70, ADR 005 row 11 1), 0 failed, 0 pending; the
+  same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
+- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7 (`tests/error.tcyr`, `tests/rng.tcyr`); `tests/numerics.tcyr`;
+  the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
@@ -121,7 +136,8 @@ M1 part 2 (2026-12-02):
 
 Declared in `cyrius.cyml`:
 
-- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result (fnptr, bayan join at M1 parts 2–3)
+- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result, bayan (1.11.1, the JSON readers; it
+  brings fnptr, slice, hashseed, atomic, chrono and the unicode tables into `lib/`)
 - optional — kimiya 2.0.1 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
 - test stdlib — assert, bench, overflow
 
@@ -132,5 +148,7 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M1 part 3: the JSON writers and readers (vendored shortest-digit printer, bayan; ADR 007) with probe 7 and the
-error serde tests; `scripts/surface_parity.py` and `scripts/rust_test_ledger.py`. Then M2 (growth, biofilm, taxonomy).
+M2 part 1: growth.rs — the growth laws, Monod, chemostats, competition (Euler and the `_rk4` twins on
+`src/numerics.cyr`), cardinal models and the birth–death Gillespie, with their codecs (TwoStrainState,
+CompetitionParams, GillespieEvent, GrowthPhase, CompetitionOutcome) and growth.rs's 64 tests. Then biofilm and
+taxonomy (M2 parts 2–3).

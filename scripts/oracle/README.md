@@ -24,11 +24,13 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
 | transcendentals (class C), √ | MPFR 4.x through ctypes (`mpfr.py`): 53 bits, binary64's exponent range, `mpfr_subnormalize` | Python's `decimal` (libmpdec; `exp`, `ln`, `log10`, `sqrt` correctly rounded at any precision) rounded to binary64 by Ziv's method; true ties in `pow` settled exactly with fractions (integer and dyadic exponents, `2^j`-th roots) |
 | arithmetic (B), semantics (A) | Python's binary64 arithmetic and Rust's rules written out | exact rationals (`fractions`), bit-level IEEE rules and a hand-rounded `u64 → f64` |
 | constants | `rustsrc.py`'s reader of `rust-old/src` | its own reader, with its own completeness count |
+| JSON (serde_json's text and decisions) | `model_json.py`: Python's `repr` digits, `json.dumps`, the `json` module with serde's rules (rasayan's model) | `check_json.py`: shortest digits by exact-fraction search, a byte-level escaper, a hand-written RFC 8259 parser, decimal → binary64 by fractions; the reader-limit notes re-derived |
 | classes | as emitted | fixed per function: a row's class may not be widened |
 
 Neither imports the other's models; they share only the token codec (`golden.py`). A mutation test (an `exp` output
 1 ulp off, the exact tie `pow(9·2⁻⁴³⁰, 2.5)` rounded as glibc rounds it, a wrapped `saturating_mul`, a class widened
-from C to D) fails `validate.py` on every one.
+from C to D) fails `validate.py` on every one; so do nine JSON mutations (a digit, the exponent form, a hex case, a sign,
+a read value, a refusal flipped, a reader-limit note dropped or wrong, an error message).
 
 ## The golden format (format 1, `golden.py`)
 
@@ -51,6 +53,7 @@ or an incorrect library.
 | `tests/golden/genetics_tables.tsv` | 298 | M0 step 6: every cell of genetics.rs's tables through the Rust API's names — the seven `AminoAcid` methods × 21 variants, `translate_codon_to_aa` × 64, `from_one_letter` over both cases, `*` and invalid characters, the three enums' variants by value (`emit/m_genetics_tables.py`) |
 | `tests/golden/rng.tsv` | 324 | M1 part 2: rng.rs on `model_rng.py` — the LCG's state and uniform after n steps (42, A), 75 Poisson sequences of 50 or 1,000 draws across λ (C), ln k! (207, C) |
 | `tests/golden/numerics.tsv` | 1,245 | M1 part 2: hisab 1.4.0's `rk4` (1,200) and `rk4_trajectory` (45) on jivanu's five right-hand sides (`model_rk4.py`), class B |
+| `tests/golden/json.tsv` | 31,404 | M1 part 3: serde_json 1.0.154's text for f64 (25,213), String (222), u64 (355), i64 (600), bool, Vec<f64>, Vec<u64> and JivanuError, and its reading decisions on 4,992 documents (`emit/m_json.py`, `model_json.py`), class A; a reader row the port reads otherwise (ADR 007's bayan limits, ADR 005 row 11's own variants) keeps serde_json's decision and names the port's tokens in its note |
 | `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
 | `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
 | `tests/golden/modules.txt` | — | the modules the harness replays |

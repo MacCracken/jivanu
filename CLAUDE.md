@@ -240,6 +240,7 @@ docs/:
   development/state.md            — live state
   development/roadmap.md          — the port, then the post-port releases: 2.0.x (no API change), 2.1.x onward
   development/port-parity.md      — measured parity baselines and probes (M0 steps 8–9)
+  development/rust-test-ledger.md — every Rust test and its port (generated: scripts/rust_test_ledger.py)
   development/issues/             — upstream issue drafts for the maintainer to file
   benchmarks-rust-v-cyrius.md     — Rust vs Cyrius benchmark record
   adr/NNN-title.md                — architectural decision records (template.md)

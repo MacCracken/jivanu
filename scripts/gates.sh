@@ -64,6 +64,8 @@ PAT='digest|differs|missing' run python3 -I -B scripts/oracle/gen.py --digests .
 PAT='cells|differ|failed' run python3 -I -B scripts/oracle/probe_tables.py . --all-targets
 # The vendored primitives are kimiya 2.0.1's and pramana 2.0.1's, renamed (src/mathx*.cyr; ADR 006).
 PAT='vendor_mathx|stale|unverified' run python3 -I -B scripts/vendor_mathx.py . --check
+# The shortest-digit printer is impetus 2.0.0's JSON form, renamed, and the same code as rasayan's (src/fmtf.cyr; ADR 007).
+PAT='vendor_fmtf|stale|unverified|differs' run python3 -I -B scripts/vendor_fmtf.py . --check
 math_check() {
     cyrius build scripts/probes/p0_math.cyr build/p0_math || return 1
     ./build/p0_math > build/p0_math.out || return 1
@@ -146,9 +148,9 @@ PAT='.' TAILN=2 run cyrius deps --features chemistry --locked
 PAT='ok:|FAIL|error|passed|failed' TAILN=6 run cyrius audit
 
 # ── 5. The probes (M0 step 9) and parity bookkeeping (M1) ───────────────────────────────────────────────────────────
-# The M0 step 9 probes (scripts/probes/run.sh says what each checks): p1 on three targets, p3 against exact rationals,
-# p4 / p5 / p6 their own claims, p8's diagnostics exactly.
-PAT='probes:|FAILED|differ|identical|ok|mismatch' TAILN=12 run bash scripts/probes/run.sh --gate
+# The M0 step 9 probes (scripts/probes/run.sh says what each checks): p1 and p7 (JSON, M1 part 3) on three targets, p3
+# against exact rationals, p4 / p5 / p6 their own claims, p8's diagnostics exactly.
+PAT='probes:|FAILED|differ|identical|ok|mismatch' TAILN=15 run bash scripts/probes/run.sh --gate
 if [ -f scripts/surface_parity.py ]; then
     PAT='MISSING|STALE|UNKNOWN|surface parity' run python3 -I -B scripts/surface_parity.py .
 else

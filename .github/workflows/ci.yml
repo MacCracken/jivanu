@@ -69,6 +69,18 @@ jobs:
       - name: Vendored primitives current (src/mathx*.cyr; unverified without ../kimiya and ../pramana)
         run: python3 -I -B scripts/vendor_mathx.py . --check
 
+      - name: Vendored shortest-digit printer current (src/fmtf.cyr; unverified without ../impetus)
+        run: python3 -I -B scripts/vendor_fmtf.py . --check
+
+      - name: Surface parity (every public Rust item of a ported module has its jvn_ name)
+        run: python3 -I -B scripts/surface_parity.py .
+
+      - name: Rust-test ledger (every due Rust test is ported; the ledger is current)
+        run: python3 -I -B scripts/rust_test_ledger.py . --check
+
+      - name: Fuzz the readers of untrusted input (50,000 inputs, poisoned allocations, bounds checks)
+        run: cyrius fuzz --poison --bounds
+
       - name: Math check (M0 step 4; port-parity.md §0)
         run: |
           cyrius build scripts/probes/p0_math.cyr build/p0_math
@@ -172,7 +184,8 @@ jobs:
 
   probes:
     # The M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on three targets, the simplex against exact
-    # rationals, callbacks and buffers without heap growth, [lib.kimiya] against kimiya 1.2.0's formulas, the f64 traps.
+    # rationals, callbacks and buffers without heap growth, [lib.kimiya] against kimiya 1.2.0's formulas, JSON for every
+    # serde shape on three targets (p7, M1 part 3), the f64 traps.
     name: Probes
     runs-on: ubuntu-latest
     timeout-minutes: 20

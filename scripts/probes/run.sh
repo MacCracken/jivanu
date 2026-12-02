@@ -3,11 +3,11 @@
 # rasayan's scripts/probes/run.sh.
 #
 #   bash scripts/probes/run.sh            # every probe at its full size (p1 at 10^7 steps; p2 and p3 their recorded
-#                                         # runs, minutes), on x86_64 ELF, and p1 on aarch64 and PE
+#                                         # runs, minutes), on x86_64 ELF, and p1 and p7 on aarch64 and PE
 #   bash scripts/probes/run.sh --gate     # what scripts/gates.sh runs: the same checks, p1 at 10^6, p2 and p3 small
 #
 # The references are Python (rust-old/ read as text; nothing run in Rust): probe_u64.py (p1), probe_poisson.py (p2,
-# Python only), probe_lp.py (p3, Python only), probe_kimiya.py (p6). Checks:
+# Python only), probe_lp.py (p3, Python only), probe_kimiya.py (p6), probe_json.py (p7, M1 part 3). Checks:
 # - every probe builds on x86_64 with no warning line, except p8, which holds the f64 traps on purpose and must give
 #   exactly its 8 diagnostics, and p6, which may carry the compiler's 128 KiB static-data advisory (kimiya's and
 #   jivanu's copies of the correctly rounded tables together); p8's exponent-literal trap (-D P8_EXPONENT) must be a
@@ -16,6 +16,8 @@
 # - p3 (the simplex against exact rationals) must report no status mismatch beyond lp.rs's own tolerances;
 # - p4 (callbacks), p5 (trajectory buffers) check their own claims and exit 1 if one fails;
 # - p6 ([lib.kimiya], built with --features chemistry) must equal its reference on every line;
+# - p7 (every serde shape of the 34 types, written and read with src/json.cyr) must report 0 differing documents on
+#   x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time;
 # - p0 (the math check) runs in scripts/gates.sh's reference section.
 # Everything is written under build/ (gitignored), never /tmp.
 set -u
@@ -36,7 +38,7 @@ if [ "$GATE" = 1 ]; then
 fi
 
 # Every probe builds; only p8 warns, and exactly as often as it has diagnosed traps.
-for p in p1_u64_stream p4_callbacks p5_buffers p6_kimiya p8_f64_hygiene; do
+for p in p1_u64_stream p4_callbacks p5_buffers p6_kimiya p7_json p8_f64_hygiene; do
     feat=()
     [ "$p" = p6_kimiya ] && feat=(--features chemistry)
     if ! cyrius build "${feat[@]}" "scripts/probes/$p.cyr" "$OUT/$p" > "$OUT/$p.build" 2>&1; then
@@ -75,6 +77,24 @@ for t in elf aarch64 win; do
         echo "p1 ($t): 5 seeds x $N1 steps, identical to the reference"
     else
         FAILED+=("p1 ($t) differs from the reference")
+    fi
+done
+
+# p7: JSON — serde_json's documents for every serde shape, written and read back, on three targets.
+python3 -I -B scripts/probes/probe_json.py "$OUT/p7_docs.tsv" > "$OUT/p7.gen" || FAILED+=("p7 (probe_json.py)")
+for t in elf aarch64 win; do
+    case "$t" in
+        elf) exe="$OUT/p7_json"; runner=() ;;
+        aarch64) cyrius build --aarch64 scripts/probes/p7_json.cyr "$OUT/p7_a64" > /dev/null 2>&1; exe="$OUT/p7_a64"; runner=(qemu-aarch64) ;;
+        win) cyrius build --win scripts/probes/p7_json.cyr "$OUT/p7.exe" > /dev/null 2>&1; exe="$OUT/p7.exe"; runner=(wine) ;;
+    esac
+    "${runner[@]}" "$exe" 2>/dev/null | tr -d '\r' > "$OUT/p7.$t.out"
+    last=$(tail -1 "$OUT/p7.$t.out")
+    if echo "$last" | grep -qE '^p7: .*; 0 differ$'; then
+        echo "${last/p7:/p7 ($t):}"
+    else
+        grep -E 'differs' "$OUT/p7.$t.out" | head -5
+        FAILED+=("p7 ($t): ${last:-no summary}")
     fi
 done
 

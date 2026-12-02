@@ -187,7 +187,7 @@ The same results as rasayan's at 6.7.18: 8 diagnostics on the flagged traps; at 
 `0.0 - (+0)` is +0 where `-x` gives −0, a hex `const` keeps its bits in an f64; the exponent literal is a compile error.
 CLAUDE.md's f64 rules stand as written.
 
-### Probe 7: JSON — moved to M1's JSON part (the writers and the vendored printer it measures arrive there).
+### Probe 7: JSON — moved to M1's JSON part; run at M1 part 3 (§4c).
 
 ## 4. M1 Foundation
 
@@ -215,3 +215,35 @@ CLAUDE.md's f64 rules stand as written.
   stray writes landed in unused memory) and a standalone run matched by luck; the trajectory rows failed, their output
   buffer lying right after the table. Fixed to `work + j * n`. `tests/numerics.tcyr` now surrounds both tables with
   1,028 sentinel words; with the old offsets it fails, with the fix it passes.
+
+### 4c. Part 3: JSON, probe 7 and the ledgers (2026-12-02)
+
+- **The printer.** `src/fmtf.cyr` is impetus 2.0.0's `im_fmt_f64_json` closure (15 items), vendored by
+  `scripts/vendor_fmtf.py`, whose `--check` proves it is the pinned tag's text renamed and identical in code to
+  rasayan's copy (the one rasayan's probe 11 measured against serde_json 1.0.154). `src/json.cyr` holds rasayan's
+  writer and reader helpers renamed, plus jivanu's: `bool`, `Vec<u64>`, unit variants in both serde forms, newtype
+  variants. The error codec (`jvn_error_to_json`, `jvn_error_from_json`) is ADR 005 row 11.
+- **The golden rows** (`json.tsv`, 31,404, class A; ADR 007's amendment). Writers: 25,213 f64 texts (every power of
+  two and ten with neighbours, the integers to 1,000, 5,000 short decimals, 5,000 log-uniform, 6,000 bit patterns),
+  222 strings (every ASCII byte, multi-byte, escape mixtures), 355 u64, 600 i64, Vecs, bools, the four error
+  variants — every one **byte-identical** through src/json.cyr. Readers: 4,992 documents (every written text read
+  back, then each rule's edges: `-0`, `1e400`, `1e-400`, halfway decimals, integers past 2⁶³ and 2⁶⁴, leading zeros,
+  escapes and lone surrogates, raw control bytes, invalid UTF-8, trailing bytes) — every decision serde_json's but
+  71, each accepted against its note: 70 bayan reader limits (an integer outside i64 refuses the document: u64 58,
+  f64 7, Vec<f64> 2, Vec<u64> 2; an integer `-0` reads as +0: f64 1, i64 1, u64 1, Vec<f64> 1, Vec<u64> 1 — counted
+  in those) and 1 port-own error variant. The two models agree on every row; 9 of 9 planted mutations fail
+  `validate.py`.
+- **Probe 7** (`probe_json.py`, `p7_json.cyr`): 1,155 documents of jivanu's 34 serde types, their fields and variants
+  read from the spec's text — a typical value, the special values, 20 seeded and a u64-past-2⁶³ case per type, and
+  331 mutations (the sequence form, reordered fields, an unknown field, whitespace, the map form of a unit variant;
+  a missing, repeated or `null` field, a trailing comma, a short sequence, an unknown variant, a float for a u64, a
+  long tuple). **824 written byte-identical; on reading, 961 back bit for bit, 189 refused as serde_json refuses
+  them, 5 refused by ADR 007's reader limit; 0 differ** — the same line on x86_64 ELF, aarch64 (qemu) and PE (wine).
+  Five planted mutations of its input (a written byte, a decision either way, a leaf bit, a limit) each make it fail.
+- **Fuzzing**: `tests/jivanu.fcyr`, 50,000 seeded inputs through every reader and the error codec under
+  `cyrius fuzz --poison --bounds`: no out-of-range value accepted; 749 accepted error documents written and read back
+  to the same code.
+- **The ledgers**: `scripts/surface_parity.py` (error.rs's 9 public items have their names; rng.rs and lp.rs have
+  none; 286 items scheduled for M2–M7) and `scripts/rust_test_ledger.py` (393 Rust tests: error.rs's 7 and rng.rs's 7
+  ported, 379 at their milestones; `docs/development/rust-test-ledger.md`), both in the gates and CI.
+

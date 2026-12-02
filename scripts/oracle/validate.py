@@ -10,7 +10,9 @@ imports only the token codec (golden.py), and recomputes every output another wa
   fractions, so subnormal ties and exact results round as IEEE does — the case rasayan's mpfr_ref.py warns a
   fixed-precision decimal model gets wrong;
 - class A and B arithmetic: exact rationals (fractions) and bit-level IEEE rules, not Python's float operators;
-- constants: its own reading of rust-old/src's text, with its own completeness count.
+- constants: its own reading of rust-old/src's text, with its own completeness count;
+- json (serde_json's text and reading decisions): check_json.py — exact-fraction shortest digits, a byte-level
+  escaper and a hand-written RFC 8259 parser, sharing nothing with the emitter's model_json.py.
 It also fixes each function's class (a row's class may not be widened). Exit status 1 on any disagreement."""
 import math
 import struct
@@ -22,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import check_json  # noqa: E402  (model 2 of serde_json; see its docstring)
 import golden as g  # noqa: E402  (the token codec only)
 
 M64 = (1 << 64) - 1
@@ -44,6 +47,8 @@ CLASS = {
     "rng::Lcg::next_f64": "A", "rng::Lcg::poisson": "C", "rng::ln_factorial": "C",
     "hisab::num::rk4": "B", "hisab::num::rk4_trajectory": "B",
 }
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("f64", "String", "u64", "i64", "bool", "Vec<f64>", "Vec<u64>", "JivanuError")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -871,6 +876,11 @@ def main(argv):
             bad += check_rng(root, rows)
         if name == "numerics":
             bad += check_numerics(rows)
+        if name == "json":
+            n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
+            bad += b_json
+            print(f"  json: {n_json} rows against model 2; {lim} rows the port reads otherwise (ADR 007's reader "
+                  "limits), each named in its note")
         total_bad += bad
         print(f"{name}: {len(rows)} rows, {len(rows) - sum(v[1] for v in tally.values())} agree, {bad} disagree")
         for (fn, cls), (ok, ko) in sorted(tally.items()):

@@ -27,6 +27,8 @@ include "src/mathx_data.cyr"
 include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
 include "src/numerics.cyr"
@@ -63,6 +65,241 @@ fn _par_error(fp, fl): i64 {
         var t, v = _jvn_trajectory_capacity(_par_in(0));
         if (is_ok(t) == 1) { _par_got_i(v); } else { _par_got_err(v); }
         return 1;
+    }
+    return 0;
+}
+
+# ── json ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The byte length of the last _par_in_bytes result.
+var _par_bytes_n = 0;
+
+# Input token k, an `s:` token, as a fresh buffer of its decoded bytes (NUL bytes included), its length in
+# _par_bytes_n; 0 if the token is no `s:` token or an escape is malformed.
+fn _par_in_bytes(k): i64 {
+    var at = k * 8;
+    if (k >= _par_in_n || load64(_par_in_k + at) != 115) { return 0; }
+    var p = load64(_par_in_v + at);
+    var len = load64(_par_in_l + at);
+    var out = alloc(len + 1);
+    if (out == 0) { return 0; }
+    var n = 0;
+    var j = 0;
+    while (j < len) {
+        var c = load8(p + j);
+        if (c == 37) {
+            if (j + 2 >= len) { return 0; }
+            var hi = _par_hex_upper(load8(p + j + 1));
+            var lo = _par_hex_upper(load8(p + j + 2));
+            if (hi < 0 || lo < 0) { return 0; }
+            c = hi * 16 + lo;
+            j = j + 3;
+        } else {
+            j = j + 1;
+        }
+        store8(out + n, c);
+        n = n + 1;
+    }
+    _par_bytes_n = n;
+    return out;
+}
+
+# 1 if [p, p + len) starts with the C string `s`.
+#must_use
+fn _par_starts(p, len, s): i64 {
+    var n = strlen(s);
+    if (len < n) { return 0; }
+    return memeq(p, s, n);
+}
+
+# The error code whose variant name is [p, p + len), or -1.
+#must_use
+fn _par_error_code(p, len): i64 {
+    var code = JVN_ERR_INVALID_CONCENTRATION;
+    while (code <= JVN_ERR_DESERIALIZE) {
+        var name = jvn_error_name(code);
+        if (_par_eq(p, len, name) == 1) { return code; }
+        code = code + 1;
+    }
+    return 0 - 1;
+}
+
+# Appends the enum token "JivanuError.<Variant>" of error `code`.
+fn _par_got_error_value(code) {
+    var name = jvn_error_name(code);
+    var n = strlen(name);
+    var out = alloc(n + 13);
+    memcpy(out, "JivanuError.", 12);
+    memcpy(out + 12, name, n);
+    store8(out + 12 + n, 0);
+    _par_got_e(out);
+}
+
+# The json writer rows: one helper of src/json.cyr (or the error codec) into a fresh builder; its text is the output.
+fn _par_json_write(fp, fl): i64 {
+    var a = default_alloc();
+    var sb = str_builder_new();
+    var e = 0 - 2;
+    if (_par_eq(fp, fl, "serde_json::to_string<f64>") == 1) {
+        var x: f64 = _par_in(0);
+        e = _jvn_jw_f64(a, sb, x);
+    }
+    elif (_par_eq(fp, fl, "serde_json::to_string<String>") == 1) {
+        var sp = _par_in_bytes(0);
+        if (sp == 0) { return 0 - 1; }
+        e = _jvn_jw_str(a, sb, sp, _par_bytes_n);
+    }
+    elif (_par_eq(fp, fl, "serde_json::to_string<u64>") == 1) { e = _jvn_jw_u64(a, sb, _par_in(0)); }
+    elif (_par_eq(fp, fl, "serde_json::to_string<i64>") == 1) { e = _jvn_jw_i64(a, sb, _par_in(0)); }
+    elif (_par_eq(fp, fl, "serde_json::to_string<bool>") == 1) { e = _jvn_jw_bool(a, sb, _par_in(0)); }
+    elif (_par_eq(fp, fl, "serde_json::to_string<Vec<f64>>") == 1) {
+        var n = _par_in(0);
+        var buf = alloc(n * 8 + 8);
+        _par_in_f64s(0, buf);
+        e = _jvn_jw_f64_array(a, sb, buf, n);
+    }
+    elif (_par_eq(fp, fl, "serde_json::to_string<Vec<u64>>") == 1) {
+        var nu = _par_in(0);
+        var ubuf = alloc(nu * 8 + 8);
+        _par_in_f64s(0, ubuf);
+        e = _jvn_jw_u64_array(a, sb, ubuf, nu);
+    }
+    elif (_par_eq(fp, fl, "serde_json::to_string<JivanuError>") == 1) {
+        var tp = load64(_par_in_v);
+        var tl = load64(_par_in_l);
+        if (tl < 12 || _par_starts(tp, tl, "JivanuError.") == 0) { return 0 - 1; }
+        var code = _par_error_code(tp + 12, tl - 12);
+        var t, v = jvn_error_to_json_a(a, sb, code);
+        e = 0;
+        if (is_ok(t) == 0) { e = 0 - 1; }
+    }
+    if (e == 0 - 2) { return 0; }
+    if (e != 0) { return 0 - 1; }
+    _par_got_text(load64(sb), load64(sb + 8));
+    return 1;
+}
+
+# The json reader rows: the document's bytes through _jvn_jr_parse and one reader of src/json.cyr (or the error
+# codec); a refusal is `E:Deserialize`.
+fn _par_json_read(fp, fl): i64 {
+    var a = default_alloc();
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var bn = _par_bytes_n;
+    if (_par_eq(fp, fl, "serde_json::from_slice<JivanuError>") == 1) {
+        var t, code = jvn_error_from_json_a(a, bp, bn);
+        if (is_ok(t) == 1) { _par_got_error_value(code); } else { _par_got_err(code); }
+        return 1;
+    }
+    var v = _jvn_jr_parse(a, bp, bn);
+    var w = 0;
+    var ok = 0 - 1;
+    if (_par_eq(fp, fl, "serde_json::from_slice<f64>") == 1) {
+        ok = _jvn_jr_f64(v, &w);
+        if (ok == 1) { _par_got_f(w); }
+    }
+    elif (_par_eq(fp, fl, "serde_json::from_slice<u64>") == 1) {
+        ok = _jvn_jr_u64(v, &w);
+        if (ok == 1) { _par_got_i(w); }
+    }
+    elif (_par_eq(fp, fl, "serde_json::from_slice<i64>") == 1) {
+        ok = _jvn_jr_int(v, 0 - 9223372036854775807 - 1, 9223372036854775807, &w);
+        if (ok == 1) { _par_got_i(w); }
+    }
+    elif (_par_eq(fp, fl, "serde_json::from_slice<bool>") == 1) {
+        ok = _jvn_jr_bool(v, &w);
+        if (ok == 1) { _par_got_i(w); }
+    }
+    elif (_par_eq(fp, fl, "serde_json::from_slice<String>") == 1) {
+        var sn = 0;
+        ok = _jvn_jr_str(v, &w, &sn);
+        if (ok == 1) { _par_got_text(w, sn); }
+    }
+    elif (_par_starts(fp, fl, "serde_json::from_slice<Vec<") == 1) {
+        var floats = _par_eq(fp, fl, "serde_json::from_slice<Vec<f64>>");
+        var n = _jvn_jr_arr(v);
+        ok = 0;
+        if (n >= 0) {
+            var buf = alloc(n * 8 + 8);
+            if (floats == 1) { ok = _jvn_jr_f64_array(v, buf, n); } else { ok = _jvn_jr_u64_array(v, buf, n); }
+            if (ok == 1) {
+                _par_got_seq(n);
+                var k = 0;
+                while (k < n) {
+                    if (floats == 1) { _par_got_f(load64(buf + k * 8)); } else { _par_got_i(load64(buf + k * 8)); }
+                    k = k + 1;
+                }
+            }
+        }
+    }
+    if (ok == 0 - 1) { return 0; }
+    if (ok == 0) { _par_got_err(JVN_ERR_DESERIALIZE); }
+    return 1;
+}
+
+# The json rows (ADR 007): writers give the document text, readers the value or `E:Deserialize`.
+fn _par_json(fp, fl): i64 {
+    if (_par_starts(fp, fl, "serde_json::to_string<") == 1) { return _par_json_write(fp, fl); }
+    if (_par_starts(fp, fl, "serde_json::from_slice<") == 1) { return _par_json_read(fp, fl); }
+    return 0;
+}
+
+# The got list as golden wire text (`f:3ff0000000000000 i:0 E:Deserialize`), in a fresh builder.
+fn _par_got_wire(): i64 {
+    var sb = str_builder_new();
+    var k = 0;
+    while (k < _par_got_n) {
+        if (k > 0) { str_builder_putc(sb, 32); }
+        var kind = load64(_par_got_k + k * 8);
+        var v = load64(_par_got_v + k * 8);
+        var l = load64(_par_got_l + k * 8);
+        str_builder_putc(sb, kind);
+        str_builder_putc(sb, 58);
+        if (kind == 102) {
+            var j = 0;
+            while (j < 16) {
+                var d = (v >> (60 - 4 * j)) & 15;
+                if (d < 10) { str_builder_putc(sb, 48 + d); } else { str_builder_putc(sb, 87 + d); }
+                j = j + 1;
+            }
+        } elif (kind == 105 || kind == 118) {
+            str_builder_add_int(sb, v);
+        } else {
+            var c = 0;
+            while (c < l) {
+                str_builder_putc(sb, load8(v + c));
+                c = c + 1;
+            }
+        }
+        k = k + 1;
+    }
+    return sb;
+}
+
+# The ADR a json reader row's note names for a reading the port gives on purpose — `[ADR 007 reader limit: the port
+# reads <tokens>]` (bayan's filed limits) or `[ADR 005 row 11: the port reads <tokens>]` (the port's own error
+# variants) — accepted when, and only when, the port gave exactly those tokens: 7, 5, or 0.
+#must_use
+fn _par_json_mapped(fp, fl): i64 {
+    if (_par_starts(fp, fl, "serde_json::from_slice<") == 0) { return 0; }
+    var adr = 7;
+    while (adr > 0) {
+        var mark = "[ADR 007 reader limit: the port reads ";
+        if (adr == 5) { mark = "[ADR 005 row 11: the port reads "; }
+        var ml = strlen(mark);
+        var i = 0;
+        while (i + ml <= _par_note_l) {
+            if (memeq(_par_note_p + i, mark, ml) == 1) {
+                var s = _par_note_p + i + ml;
+                var e = 0;
+                while (i + ml + e < _par_note_l && load8(s + e) != 93) { e = e + 1; }
+                var sb = _par_got_wire();
+                if (load64(sb + 8) == e && memeq(load64(sb), s, e) == 1) { return adr; }
+                return 0;
+            }
+            i = i + 1;
+        }
+        adr = adr - 2;
     }
     return 0;
 }
@@ -385,6 +622,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "error") == 1) { return _par_error(fp, fl); }
     if (_par_eq(mp, ml, "rng") == 1) { return _par_rng(fp, fl); }
     if (_par_eq(mp, ml, "numerics") == 1) { return _par_numerics(fp, fl); }
+    if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     return 0;
 }
 
@@ -394,15 +632,17 @@ fn _par_c_bound(fp, fl): i64 {
     return 0;
 }
 
-# No ADR 005 row accepts a divergent row yet.
+# The ADR accepting a divergent row: on json reader rows, ADR 007's reader limits and ADR 005 row 11's own error
+# variants, each checked against its note's tokens.
 #must_use
 fn _par_accepted(fp, fl, ip, il): i64 {
-    return 0;
+    return _par_json_mapped(fp, fl);
 }
 
-# No accepted rows, so none is quiet.
+# ADR 007's reader-limit rows are counted, not printed one by one (scripts/oracle/validate.py lists them).
 #must_use
 fn _par_accepted_quiet(adr): i64 {
+    if (adr == 7) { return 1; }
     return 0;
 }
 

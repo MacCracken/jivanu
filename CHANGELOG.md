@@ -30,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   targets); Rust's f64 and u64 semantics (`src/f64.cyr`, `src/u64.cyr`).
 - M1 part 2: the seeded generator and Poisson samplers (`src/rng.cyr`; every golden draw reproduced) and hisab
   1.4.0's RK4 over a system (`src/numerics.cyr`; 1,245 golden rows on jivanu's right-hand sides at 0 ulp).
+- M1 part 3 (M1 done): JSON byte-identical to serde_json ([ADR 007](docs/adr/007-serde-compatible-json.md) and its
+  amendment) — the shortest-digit printer vendored from impetus 2.0.0 (`src/fmtf.cyr`, the same code as rasayan's),
+  the writer and reader helpers (`src/json.cyr`, readers on bayan), and `JivanuError`'s codec
+  (`jvn_error_to_json` / `jvn_error_from_json`; ADR 005 row 11). A golden `json.tsv` of 31,404 rows checked by two
+  independent Python models, probe 7 (1,155 documents of all 34 serde types, identical on three targets), a fuzz
+  harness for the readers, error.rs's two serde tests; surface parity and the Rust-test ledger
+  (`docs/development/rust-test-ledger.md`) gated in `scripts/gates.sh` and CI.
 
 ## [1.1.0] - 2026-11-20
 
