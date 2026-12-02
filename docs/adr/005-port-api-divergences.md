@@ -1,0 +1,45 @@
+# ADR 005: API divergences of the Cyrius port
+
+## Status
+
+Accepted (2026-12-02, with ADR 004). **Append-only**: each milestone adds the rows it finds; a row is never
+renumbered or removed.
+
+## Context
+
+The Cyrius port reproduces jivanu 1.1.0's functionality (ADR 004, P1–P2), but some of its API cannot or should not
+keep Rust's shape: Cyrius has no `String`-carrying error enum, no generics over closures, one global namespace, no
+`cfg` features, a bump allocator without free, and no unsigned 64-bit operators. Where the spec is wrong, the port
+does it right rather than copying the defect. Each difference needs one place that says what changed, why, and how
+the golden rows compare it, so consumers (bhava, kiran) can migrate and reviewers can tell a divergence from a bug.
+
+## Decision
+
+Every observable difference between jivanu 1.1.0 and the Cyrius 2.0 is a row here; the migration guide
+(`docs/guides/migration-2.0.md`, M8) is written from these rows.
+
+| # | Rust 1.1.0 | Cyrius 2.0 | Golden comparison | Since |
+|---|---|---|---|---|
+| 1 | `JivanuError` (`InvalidConcentration`, `InvalidRate`, `SimulationFailed`, `ComputationError`, each with a `String`) and thiserror's Display text | `JVN_ERR_*` codes in a value-form `Result`, append-only: `JVN_ERR_INVALID_CONCENTRATION` = 1, `JVN_ERR_INVALID_RATE` = 2, `JVN_ERR_SIMULATION_FAILED` = 3, `JVN_ERR_COMPUTATION` = 4, then the port's own (`JVN_ERR_BUFFER_TOO_SMALL`, `JVN_ERR_OUT_OF_MEMORY`, `JVN_ERR_DESERIALIZE`, numbered as they land); `jvn_error_name` / `jvn_error_message` | the code, class A; message text not compared | plan §3.3 |
+| 2 | the `hisab` feature switches 8 functions (`competition_step`, `n_strain_competition_step`, `sir_step`, `seir_step`, `sirs_step`, `sir_trajectory`, `seir_trajectory`, `two_compartment_step`) from Euler to RK4 | the `jvn_` names stay Euler; `jvn_*_rk4` twins are hisab 1.4.0's RK4, in every bundle (P6) | each twin against its own rows | P6 |
+| 3 | closures: `impl Fn(&[u64]) -> Vec<f64>` (propensities), `impl Fn(f64) -> Result<f64>` (`concentration_at`) | a function pointer plus a context pointer, called through `callptr`; propensities are written into a caller buffer of one f64 per reaction | the call sequence and every output, per class | P12 |
+| 4 | `Vec<…>` and `String` results (trajectories, time-kill points, Gillespie events, FVA ranges, `net_production`, `translate_orf`, `reverse_complement`, the network's metabolite names) | caller buffers with the count in `Ok(count)` and `JVN_ERR_BUFFER_TOO_SMALL`, or arena handles; trajectories as flat rows; strings as (ptr, len) bytes | element-wise, per class | P12 |
+| 5 | `Option<f64>` (`regrowth_time`) | a presence flag and an out-pointer | presence class A, value per class | plan §3.3 |
+| 6 | `#[non_exhaustive]` enums (14) | integer enums with explicit `JVN_*` values, append-only; JSON keeps serde's variant names | class A | P8 |
+| 7 | seeded Poisson streams drawn with glibc's `ln` / `sqrt` | streams drawn with correctly rounded primitives; a PTRS accept/reject decision can differ where glibc misrounds. M0 probe 2 counts them; the count and the affected λ ranges are entered here | class A against the accurate model | P11 |
+| 8 | the deprecated no-op features `logging` and `pramana` | not carried | — | P1 |
+| 9 | `trajectory_capacity`'s `isize::MAX / 64` step limit is the only allocation guard; Rust aborts on an allocation failure below it | the same limit and error (`JVN_ERR_COMPUTATION`); an allocation that fails below it returns `JVN_ERR_OUT_OF_MEMORY` instead of aborting | the limit's code class A | plan §2.12 |
+
+## Consequences
+
+- **Positive** — one list of every change for consumers and reviewers; a row is required before a golden row may
+  differ from a straightforward reading of the spec.
+- **Negative** — bhava and kiran must adapt to rows 1–5 when they move to 2.0.
+- **Neutral** — rows are added as milestones find them (expected: per-type buffer sizes, out-pointer layouts).
+
+## Alternatives considered
+
+- **Keep Rust's API shape everywhere** (strings in errors, allocated results, closures): not expressible without
+  per-call heap allocation that never frees, and Cyrius closures mistype captured f64s.
+- **Record divergences only in the migration guide**: a guide is written once at the end; reviewers need the rule
+  while porting.

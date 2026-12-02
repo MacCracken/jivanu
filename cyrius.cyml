@@ -1,0 +1,17 @@
+[package]
+name = "jivanu"
+version = "${file:VERSION}"
+description = "Jivanu — microbiology engine: growth kinetics, metabolism and flux balance, genetics, epidemiology, pharmacokinetics, resistance, stochastic simulation"
+license = "GPL-3.0-only"
+language = "cyrius"
+cyrius = "6.7.18"
+
+[build]
+entry = "src/main.cyr"
+output = "build/jivanu"
+
+[deps]
+stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args"]
+
+[test]
+stdlib = ["assert", "bench"]

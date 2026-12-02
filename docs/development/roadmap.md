@@ -1,16 +1,45 @@
 # Roadmap
 
-## Post-v1.0
+> Sequencing: what ships, in what order. Live state is in [`state.md`](state.md); the port's detail, decisions
+> and tracking are in the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md).
 
-### v1.1–v1.2: High Value Extensions
-- ~~Exact LP-based FBA/FVA~~ (done in 1.1.0: dense two-phase simplex)
+## 2.0.0 — the Cyrius port (in progress)
+
+jivanu 1.1.0 is the last Rust release and the port's functional spec (`rust-old/`). 2.0.0 is the same library in
+Cyrius: every module, both integrators, the kimiya bridges, every test and benchmark, against an accuracy reference
+with no Rust in the tooling (ADR 004).
+
+| Milestone | Scope | Status |
+|---|---|---|
+| M0 | Prep and scaffold: the frozen spec, `cyrius port`, ADRs 004–007, the manifest and CI, the Python + MPFR oracle, the parity harness, the three-target baselines, the probes | in progress |
+| M1 | Foundation: errors, correctly rounded primitives, JSON, the RK4 transcription, the LCG and Poisson samplers, constants | |
+| M2 | Growth, biofilm, taxonomy | |
+| M3 | Metabolism and the simplex (FBA/FVA) | |
+| M4 | Genetics | |
+| M5 | Epidemiology, pharmacokinetics, resistance | |
+| M6 | Stochastic simulation | |
+| M7 | Bridges, with `[lib.kimiya]` | |
+| M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | |
+
+## After 2.0.0
+
+### 2.0.x — no API change
+
+- Retire `rust-old/` (the maintainer deletes it); bhava and kiran move to 2.0.
+- File the upstream drafts in `issues/`; switch to a shared correctly rounded math module or hisab's system
+  integrators when they ship (port plan §8).
+- Performance and documentation.
+
+### 2.1.x onward — the feature roadmap (carried from 1.x; Cyrius only)
+
+**High-value extensions**
 - Genome-scale FBA (1000+ reactions, sparse matrices / revised simplex)
 - Dynamic FBA (dFBA) — coupled FBA + ODE
 - Gene-reaction rules (GPR) and gene essentiality screens
-- SBML Level 3 import/export (feature-gated)
+- SBML Level 3 import/export (profile-gated)
 - Diauxic growth / substrate switching
 
-### v1.3+: Advanced / Specialized
+**Advanced / specialized**
 - Spatial reaction-diffusion (lattice-based, for biofilm modeling)
 - Agent-based individual cell modeling
 - Gene regulatory networks (Hill-based transcription)
@@ -21,3 +50,7 @@
 - Antimicrobial resistance evolution (within-host PK/PD → between-host epi)
 - Chemical Langevin equation
 - Whole-cell modeling components (macromolecular budgets, growth laws)
+
+### Done in 1.x (Rust)
+
+- Exact LP-based FBA/FVA (1.1.0: dense two-phase simplex)

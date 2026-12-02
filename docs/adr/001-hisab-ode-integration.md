@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted
+Accepted for 1.x. **Superseded for 2.0 by [004](004-cyrius-port-accuracy-reference.md) (P6)** (2026-12-02): the
+Cyrius port builds both integrators into every bundle — the Rust-named functions keep forward Euler and `jvn_*_rk4`
+twins give this ADR's RK4 — with hisab 1.4.0's `rk4` transcribed instead of a hisab dependency, because a feature
+that swaps function bodies is unsafe in Cyrius's single global namespace.
 
 ## Context
 

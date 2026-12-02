@@ -17,8 +17,8 @@
 > issues, and the sibling ports' code.
 >
 > 🟡 **Status:** planned 2026-12-02. The maintainer **accepted P1–P12** (§0.2) the same day ("Accept all");
-> [ADR 004](../adr/004-cyrius-port-accuracy-reference.md) records them. **Next: M0 part 1** (steps 0–2), after this
-> plan and ADR 004 are committed.
+> [ADR 004](../adr/004-cyrius-port-accuracy-reference.md) records them, with ADRs 005–007. **M0 part 1 is done**
+> (steps 0–2, 2026-12-02); next: M0 part 2 (steps 3–5).
 
 | Thing | Value | Source |
 |---|---|---|
@@ -27,9 +27,9 @@
 | Correctness baseline | the 1.1.0 P(-1) audit: exact LP-based FBA/FVA (dense two-phase simplex), five panics turned into errors, glycine's average mass, PTRS Poisson for λ ≥ 30, trapezoidal time-kill, Gompertz at n_max = n0, oral PK at k_a = k_e, `steps = 0` trajectories | `CHANGELOG.md` 1.1.0 |
 | Cyrius toolchain | **6.7.18** (installed, latest; kimiya, rasayan, pramana and vidya all pin it) | `cyrius/VERSION`, `~/.cyrius/current` |
 | Cyrius libraries | stdlib `math`, `result`, `vec`, `fnptr`, `alloc`, `str`/`string`/`fmt`, `overflow`, **bayan** (JSON reads); vendored: correctly rounded primitives (P5), the shortest-digit printer `fmtf` (P9), hisab 1.4.0's RK4 (P6); optional **kimiya 2.0.1** (P7) | `~/.cyrius/lib`, sibling repos |
-| Spec's math | Rust std → glibc: `exp` (14 call sites), `ln` (15), `exp_m1` (1), `ln_1p` (1), `powf` (1), `powi` (2), `sqrt` (1), `floor` (1); `min`/`max`/`clamp` (3/46/5, NaN semantics load-bearing); `is_finite`/`is_nan` (8/2); `abs` (10); `.sum()` (2, folds from −0.0); f64 → u64 casts (2). No trig, no `mul_add` | `grep` of non-test `src/` |
+| Spec's math | Rust std → glibc: `exp` (14 call sites), `ln` (15), `exp_m1` (1), `ln_1p` (1), `powf` (1), `powi` (2), `sqrt` (1), `floor` (1); `min`/`max`/`clamp` (3/46/5, NaN semantics load-bearing); `is_finite`/`is_nan` (8/2); `abs` (10); `.sum()` (2, folds from −0.0); f64 → u64 casts (2). No trig, no `mul_add`. Through kimiya 1.2.0 (`[lib.kimiya]`): `exp` (Arrhenius), `log10` (pH) | `grep` of non-test `src/`; `rust-old/spec/` |
 | Spec's dependencies | **hisab 1.4.0** `num::rk4` / `num::rk4_trajectory` (8 call sites: growth 2, epidemiology 5, pharmacokinetics 1); **kimiya 1.2.0** `arrhenius_rate`, `ph_from_h_concentration`, `kinetics::half_life_first_order` (4 call sites, `bridge`) | `Cargo.lock`, `src/` |
-| Dependents | **bhava** (Rust; optional `microbiology` feature → `dep:jivanu`). `CLAUDE.md` also names sangha and kiran/joshua; no local repo depends on jivanu. crates.io reverse dependencies checked at M0 step 0. **No Cyrius consumer yet.** | `~/Repos/*/Cargo.toml` |
+| Dependents | crates.io (M0 step 0, 2026-12-02): **bhava 2.0.0** (`jivanu = "^1"`, optional; its `microbiology` feature) and **kiran 1.0.0** (`"^1.0"`, optional). `CLAUDE.md` also names sangha and joshua (no dependency found). **No Cyrius consumer yet.** | crates.io reverse dependencies, `~/Repos/*/Cargo.toml` |
 | Benchmarks | 27 criterion benchmarks; the Rust column is 1.1.0's recorded run (2026-11-19, rustc 1.100.0, this host) — never rerun | `bench-history.csv`, `benchmarks.md` |
 | Target | jivanu **2.0.0**, Cyrius | this document |
 
@@ -156,8 +156,8 @@
     - `field-store-of-struct-call-copies-a-field-argument` → bind calls to locals before storing into a field;
     - `no-scoped-allocator-for-alloc`, `vec-keeps-outgrown-buffer-and-aborts` → caller buffers, no per-step allocation;
     - `closure-captured-f64-is-untyped-in-arithmetic` → P12;
-    - `exponent-literal-diagnostic-never-says-exponent` → no `1e-9` literals: generated constants as hex bit patterns
-      with the decimal in a comment;
+    - `exponent-literal-diagnostic-never-says-exponent` → no `1e-9` literals: generated constants write decimals
+      positionally (literals are correctly rounded), never hex in a `const` (an integer; rasayan probe 12);
     - `f64-truth-test-is-not-diagnosed` → never `if (x)` on an f64;
     - `must-use-warns-on-question-mark-propagation` → write `?` out where `#must_use` is on (rasayan M1);
     - `inline-refuses-small-numeric-helpers` → expect slower helpers; measure, never gate on speed;
@@ -392,7 +392,7 @@ LCG and the waiting-time path on a single reaction before the general SSA.
 |---|---|
 | plain-data structs with pub fields (`*State`, `*Params`, `FbaResult`, `TimeKillPoint`, …) | Cyrius structs with typed `f64` fields; passed as `*T`; built only in declarations (struct literals are declaration initialisers) |
 | f64 arithmetic | typed `f64` locals; the left operand decides the operation, so `2.0 * x`, `0.0 - x` or `-x`, never `2 * x`; values read from `vec` or a `Result` bound to a `: f64` local first |
-| f64 literals with exponents (`1e-9`, `1e-7`) | decimals spelled out or hex bit patterns (`0x3E112E0BE826D695` = 1e-9); generated constants carry both |
+| f64 literals with exponents (`1e-9`, `1e-7`) | decimals written out positionally (`0.000000001`; literals are correctly rounded); never hex in a `const`, which is an integer that keeps its bits in an f64 slot |
 | `#[non_exhaustive]` enums | `enum` with explicit `JVN_*` values, append-only; `match` with an `_ =>` arm |
 | `Result<T, JivanuError>`, `?` | value-form `Result` (`Ok(v)` / `Err(JVN_ERR_*)`, bound as `var t, v = f();`); wide payloads by out-pointer |
 | `Option<f64>` | presence flag + out-pointer |
@@ -431,7 +431,7 @@ dynamic FBA, gene–reaction rules and essentiality screens, SBML import/export,
 
 | Milestone | Status | Golden rows | Reference tests | Benches | Notes |
 |---|---|---|---|---|---|
-| M0 Prep + scaffold | ⬜ next (P1–P12 accepted 2026-12-02, ADR 004) | — | — | Rust record: 27 (1.1.0, 2026-11-19) | |
+| M0 Prep + scaffold | 🟡 part 1 done 2026-12-02 (steps 0–2): tag `1.1.0` = `3261a0b`; hisab 1.4.0 and kimiya 1.2.0 text in `rust-old/spec/`; reverse dependencies bhava 2.0.0 and kiran 1.0.0 (optional); `cyrius port .` (6.7.18) moved 8,839 lines of Rust to `rust-old/`, plus `clippy.toml`, the Rust scripts, overview, workflows and README by hand; `rust-old/Cargo.lock` tracked; `CLAUDE.md`, roadmap, `state.md`, the ADR index restored or rewritten; manifest version and `[test] stdlib` repaired; stubs documented; ADRs 005–007; 001 superseded, 002 amended. Next: part 2 (steps 3–5) | — | — | Rust record: 27 (1.1.0, 2026-11-19) | the scaffold also overwrote `docs/adr/README.md`, which the upstream issue doesn't list: addendum drafted in `docs/development/issues/` (step 10 files the rest) |
 | M1 Foundation | ⬜ | | 14 (error 7, rng 7) | | |
 | M2 Growth | ⬜ | | 86 unit + their integration/validation | | |
 | M3 Metabolism | ⬜ | | 59 unit + … | | |

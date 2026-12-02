@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **jivanu is being ported to Cyrius** (2.0.0); the plan of record is
+  [`docs/development/jivanu-port-plan.md`](docs/development/jivanu-port-plan.md), its decisions in
+  [ADR 004](docs/adr/004-cyrius-port-accuracy-reference.md) and ADRs 005–007. The Rust crate 1.1.0 is frozen in
+  `rust-old/` as the functional spec (read as text, never run), with the hisab 1.4.0 and kimiya 1.2.0 source it
+  called in `rust-old/spec/`. M0 part 1: the `cyrius port` scaffold on Cyrius 6.7.18, with `CLAUDE.md`, the
+  roadmap, `state.md` and the ADR index restored.
+
 ## [1.1.0] - 2026-11-20
 
 Toolchain and dependency refresh plus a P(-1) audit: correctness repairs,

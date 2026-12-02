@@ -1,0 +1,61 @@
+# ADR 006: Correct rounding and fixed accuracy bounds
+
+## Status
+
+Accepted (2026-12-02, with ADR 004: P3, P4, P5). The bounds table is filled as M0 and M1–M7 measure each area; a
+bound, once entered, may only tighten.
+
+## Context
+
+jivanu 1.1.0's transcendentals come from glibc through Rust std: `exp` (14 call sites), `ln` (15), `exp_m1` (1),
+`ln_1p` (1), `powf` (1), and `log10` through kimiya 1.2.0's `ph_from_h_concentration`. glibc is not correctly rounded
+everywhere. The Cyrius stdlib's `f64_exp` / `f64_ln` are within 1 ulp but not correctly rounded and differ by target
+(x87 on x86_64, a polyfill on aarch64); ganita's `expm1` / `log1p` are private fdlibm ports (`_gn_*`, ~0.87 ulp); the
+stdlib has no public `is_nan` / `is_finite`, and its `f64_min` / `f64_max` differ from Rust on NaN. The maintainer's
+standing policy across the ports (kimiya ADR 0006, rasayan ADRs 0003/0005, pramana ADR 009) is to be better than
+glibc and identical on every target.
+
+A golden row's value is the source's algorithm evaluated accurately; for an approximate algorithm (forward Euler,
+RK4, the simplex, the samplers) that value is not the mathematical answer, so accuracy also needs references that
+bound the algorithm itself.
+
+## Decision
+
+1. **Every transcendental primitive jivanu calls is correctly rounded and target-independent**: private
+   `_jvn_cr_exp`, `_jvn_cr_expm1`, `_jvn_cr_ln`, `_jvn_cr_pow` vendored from rasayan's `src/mathx.cyr` (kimiya →
+   ushma lineage) and `_jvn_cr_log1p` from pramana's `src/crmath_ext.cyr`, unless the stdlib or ganita hosts a shared
+   correctly rounded set at the pin (checked at M1; port plan §8). `f64_sqrt` and `f64_floor` are the exact builtins.
+   `_jvn_min`, `_jvn_max`, `_jvn_clamp`, `_jvn_is_finite`, `_jvn_is_nan` and `_jvn_powi` reproduce Rust's semantics
+   exactly. `[lib.kimiya]`'s `log10` is kimiya 2.0.1's own correctly rounded primitive.
+2. **Golden values are accurate**: the source's operation order in binary64 with MPFR primitives. There is no
+   "accepted misrounding" class; a port value equal to glibc's misrounded value is a failure.
+3. **Class C is compared at 0 ulp** against those values, on x86_64 ELF, x86_64 PE and aarch64.
+4. **Functional parity is unchanged**: results, error codes, check order and branches follow the spec; where a
+   correctly rounded primitive changes a branch (a PTRS decision, a guard at a threshold), the accurate evaluation
+   takes the other branch and so must the port (ADR 005 row 7).
+5. **Accuracy references with fixed bounds** (port plan §5.1), each measured, then entered below:
+
+| Area | Reference | Bound | Measured |
+|---|---|---|---|
+| FBA status | exact rational simplex / vertex enumeration (`exact_lp.py`) | identical | M0 probe 3 |
+| FBA objective, feasibility (Sv, bounds) | exact rational | pending | M0 probe 3 |
+| FVA endpoints | exact rational min/max under the exact optimum constraint | pending | M3 |
+| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves) | mpmath, 60 digits, on the exact formula | pending, per function, in ulp | M2–M5 |
+| Euler / RK4 trajectories | mpmath ODE solutions (logistic, two-compartment, SIR final size) | observed order 1 / 4; global error per model | M2, M5 |
+| Poisson samplers, SSA | exact pmf; analytic pure-death mean | goodness of fit at fixed seeds; moments | M1, M6 |
+| Literature values | `tests/validation.rs` | as the Rust tests | every milestone |
+
+## Consequences
+
+- **Positive** — results are the best binary64 can hold and identical on every target; the references show the
+  algorithms are right, not only reproduced.
+- **Negative** — jivanu carries a private copy of the primitives (the sixth across the ports) until upstream hosts a
+  shared set; correctly rounded primitives cost more than the stdlib's (measured, not gated).
+- **Neutral** — M0 probe 2 measures how often accurate primitives change a seeded stream.
+
+## Alternatives considered
+
+- **Stdlib polyfills (≤ 1 ulp)**: not correctly rounded, target-dependent for exp/ln, and no public expm1/log1p.
+- **glibc's bits**: target-dependent and knowingly wrong in the last place; also requires running the spec.
+- **Golden rows only, no independent references** (rasayan): a misreading shared by the Python model and the port
+  would pass.

@@ -38,3 +38,10 @@ works with zero optional dependencies.
 dependency, along with `tracing`/`tracing-subscriber` (`logging`). Both
 feature names remain as empty, deprecated features so downstream
 `features = [...]` lists keep compiling; they can be removed in 2.0.
+
+## Update (2.0, the Cyrius port) — amended by [004](004-cyrius-port-accuracy-reference.md)
+
+Cyrius has no feature-gated code, only optional dependencies and additive bundle profiles (P6, P7):
+`hisab` becomes `jvn_*_rk4` twins in every bundle, with hisab 1.4.0's RK4 transcribed (no dependency);
+`kimiya` becomes the additive `[lib.kimiya]` profile on an optional `[deps.kimiya]` (kimiya 2.0.1);
+`full` maps to `[lib.kimiya]`; `std` has no Cyrius counterpart; `logging` and `pramana` are not carried.
