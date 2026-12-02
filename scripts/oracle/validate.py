@@ -52,6 +52,14 @@ CLASS.update({f"growth::{fn}": "B" for fn in (
     "cardinal_ph", "maintenance_substrate_rate", "apparent_yield", "tilman_r_star", "cross_feeding_growth",
     "multi_species_chemostat")})
 CLASS.update({f"growth::{fn}": "C" for fn in ("exponential_growth", "logistic_growth", "baranyi_roberts", "gompertz")})
+CLASS.update({f"enum {e}": "A" for e in ("Domain", "GramStain", "CellShape", "OxygenRequirement")})
+CLASS.update({f"{t_}::{m_}": "A" for t_, m_ in (
+    ("Domain", "is_eukaryotic"), ("Domain", "is_prokaryotic"), ("GramStain", "has_outer_membrane"),
+    ("CellShape", "is_elongated"), ("OxygenRequirement", "tolerates_oxygen"),
+    ("OxygenRequirement", "tolerates_anaerobic"), ("MicrobialProfile", "beta_lactam_susceptible"),
+    ("MicrobialProfile", "can_form_endospores"), ("MicrobialProfile", "likely_motile"))})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("Domain", "GramStain", "CellShape", "OxygenRequirement", "MicrobialProfile")})
 CLASS.update({"biofilm::quorum_sensing": "A", "biofilm::diffusion_through_matrix": "B", "biofilm::attachment_rate": "B",
               "enum BiofilmStage": "A", "serde_json::to_string<BiofilmStage>": "A",
               "serde_json::from_slice<BiofilmStage>": "A"})
@@ -1331,6 +1339,110 @@ def _gr_gillespie(root, ins, outs):
         return False
     return all(same_f(outs[1 + 2 * i], tm) and outs[2 + 2 * i] == f"i:{pop}" for i, (tm, pop) in enumerate(ev))
 
+
+# ── taxonomy (M2 part 3): the predicates re-read from the source, token by token ──
+
+def taxonomy_predicates(root):
+    """{(type, method): [(field or None, {variants})]}: each `-> bool` method's body split on `&&`, each term's
+    subject (`self` or `self.<field>`) and the `::<Variant>` names in it — a token reading, apart from the emitter's."""
+    text = (root / "rust-old" / "src" / "taxonomy.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+    text = "\n".join(l.split("//")[0] for l in text.split("\n"))
+    out, ty = {}, None
+    pos = 0
+    while True:
+        i = text.find("fn ", pos)
+        if i < 0:
+            return out
+        head = text[text.rfind("\nimpl ", 0, i) + 6:].split()[0]
+        name = text[i + 3:text.index("(", i)]
+        open_ = text.index("{", i)
+        depth, k = 0, open_
+        while True:
+            depth += {"{": 1, "}": -1}.get(text[k], 0)
+            if depth == 0:
+                break
+            k += 1
+        sig, body = text[i:open_], text[open_ + 1:k]
+        pos = k
+        if "-> bool" not in sig:
+            continue
+        terms = []
+        for term in body.split("&&"):
+            field = term.split("self.", 1)[1].split(",")[0].strip() if "self." in term else None
+            variants = {tok.split("::")[1] for tok in term.replace("|", " ").replace(")", " ").split() if "::" in tok}
+            terms.append((field, variants))
+        out[(head, name)] = terms
+
+
+def check_taxonomy(root, rows):
+    enums = module_enums(root, "taxonomy")
+    preds = taxonomy_predicates(root)
+    structs = {}
+    lines = (root / "rust-old" / "src" / "taxonomy.rs").read_text(encoding="utf-8").split("\n")
+    k = lines.index("pub struct MicrobialProfile {")
+    fields = []
+    for l in lines[k + 1:]:
+        if l.startswith("}"):
+            break
+        s = l.strip()
+        if s.startswith("pub "):
+            f, ty = s[4:].rstrip(",").split(": ")
+            fields.append((f, ty))
+    kinds = [(f, ("enum", ty, enums[ty])) for f, ty in fields]
+    notes = {}
+    for line in (root / "tests" / "golden" / "taxonomy.tsv").read_text(encoding="utf-8").split("\n"):
+        c = line.split("\t")
+        if len(c) == 5 and c[0] == "serde_json::from_slice<MicrobialProfile>":
+            notes[tuple(c[2].split(" "))] = c[4]
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn.startswith("enum "):
+            ok = outs == ["s:" + enums[fn[5:]][tok_i(ins[0])]]
+        elif fn.startswith("serde_json::to_string<"):
+            ty = fn[len("serde_json::to_string<"):-1]
+            vals = [x.split(".", 1)[1] for x in ins]
+            if ty == "MicrobialProfile":
+                doc = b"{" + b",".join(check_json.text_str(f.encode()) + b":" + check_json.text_str(v.encode())
+                                       for (f, _), v in zip(fields, vals)) + b"}"
+            else:
+                doc = check_json.text_str(vals[0].encode())
+            ok = outs == ["s:" + g.pct_bytes(doc)]
+        elif fn.startswith("serde_json::from_slice<"):
+            ty = fn[len("serde_json::from_slice<"):-1]
+            doc = check_json.unpct(ins[0][2:])
+            if ty == "MicrobialProfile":
+                serde = check_json.read_struct(kinds, doc, False)
+                port = check_json.read_struct(kinds, doc, True)
+                m = check_json.MARK.search(notes.get(tuple(ins), ""))
+                ok = outs == serde and ((m is None) if port == serde else
+                                        (m is not None and m.group(1) == "ADR 007 reader limit"
+                                         and m.group(2).split(" ") == port))
+            else:
+                ok = outs == _unit_read(doc, enums[ty], ty)
+        else:
+            ty, meth = fn.split("::")
+            terms = preds[(ty, meth)]
+            vals = {x[2:].split(".", 1)[0]: x.split(".", 1)[1] for x in ins}
+            if ty == "MicrobialProfile":
+                prof = {f: vals[t_] for f, t_ in fields}
+                want = all(prof[f] in vs for f, vs in terms)
+            else:
+                want = all(vals[ty] in vs for _, vs in terms)
+            ok = outs == [f"i:{1 if want else 0}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED taxonomy: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)}")
+    d = cyr_items(root / "src" / "taxonomy_data.cyr")
+    for enum, prefix in (("Domain", "JVN_DOMAIN"), ("GramStain", "JVN_GRAM_STAIN"), ("CellShape", "JVN_CELL_SHAPE"),
+                         ("OxygenRequirement", "JVN_OXYGEN_REQUIREMENT")):
+        bad += check_enum_data(d, "taxonomy_data.cyr", prefix, enums[enum])
+    names = bytes(int(b) for b in d.get("_JVN_MICROBIAL_PROFILE_FIELDS", [])).split(b"\0")[:-1]
+    if [n.decode() for n in names] != [f for f, _ in fields]:
+        bad += 1
+        print("  taxonomy_data.cyr: _JVN_MICROBIAL_PROFILE_FIELDS")
+    return bad
+
 def _unit_read(doc, names, enum):
     """serde's unit-variant rule on check_json's parser: the name as a string, or {"Name":null} with one key."""
     try:
@@ -1390,6 +1502,8 @@ def main(argv):
             bad += check_growth(root, rows)
         if name == "biofilm":
             bad += check_biofilm(root, rows)
+        if name == "taxonomy":
+            bad += check_taxonomy(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

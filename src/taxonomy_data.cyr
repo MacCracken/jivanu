@@ -1,0 +1,119 @@
+# jivanu — taxonomy data: taxonomy.rs's enums with their serde names, MicrobialProfile's field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/taxonomy.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# taxonomy::Domain: 3 variants.
+enum JvnDomain {
+    JVN_DOMAIN_BACTERIA = 0;
+    JVN_DOMAIN_ARCHAEA = 1;
+    JVN_DOMAIN_EUKARYA = 2;
+}
+
+const JVN_DOMAIN_COUNT = 3;
+
+# Domain's serde variant names:
+# the offset of each row's C string in _JVN_DOMAIN_VARIANT_BYTES.
+var _JVN_DOMAIN_VARIANT_OFF: u16[3] = {
+    0,  # Bacteria
+    9,  # Archaea
+    17,  # Eukarya
+};
+
+# Domain's serde variant names: each row's C string, NUL-terminated.
+var _JVN_DOMAIN_VARIANT_BYTES: u8[25] = {
+    66, 97, 99, 116, 101, 114, 105, 97, 0,  # Bacteria
+    65, 114, 99, 104, 97, 101, 97, 0,  # Archaea
+    69, 117, 107, 97, 114, 121, 97, 0,  # Eukarya
+};
+
+# taxonomy::GramStain: 2 variants.
+enum JvnGramStain {
+    JVN_GRAM_STAIN_POSITIVE = 0;
+    JVN_GRAM_STAIN_NEGATIVE = 1;
+}
+
+const JVN_GRAM_STAIN_COUNT = 2;
+
+# GramStain's serde variant names:
+# the offset of each row's C string in _JVN_GRAM_STAIN_VARIANT_BYTES.
+var _JVN_GRAM_STAIN_VARIANT_OFF: u16[2] = {
+    0,  # Positive
+    9,  # Negative
+};
+
+# GramStain's serde variant names: each row's C string, NUL-terminated.
+var _JVN_GRAM_STAIN_VARIANT_BYTES: u8[18] = {
+    80, 111, 115, 105, 116, 105, 118, 101, 0,  # Positive
+    78, 101, 103, 97, 116, 105, 118, 101, 0,  # Negative
+};
+
+# taxonomy::CellShape: 5 variants.
+enum JvnCellShape {
+    JVN_CELL_SHAPE_COCCUS = 0;
+    JVN_CELL_SHAPE_BACILLUS = 1;
+    JVN_CELL_SHAPE_SPIRILLUM = 2;
+    JVN_CELL_SHAPE_VIBRIO = 3;
+    JVN_CELL_SHAPE_SPIROCHETE = 4;
+}
+
+const JVN_CELL_SHAPE_COUNT = 5;
+
+# CellShape's serde variant names:
+# the offset of each row's C string in _JVN_CELL_SHAPE_VARIANT_BYTES.
+var _JVN_CELL_SHAPE_VARIANT_OFF: u16[5] = {
+    0,  # Coccus
+    7,  # Bacillus
+    16,  # Spirillum
+    26,  # Vibrio
+    33,  # Spirochete
+};
+
+# CellShape's serde variant names: each row's C string, NUL-terminated.
+var _JVN_CELL_SHAPE_VARIANT_BYTES: u8[44] = {
+    67, 111, 99, 99, 117, 115, 0,  # Coccus
+    66, 97, 99, 105, 108, 108, 117, 115, 0,  # Bacillus
+    83, 112, 105, 114, 105, 108, 108, 117, 109, 0,  # Spirillum
+    86, 105, 98, 114, 105, 111, 0,  # Vibrio
+    83, 112, 105, 114, 111, 99, 104, 101, 116, 101, 0,  # Spirochete
+};
+
+# taxonomy::OxygenRequirement: 4 variants.
+enum JvnOxygenRequirement {
+    JVN_OXYGEN_REQUIREMENT_OBLIGATE_AEROBE = 0;
+    JVN_OXYGEN_REQUIREMENT_OBLIGATE_ANAEROBE = 1;
+    JVN_OXYGEN_REQUIREMENT_FACULTATIVE = 2;
+    JVN_OXYGEN_REQUIREMENT_MICROAEROPHILIC = 3;
+}
+
+const JVN_OXYGEN_REQUIREMENT_COUNT = 4;
+
+# OxygenRequirement's serde variant names:
+# the offset of each row's C string in _JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES.
+var _JVN_OXYGEN_REQUIREMENT_VARIANT_OFF: u16[4] = {
+    0,  # ObligateAerobe
+    15,  # ObligateAnaerobe
+    32,  # Facultative
+    44,  # Microaerophilic
+};
+
+# OxygenRequirement's serde variant names: each row's C string, NUL-terminated.
+var _JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES: u8[60] = {
+    79, 98, 108, 105, 103, 97, 116, 101, 65, 101, 114, 111, 98, 101, 0,  # ObligateAerobe
+    79, 98, 108, 105, 103, 97, 116, 101, 65, 110, 97, 101, 114, 111, 98, 101, 0,  # ObligateAnaerobe
+    70, 97, 99, 117, 108, 116, 97, 116, 105, 118, 101, 0,  # Facultative
+    77, 105, 99, 114, 111, 97, 101, 114, 111, 112, 104, 105, 108, 105, 99, 0,  # Microaerophilic
+};
+
+# taxonomy::MicrobialProfile's field names, NUL-separated in declaration order: domain, gram_stain, shape, oxygen.
+var _JVN_MICROBIAL_PROFILE_FIELDS: u8[31] = {
+    100, 111, 109, 97, 105, 110, 0,  # domain
+    103, 114, 97, 109, 95, 115, 116, 97, 105, 110, 0,  # gram_stain
+    115, 104, 97, 112, 101, 0,  # shape
+    111, 120, 121, 103, 101, 110, 0,  # oxygen
+};

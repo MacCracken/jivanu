@@ -1,0 +1,254 @@
+# taxonomy.tcyr — taxonomy.rs's tests, ported (M2 part 3; scripts/rust_test_ledger.py tracks each).
+#
+# All 14 of taxonomy.rs's tests and integration.rs's taxonomy test. Rust's `Copy`, `Eq` and `Hash` test is ported as
+# what it shows of the value: a copy equals its source byte for byte, and a set built from the two holds one profile
+# (a profile is a plain 32-byte value here). The golden rows (tests/golden/taxonomy.tsv) check every predicate on
+# every variant and profile besides.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/taxonomy_data.cyr"
+include "src/taxonomy.cyr"
+
+# Sets a profile's four fields.
+fn set_profile(p: *JvnMicrobialProfile, d, g, s, o) {
+    p.domain = d;
+    p.gram_stain = g;
+    p.shape = s;
+    p.oxygen = o;
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_domain_serde_roundtrip
+fn test_domain_serde_roundtrip() {
+    test_group("taxonomy: Domain serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_domain_to_json(sb, JVN_DOMAIN_BACTERIA);
+    assert_eq(memeq(load64(sb), "\"Bacteria\"", 10), 1, "as serde_json writes it");
+    var t2, back = jvn_domain_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t2) == 1 && back == JVN_DOMAIN_BACTERIA, "reads back");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_gram_stain_serde_roundtrip
+fn test_gram_stain_serde_roundtrip() {
+    test_group("taxonomy: GramStain serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_gram_stain_to_json(sb, JVN_GRAM_STAIN_NEGATIVE);
+    var t2, back = jvn_gram_stain_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t) == 1 && is_ok(t2) == 1 && back == JVN_GRAM_STAIN_NEGATIVE, "reads back");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_cell_shape_serde_roundtrip
+fn test_cell_shape_serde_roundtrip() {
+    test_group("taxonomy: CellShape serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_cell_shape_to_json(sb, JVN_CELL_SHAPE_SPIROCHETE);
+    var t2, back = jvn_cell_shape_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t) == 1 && is_ok(t2) == 1 && back == JVN_CELL_SHAPE_SPIROCHETE, "reads back");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_oxygen_requirement_serde_roundtrip
+fn test_oxygen_requirement_serde_roundtrip() {
+    test_group("taxonomy: OxygenRequirement serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_oxygen_requirement_to_json(sb, JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    var t2, back = jvn_oxygen_requirement_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(t) == 1 && is_ok(t2) == 1 && back == JVN_OXYGEN_REQUIREMENT_FACULTATIVE, "reads back");
+    var name = jvn_oxygen_requirement_name(JVN_OXYGEN_REQUIREMENT_MICROAEROPHILIC);
+    assert(streq(name, "Microaerophilic"), "a variant's name");
+    assert_eq(jvn_oxygen_requirement_name(4), 0, "no name for 4");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_domain_eukaryotic
+fn test_domain_eukaryotic() {
+    test_group("taxonomy: Domain is_eukaryotic");
+    assert_eq(jvn_domain_is_eukaryotic(JVN_DOMAIN_EUKARYA), 1, "Eukarya");
+    assert_eq(jvn_domain_is_eukaryotic(JVN_DOMAIN_BACTERIA), 0, "not Bacteria");
+    assert_eq(jvn_domain_is_eukaryotic(JVN_DOMAIN_ARCHAEA), 0, "not Archaea");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_domain_prokaryotic
+fn test_domain_prokaryotic() {
+    test_group("taxonomy: Domain is_prokaryotic");
+    assert_eq(jvn_domain_is_prokaryotic(JVN_DOMAIN_BACTERIA), 1, "Bacteria");
+    assert_eq(jvn_domain_is_prokaryotic(JVN_DOMAIN_ARCHAEA), 1, "Archaea");
+    assert_eq(jvn_domain_is_prokaryotic(JVN_DOMAIN_EUKARYA), 0, "not Eukarya");
+    assert_eq(jvn_domain_is_prokaryotic(7), 0, "a value that is no domain (ADR 005 row 13)");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_gram_stain_outer_membrane
+fn test_gram_stain_outer_membrane() {
+    test_group("taxonomy: GramStain has_outer_membrane");
+    assert_eq(jvn_gram_stain_has_outer_membrane(JVN_GRAM_STAIN_NEGATIVE), 1, "Negative");
+    assert_eq(jvn_gram_stain_has_outer_membrane(JVN_GRAM_STAIN_POSITIVE), 0, "not Positive");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_cell_shape_elongated
+fn test_cell_shape_elongated() {
+    test_group("taxonomy: CellShape is_elongated");
+    assert_eq(jvn_cell_shape_is_elongated(JVN_CELL_SHAPE_BACILLUS), 1, "Bacillus");
+    assert_eq(jvn_cell_shape_is_elongated(JVN_CELL_SHAPE_SPIRILLUM), 1, "Spirillum");
+    assert_eq(jvn_cell_shape_is_elongated(JVN_CELL_SHAPE_COCCUS), 0, "not Coccus");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_oxygen_tolerates
+fn test_oxygen_tolerates() {
+    test_group("taxonomy: OxygenRequirement tolerances");
+    assert_eq(jvn_oxygen_requirement_tolerates_oxygen(JVN_OXYGEN_REQUIREMENT_FACULTATIVE), 1, "Facultative, O2");
+    assert_eq(jvn_oxygen_requirement_tolerates_anaerobic(JVN_OXYGEN_REQUIREMENT_FACULTATIVE), 1, "Facultative, no O2");
+    assert_eq(jvn_oxygen_requirement_tolerates_anaerobic(JVN_OXYGEN_REQUIREMENT_OBLIGATE_AEROBE), 0, "aerobe, no O2");
+    assert_eq(jvn_oxygen_requirement_tolerates_oxygen(JVN_OXYGEN_REQUIREMENT_OBLIGATE_ANAEROBE), 0, "anaerobe, O2");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_beta_lactam_susceptible
+fn test_beta_lactam_susceptible() {
+    test_group("taxonomy: beta-lactam susceptibility");
+    var pos: JvnMicrobialProfile;
+    var neg: JvnMicrobialProfile;
+    set_profile(&pos, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_POSITIVE, JVN_CELL_SHAPE_COCCUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    set_profile(&neg, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_NEGATIVE, JVN_CELL_SHAPE_BACILLUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    assert_eq(jvn_microbial_profile_beta_lactam_susceptible(&pos), 1, "Gram-positive");
+    assert_eq(jvn_microbial_profile_beta_lactam_susceptible(&neg), 0, "not Gram-negative");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_can_form_endospores
+fn test_can_form_endospores() {
+    test_group("taxonomy: endospores");
+    var bacillus: JvnMicrobialProfile;
+    var coccus: JvnMicrobialProfile;
+    set_profile(&bacillus, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_POSITIVE, JVN_CELL_SHAPE_BACILLUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    set_profile(&coccus, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_POSITIVE, JVN_CELL_SHAPE_COCCUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    assert_eq(jvn_microbial_profile_can_form_endospores(&bacillus), 1, "a Gram-positive rod");
+    assert_eq(jvn_microbial_profile_can_form_endospores(&coccus), 0, "not a coccus");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_likely_motile
+fn test_likely_motile() {
+    test_group("taxonomy: motility");
+    var spirillum: JvnMicrobialProfile;
+    var coccus: JvnMicrobialProfile;
+    set_profile(&spirillum, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_NEGATIVE, JVN_CELL_SHAPE_SPIRILLUM,
+        JVN_OXYGEN_REQUIREMENT_MICROAEROPHILIC);
+    set_profile(&coccus, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_POSITIVE, JVN_CELL_SHAPE_COCCUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    assert_eq(jvn_microbial_profile_likely_motile(&spirillum), 1, "a spirillum");
+    assert_eq(jvn_microbial_profile_likely_motile(&coccus), 0, "not a coccus");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_microbial_profile_serde_roundtrip
+fn test_microbial_profile_serde_roundtrip() {
+    test_group("taxonomy: MicrobialProfile serde roundtrip");
+    var p: JvnMicrobialProfile;
+    var back: JvnMicrobialProfile;
+    set_profile(&p, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_NEGATIVE, JVN_CELL_SHAPE_BACILLUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    var sb = str_builder_new();
+    var t, v = jvn_microbial_profile_to_json(sb, &p);
+    var want = "{\"domain\":\"Bacteria\",\"gram_stain\":\"Negative\",\"shape\":\"Bacillus\",";
+    var want2 = "\"oxygen\":\"Facultative\"}";
+    var wl = strlen(want);
+    assert(is_ok(t) == 1 && load64(sb + 8) == wl + strlen(want2), "writes");
+    assert(memeq(load64(sb), want, wl) == 1 && memeq(load64(sb) + wl, want2, strlen(want2)) == 1,
+        "as serde_json writes it");
+    var t2, v2 = jvn_microbial_profile_from_json(load64(sb), load64(sb + 8), &back);
+    assert_eq(is_ok(t2), 1, "reads back");
+    assert_eq(back.domain, p.domain, "domain");
+    assert_eq(back.shape, p.shape, "shape");
+    p.shape = 9;
+    var t3, v3 = jvn_microbial_profile_to_json(sb, &p);
+    assert_eq(v3, JVN_ERR_COMPUTATION_ERROR, "a field that is no variant refuses to write");
+    return 0;
+}
+
+# rust src/taxonomy.rs: test_microbial_profile_eq_and_hash
+fn test_microbial_profile_eq_and_hash() {
+    test_group("taxonomy: a profile is a plain value");
+    var a: JvnMicrobialProfile;
+    var b: JvnMicrobialProfile;
+    set_profile(&a, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_POSITIVE, JVN_CELL_SHAPE_BACILLUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    memcpy(&b, &a, 32);
+    assert_eq(memeq(&a, &b, 32), 1, "a copy equals its source");
+    var set: i64[8];
+    var n = 0;
+    var k = 0;
+    while (k < 2) {
+        var p = &a;
+        if (k == 1) { p = &b; }
+        var seen = 0;
+        var j = 0;
+        while (j < n) {
+            if (memeq(&set + j * 32, p, 32) == 1) { seen = 1; }
+            j = j + 1;
+        }
+        if (seen == 0) {
+            memcpy(&set + n * 32, p, 32);
+            n = n + 1;
+        }
+        k = k + 1;
+    }
+    assert_eq(n, 1, "a set of the two holds one profile");
+    return 0;
+}
+
+# rust tests/integration.rs: test_taxonomy_serde_roundtrip
+fn integration_taxonomy_serde_roundtrip() {
+    test_group("taxonomy (integration): MicrobialProfile serde roundtrip");
+    var p: JvnMicrobialProfile;
+    var back: JvnMicrobialProfile;
+    set_profile(&p, JVN_DOMAIN_BACTERIA, JVN_GRAM_STAIN_NEGATIVE, JVN_CELL_SHAPE_BACILLUS,
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE);
+    var sb = str_builder_new();
+    var t, v = jvn_microbial_profile_to_json(sb, &p);
+    var t2, v2 = jvn_microbial_profile_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(t) == 1 && is_ok(t2) == 1, "Ok both ways");
+    assert_eq(memeq(&p, &back, 32), 1, "all four fields");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_domain_serde_roundtrip();
+    test_gram_stain_serde_roundtrip();
+    test_cell_shape_serde_roundtrip();
+    test_oxygen_requirement_serde_roundtrip();
+    test_domain_eukaryotic();
+    test_domain_prokaryotic();
+    test_gram_stain_outer_membrane();
+    test_cell_shape_elongated();
+    test_oxygen_tolerates();
+    test_beta_lactam_susceptible();
+    test_can_form_endospores();
+    test_likely_motile();
+    test_microbial_profile_serde_roundtrip();
+    test_microbial_profile_eq_and_hash();
+    integration_taxonomy_serde_roundtrip();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

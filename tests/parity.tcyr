@@ -37,6 +37,8 @@ include "src/growth_data.cyr"
 include "src/growth.cyr"
 include "src/biofilm_data.cyr"
 include "src/biofilm.cyr"
+include "src/taxonomy_data.cyr"
+include "src/taxonomy.cyr"
 include "tests/parity_systems.cyr"
 include "tests/parity_core.cyr"
 
@@ -708,6 +710,167 @@ fn _par_biofilm(fp, fl): i64 {
     return 0;
 }
 
+# ── taxonomy ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The tables of taxonomy enum `k` (0 Domain, 1 GramStain, 2 CellShape, 3 OxygenRequirement): its Rust name, then its
+# name blob, offsets and count into out[0 .. 3].
+fn _par_tax_enum(k, out): i64 {
+    if (k == 0) {
+        store64(out, &_JVN_DOMAIN_VARIANT_BYTES);
+        store64(out + 8, &_JVN_DOMAIN_VARIANT_OFF);
+        store64(out + 16, JVN_DOMAIN_COUNT);
+        return "Domain";
+    }
+    if (k == 1) {
+        store64(out, &_JVN_GRAM_STAIN_VARIANT_BYTES);
+        store64(out + 8, &_JVN_GRAM_STAIN_VARIANT_OFF);
+        store64(out + 16, JVN_GRAM_STAIN_COUNT);
+        return "GramStain";
+    }
+    if (k == 2) {
+        store64(out, &_JVN_CELL_SHAPE_VARIANT_BYTES);
+        store64(out + 8, &_JVN_CELL_SHAPE_VARIANT_OFF);
+        store64(out + 16, JVN_CELL_SHAPE_COUNT);
+        return "CellShape";
+    }
+    store64(out, &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES);
+    store64(out + 8, &_JVN_OXYGEN_REQUIREMENT_VARIANT_OFF);
+    store64(out + 16, JVN_OXYGEN_REQUIREMENT_COUNT);
+    return "OxygenRequirement";
+}
+
+# The index (0 … 3) of the taxonomy enum whose Rust name [p, p + len) is, or -1.
+fn _par_tax_index(p, len): i64 {
+    var tb: i64[3];
+    var k = 0;
+    while (k < 4) {
+        var name = _par_tax_enum(k, &tb);
+        if (_par_eq(p, len, name) == 1) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}
+
+# Input token j, an `e:<Enum>.<Variant>` of taxonomy enum k, as its value (or -1).
+fn _par_tax_in(j, k): i64 {
+    var tb: i64[3];
+    var name = _par_tax_enum(k, &tb);
+    return _par_in_enum(j, name, load64(&tb), load64(&tb + 8), load64(&tb + 16));
+}
+
+# Appends value v of taxonomy enum k as its `e:` token.
+fn _par_tax_got(k, v) {
+    var tb: i64[3];
+    var name = _par_tax_enum(k, &tb);
+    _par_got_enum(name, load64(&tb), load64(&tb + 8), v);
+    return 0;
+}
+
+# The taxonomy rows (M2 part 3): the enums' values, every predicate, the codecs.
+fn _par_taxonomy(fp, fl): i64 {
+    if (_par_starts(fp, fl, "enum ") == 1) {
+        var ke = _par_tax_index(fp + 5, fl - 5);
+        if (ke < 0) { return 0; }
+        var tb: i64[3];
+        var en = _par_tax_enum(ke, &tb);
+        var nm = _par_blob(load64(&tb), load64(&tb + 8), _par_in(0));
+        _par_got_text(nm, strlen(nm));
+        return 1;
+    }
+    var pr: JvnMicrobialProfile;
+    var prof = _par_starts(fp, fl, "MicrobialProfile::");
+    if (prof == 1 || _par_eq(fp, fl, "serde_json::to_string<MicrobialProfile>") == 1) {
+        pr.domain = _par_tax_in(0, 0);
+        pr.gram_stain = _par_tax_in(1, 1);
+        pr.shape = _par_tax_in(2, 2);
+        pr.oxygen = _par_tax_in(3, 3);
+    }
+    if (_par_eq(fp, fl, "MicrobialProfile::beta_lactam_susceptible") == 1) {
+        _par_got_i(jvn_microbial_profile_beta_lactam_susceptible(&pr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "MicrobialProfile::can_form_endospores") == 1) {
+        _par_got_i(jvn_microbial_profile_can_form_endospores(&pr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "MicrobialProfile::likely_motile") == 1) {
+        _par_got_i(jvn_microbial_profile_likely_motile(&pr));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "Domain::is_eukaryotic") == 1) {
+        _par_got_i(jvn_domain_is_eukaryotic(_par_tax_in(0, 0)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "Domain::is_prokaryotic") == 1) {
+        _par_got_i(jvn_domain_is_prokaryotic(_par_tax_in(0, 0)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "GramStain::has_outer_membrane") == 1) {
+        _par_got_i(jvn_gram_stain_has_outer_membrane(_par_tax_in(0, 1)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "CellShape::is_elongated") == 1) {
+        _par_got_i(jvn_cell_shape_is_elongated(_par_tax_in(0, 2)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "OxygenRequirement::tolerates_oxygen") == 1) {
+        _par_got_i(jvn_oxygen_requirement_tolerates_oxygen(_par_tax_in(0, 3)));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "OxygenRequirement::tolerates_anaerobic") == 1) {
+        _par_got_i(jvn_oxygen_requirement_tolerates_anaerobic(_par_tax_in(0, 3)));
+        return 1;
+    }
+    var sb = str_builder_new();
+    if (_par_eq(fp, fl, "serde_json::to_string<MicrobialProfile>") == 1) {
+        var tp, vp = jvn_microbial_profile_to_json(sb, &pr);
+        if (is_ok(tp) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_starts(fp, fl, "serde_json::to_string<") == 1) {
+        var kt = _par_tax_index(fp + 22, fl - 23);
+        if (kt < 0) { return 0; }
+        var vt = _par_tax_in(0, kt);
+        var tt = 0;
+        var tv = 0;
+        if (kt == 0) { var t0, v0 = jvn_domain_to_json(sb, vt); tt = t0; }
+        if (kt == 1) { var t1, v1 = jvn_gram_stain_to_json(sb, vt); tt = t1; }
+        if (kt == 2) { var t2, v2 = jvn_cell_shape_to_json(sb, vt); tt = t2; }
+        if (kt == 3) { var t3, v3 = jvn_oxygen_requirement_to_json(sb, vt); tt = t3; }
+        if (is_ok(tt) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_starts(fp, fl, "serde_json::from_slice<") == 0) { return 0; }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var bn = _par_bytes_n;
+    if (_par_eq(fp, fl, "serde_json::from_slice<MicrobialProfile>") == 1) {
+        var rp: JvnMicrobialProfile;
+        var tr, vr = jvn_microbial_profile_from_json(bp, bn, &rp);
+        if (is_ok(tr) == 0) {
+            _par_got_err(vr);
+            return 1;
+        }
+        _par_tax_got(0, rp.domain);
+        _par_tax_got(1, rp.gram_stain);
+        _par_tax_got(2, rp.shape);
+        _par_tax_got(3, rp.oxygen);
+        return 1;
+    }
+    var kr = _par_tax_index(fp + 23, fl - 24);
+    if (kr < 0) { return 0; }
+    var rt = 0;
+    var rv = 0;
+    if (kr == 0) { var r0, w0 = jvn_domain_from_json(bp, bn); rt = r0; rv = w0; }
+    if (kr == 1) { var r1, w1 = jvn_gram_stain_from_json(bp, bn); rt = r1; rv = w1; }
+    if (kr == 2) { var r2, w2 = jvn_cell_shape_from_json(bp, bn); rt = r2; rv = w2; }
+    if (kr == 3) { var r3, w3 = jvn_oxygen_requirement_from_json(bp, bn); rt = r3; rv = w3; }
+    if (is_ok(rt) == 1) { _par_tax_got(kr, rv); } else { _par_got_err(rv); }
+    return 1;
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -1029,6 +1192,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
     if (_par_eq(mp, ml, "growth") == 1) { return _par_growth(fp, fl); }
     if (_par_eq(mp, ml, "biofilm") == 1) { return _par_biofilm(fp, fl); }
+    if (_par_eq(mp, ml, "taxonomy") == 1) { return _par_taxonomy(fp, fl); }
     return 0;
 }
 

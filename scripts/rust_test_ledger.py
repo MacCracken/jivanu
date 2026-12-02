@@ -26,7 +26,7 @@ root = Path(sys.argv[1]).resolve()
 check = "--check" in sys.argv[2:]
 out_path = root / "docs/development/rust-test-ledger.md"
 
-PORTED = ["error", "rng", "growth", "biofilm"]
+PORTED = ["error", "rng", "growth", "biofilm", "taxonomy"]
 MILESTONE = {
     "error": "M1", "rng": "M1",
     "growth": "M2", "biofilm": "M2", "taxonomy": "M2",

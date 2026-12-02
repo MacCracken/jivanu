@@ -5708,3 +5708,456 @@ fn jvn_biofilm_stage_from_json_a(a, buf, n): Result {
 fn jvn_biofilm_stage_from_json(buf, n): Result {
     return jvn_biofilm_stage_from_json_a(default_alloc(), buf, n);
 }
+
+# --- taxonomy_data.cyr ---
+
+# jivanu — taxonomy data: taxonomy.rs's enums with their serde names, MicrobialProfile's field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/taxonomy.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# taxonomy::Domain: 3 variants.
+enum JvnDomain {
+    JVN_DOMAIN_BACTERIA = 0;
+    JVN_DOMAIN_ARCHAEA = 1;
+    JVN_DOMAIN_EUKARYA = 2;
+}
+
+const JVN_DOMAIN_COUNT = 3;
+
+# Domain's serde variant names:
+# the offset of each row's C string in _JVN_DOMAIN_VARIANT_BYTES.
+var _JVN_DOMAIN_VARIANT_OFF: u16[3] = {
+    0,  # Bacteria
+    9,  # Archaea
+    17,  # Eukarya
+};
+
+# Domain's serde variant names: each row's C string, NUL-terminated.
+var _JVN_DOMAIN_VARIANT_BYTES: u8[25] = {
+    66, 97, 99, 116, 101, 114, 105, 97, 0,  # Bacteria
+    65, 114, 99, 104, 97, 101, 97, 0,  # Archaea
+    69, 117, 107, 97, 114, 121, 97, 0,  # Eukarya
+};
+
+# taxonomy::GramStain: 2 variants.
+enum JvnGramStain {
+    JVN_GRAM_STAIN_POSITIVE = 0;
+    JVN_GRAM_STAIN_NEGATIVE = 1;
+}
+
+const JVN_GRAM_STAIN_COUNT = 2;
+
+# GramStain's serde variant names:
+# the offset of each row's C string in _JVN_GRAM_STAIN_VARIANT_BYTES.
+var _JVN_GRAM_STAIN_VARIANT_OFF: u16[2] = {
+    0,  # Positive
+    9,  # Negative
+};
+
+# GramStain's serde variant names: each row's C string, NUL-terminated.
+var _JVN_GRAM_STAIN_VARIANT_BYTES: u8[18] = {
+    80, 111, 115, 105, 116, 105, 118, 101, 0,  # Positive
+    78, 101, 103, 97, 116, 105, 118, 101, 0,  # Negative
+};
+
+# taxonomy::CellShape: 5 variants.
+enum JvnCellShape {
+    JVN_CELL_SHAPE_COCCUS = 0;
+    JVN_CELL_SHAPE_BACILLUS = 1;
+    JVN_CELL_SHAPE_SPIRILLUM = 2;
+    JVN_CELL_SHAPE_VIBRIO = 3;
+    JVN_CELL_SHAPE_SPIROCHETE = 4;
+}
+
+const JVN_CELL_SHAPE_COUNT = 5;
+
+# CellShape's serde variant names:
+# the offset of each row's C string in _JVN_CELL_SHAPE_VARIANT_BYTES.
+var _JVN_CELL_SHAPE_VARIANT_OFF: u16[5] = {
+    0,  # Coccus
+    7,  # Bacillus
+    16,  # Spirillum
+    26,  # Vibrio
+    33,  # Spirochete
+};
+
+# CellShape's serde variant names: each row's C string, NUL-terminated.
+var _JVN_CELL_SHAPE_VARIANT_BYTES: u8[44] = {
+    67, 111, 99, 99, 117, 115, 0,  # Coccus
+    66, 97, 99, 105, 108, 108, 117, 115, 0,  # Bacillus
+    83, 112, 105, 114, 105, 108, 108, 117, 109, 0,  # Spirillum
+    86, 105, 98, 114, 105, 111, 0,  # Vibrio
+    83, 112, 105, 114, 111, 99, 104, 101, 116, 101, 0,  # Spirochete
+};
+
+# taxonomy::OxygenRequirement: 4 variants.
+enum JvnOxygenRequirement {
+    JVN_OXYGEN_REQUIREMENT_OBLIGATE_AEROBE = 0;
+    JVN_OXYGEN_REQUIREMENT_OBLIGATE_ANAEROBE = 1;
+    JVN_OXYGEN_REQUIREMENT_FACULTATIVE = 2;
+    JVN_OXYGEN_REQUIREMENT_MICROAEROPHILIC = 3;
+}
+
+const JVN_OXYGEN_REQUIREMENT_COUNT = 4;
+
+# OxygenRequirement's serde variant names:
+# the offset of each row's C string in _JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES.
+var _JVN_OXYGEN_REQUIREMENT_VARIANT_OFF: u16[4] = {
+    0,  # ObligateAerobe
+    15,  # ObligateAnaerobe
+    32,  # Facultative
+    44,  # Microaerophilic
+};
+
+# OxygenRequirement's serde variant names: each row's C string, NUL-terminated.
+var _JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES: u8[60] = {
+    79, 98, 108, 105, 103, 97, 116, 101, 65, 101, 114, 111, 98, 101, 0,  # ObligateAerobe
+    79, 98, 108, 105, 103, 97, 116, 101, 65, 110, 97, 101, 114, 111, 98, 101, 0,  # ObligateAnaerobe
+    70, 97, 99, 117, 108, 116, 97, 116, 105, 118, 101, 0,  # Facultative
+    77, 105, 99, 114, 111, 97, 101, 114, 111, 112, 104, 105, 108, 105, 99, 0,  # Microaerophilic
+};
+
+# taxonomy::MicrobialProfile's field names, NUL-separated in declaration order: domain, gram_stain, shape, oxygen.
+var _JVN_MICROBIAL_PROFILE_FIELDS: u8[31] = {
+    100, 111, 109, 97, 105, 110, 0,  # domain
+    103, 114, 97, 109, 95, 115, 116, 97, 105, 110, 0,  # gram_stain
+    115, 104, 97, 112, 101, 0,  # shape
+    111, 120, 121, 103, 101, 110, 0,  # oxygen
+};
+
+# --- taxonomy.cyr ---
+
+# taxonomy.cyr — microbial classification: domain, Gram stain, morphology, oxygen requirement, and the profile of one
+# of each with its heuristics (port of rust-old/src/taxonomy.rs; M2 part 3).
+#
+# The four enums are generated into taxonomy_data.cyr with their serde names (ADR 005 row 6); each Rust predicate (a
+# `matches!` on variants) is a `match` here, and a value that is no variant — which a Rust enum cannot hold — answers
+# 0 (ADR 005 row 13). tests/golden/taxonomy.tsv holds every predicate on every variant and every profile.
+
+# taxonomy::MicrobialProfile: one value of each enum (32 bytes).
+struct JvnMicrobialProfile {
+    domain: i64;
+    gram_stain: i64;
+    shape: i64;
+    oxygen: i64;
+}
+
+# 1 if Domain `d` has a nucleus (Eukarya), else 0. Mirrors `Domain::is_eukaryotic`.
+#must_use
+#pure
+fn jvn_domain_is_eukaryotic(d): i64 {
+    match d {
+        JVN_DOMAIN_EUKARYA => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if Domain `d` is prokaryotic (Bacteria or Archaea), else 0. Mirrors `Domain::is_prokaryotic`.
+#must_use
+#pure
+fn jvn_domain_is_prokaryotic(d): i64 {
+    match d {
+        JVN_DOMAIN_BACTERIA => { return 1; }
+        JVN_DOMAIN_ARCHAEA => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if GramStain `g` has an outer membrane (Negative), else 0. Mirrors `GramStain::has_outer_membrane`.
+#must_use
+#pure
+fn jvn_gram_stain_has_outer_membrane(g): i64 {
+    match g {
+        JVN_GRAM_STAIN_NEGATIVE => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if CellShape `s` is elongated (Bacillus, Spirillum, Vibrio or Spirochete), else 0. Mirrors
+# `CellShape::is_elongated`.
+#must_use
+#pure
+fn jvn_cell_shape_is_elongated(s): i64 {
+    match s {
+        JVN_CELL_SHAPE_BACILLUS => { return 1; }
+        JVN_CELL_SHAPE_SPIRILLUM => { return 1; }
+        JVN_CELL_SHAPE_VIBRIO => { return 1; }
+        JVN_CELL_SHAPE_SPIROCHETE => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if OxygenRequirement `o` allows growth with oxygen (ObligateAerobe, Facultative or Microaerophilic), else 0.
+# Mirrors `OxygenRequirement::tolerates_oxygen`.
+#must_use
+#pure
+fn jvn_oxygen_requirement_tolerates_oxygen(o): i64 {
+    match o {
+        JVN_OXYGEN_REQUIREMENT_OBLIGATE_AEROBE => { return 1; }
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE => { return 1; }
+        JVN_OXYGEN_REQUIREMENT_MICROAEROPHILIC => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if OxygenRequirement `o` allows growth without oxygen (ObligateAnaerobe or Facultative), else 0. Mirrors
+# `OxygenRequirement::tolerates_anaerobic`.
+#must_use
+#pure
+fn jvn_oxygen_requirement_tolerates_anaerobic(o): i64 {
+    match o {
+        JVN_OXYGEN_REQUIREMENT_OBLIGATE_ANAEROBE => { return 1; }
+        JVN_OXYGEN_REQUIREMENT_FACULTATIVE => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# 1 if the organism is likely beta-lactam susceptible — a Gram-positive bacterium — else 0. Mirrors
+# `MicrobialProfile::beta_lactam_susceptible`.
+#must_use
+fn jvn_microbial_profile_beta_lactam_susceptible(p: *JvnMicrobialProfile): i64 {
+    if (p.domain == JVN_DOMAIN_BACTERIA && p.gram_stain == JVN_GRAM_STAIN_POSITIVE) { return 1; }
+    return 0;
+}
+
+# 1 if the organism can form endospores — a Gram-positive, rod-shaped bacterium — else 0. Mirrors
+# `MicrobialProfile::can_form_endospores`.
+#must_use
+fn jvn_microbial_profile_can_form_endospores(p: *JvnMicrobialProfile): i64 {
+    if (p.domain == JVN_DOMAIN_BACTERIA && p.gram_stain == JVN_GRAM_STAIN_POSITIVE
+        && p.shape == JVN_CELL_SHAPE_BACILLUS) {
+        return 1;
+    }
+    return 0;
+}
+
+# 1 if the organism is likely motile — a spirillum, vibrio or spirochete — else 0. Mirrors
+# `MicrobialProfile::likely_motile`.
+#must_use
+fn jvn_microbial_profile_likely_motile(p: *JvnMicrobialProfile): i64 {
+    match p.shape {
+        JVN_CELL_SHAPE_SPIRILLUM => { return 1; }
+        JVN_CELL_SHAPE_VIBRIO => { return 1; }
+        JVN_CELL_SHAPE_SPIROCHETE => { return 1; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# ── JSON (ADR 007) ──
+
+# Domain `v`'s serde name (`"Bacteria"`), or 0 when v is no JVN_DOMAIN_* value.
+#must_use
+fn jvn_domain_name(v): i64 {
+    return _jvn_enum_name(&_JVN_DOMAIN_VARIANT_BYTES, &_JVN_DOMAIN_VARIANT_OFF, JVN_DOMAIN_COUNT, v);
+}
+
+# Appends Domain `v` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_domain_to_json_a(a, sb, v): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_DOMAIN_VARIANT_BYTES, &_JVN_DOMAIN_VARIANT_OFF, JVN_DOMAIN_COUNT, v);
+}
+
+# jvn_domain_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_domain_to_json(sb, v): Result {
+    return jvn_domain_to_json_a(default_alloc(), sb, v);
+}
+
+# Reads a Domain from the `n`-byte document at `buf` by serde's rules (its name as a string, or `{"Name":null}`; the
+# tree on allocator `a`, which the caller resets): Ok(the JVN_DOMAIN_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_domain_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_DOMAIN_VARIANT_BYTES, &_JVN_DOMAIN_VARIANT_OFF, JVN_DOMAIN_COUNT);
+}
+
+# jvn_domain_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_domain_from_json(buf, n): Result {
+    return jvn_domain_from_json_a(default_alloc(), buf, n);
+}
+
+# GramStain `v`'s serde name (`"Negative"`), or 0 when v is no JVN_GRAM_STAIN_* value.
+#must_use
+fn jvn_gram_stain_name(v): i64 {
+    return _jvn_enum_name(&_JVN_GRAM_STAIN_VARIANT_BYTES, &_JVN_GRAM_STAIN_VARIANT_OFF, JVN_GRAM_STAIN_COUNT, v);
+}
+
+# Appends GramStain `v` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_gram_stain_to_json_a(a, sb, v): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_GRAM_STAIN_VARIANT_BYTES, &_JVN_GRAM_STAIN_VARIANT_OFF,
+        JVN_GRAM_STAIN_COUNT, v);
+}
+
+# jvn_gram_stain_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_gram_stain_to_json(sb, v): Result {
+    return jvn_gram_stain_to_json_a(default_alloc(), sb, v);
+}
+
+# Reads a GramStain from the `n`-byte document at `buf` by serde's rules (its name as a string, or `{"Name":null}`; the
+# tree on allocator `a`, which the caller resets): Ok(the JVN_GRAM_STAIN_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_gram_stain_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_GRAM_STAIN_VARIANT_BYTES, &_JVN_GRAM_STAIN_VARIANT_OFF,
+        JVN_GRAM_STAIN_COUNT);
+}
+
+# jvn_gram_stain_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_gram_stain_from_json(buf, n): Result {
+    return jvn_gram_stain_from_json_a(default_alloc(), buf, n);
+}
+
+# CellShape `v`'s serde name (`"Coccus"`), or 0 when v is no JVN_CELL_SHAPE_* value.
+#must_use
+fn jvn_cell_shape_name(v): i64 {
+    return _jvn_enum_name(&_JVN_CELL_SHAPE_VARIANT_BYTES, &_JVN_CELL_SHAPE_VARIANT_OFF, JVN_CELL_SHAPE_COUNT, v);
+}
+
+# Appends CellShape `v` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_cell_shape_to_json_a(a, sb, v): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_CELL_SHAPE_VARIANT_BYTES, &_JVN_CELL_SHAPE_VARIANT_OFF,
+        JVN_CELL_SHAPE_COUNT, v);
+}
+
+# jvn_cell_shape_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_cell_shape_to_json(sb, v): Result {
+    return jvn_cell_shape_to_json_a(default_alloc(), sb, v);
+}
+
+# Reads a CellShape from the `n`-byte document at `buf` by serde's rules (its name as a string, or `{"Name":null}`; the
+# tree on allocator `a`, which the caller resets): Ok(the JVN_CELL_SHAPE_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_cell_shape_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_CELL_SHAPE_VARIANT_BYTES, &_JVN_CELL_SHAPE_VARIANT_OFF,
+        JVN_CELL_SHAPE_COUNT);
+}
+
+# jvn_cell_shape_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_cell_shape_from_json(buf, n): Result {
+    return jvn_cell_shape_from_json_a(default_alloc(), buf, n);
+}
+
+# OxygenRequirement `v`'s serde name (`"Facultative"`), or 0 when v is no JVN_OXYGEN_REQUIREMENT_* value.
+#must_use
+fn jvn_oxygen_requirement_name(v): i64 {
+    return _jvn_enum_name(&_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES, &_JVN_OXYGEN_REQUIREMENT_VARIANT_OFF,
+        JVN_OXYGEN_REQUIREMENT_COUNT, v);
+}
+
+# Appends OxygenRequirement `v` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_oxygen_requirement_to_json_a(a, sb, v): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES, &_JVN_OXYGEN_REQUIREMENT_VARIANT_OFF,
+        JVN_OXYGEN_REQUIREMENT_COUNT, v);
+}
+
+# jvn_oxygen_requirement_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_oxygen_requirement_to_json(sb, v): Result {
+    return jvn_oxygen_requirement_to_json_a(default_alloc(), sb, v);
+}
+
+# Reads a OxygenRequirement from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the
+# tree on allocator `a`, which the caller resets): Ok(the JVN_OXYGEN_REQUIREMENT_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_oxygen_requirement_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES,
+        &_JVN_OXYGEN_REQUIREMENT_VARIANT_OFF, JVN_OXYGEN_REQUIREMENT_COUNT);
+}
+
+# jvn_oxygen_requirement_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_oxygen_requirement_from_json(buf, n): Result {
+    return jvn_oxygen_requirement_from_json_a(default_alloc(), buf, n);
+}
+
+# Appends MicrobialProfile `p` as serde_json writes it, `{"domain":"…","gram_stain":"…","shape":"…","oxygen":"…"}`,
+# on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) when a field is no variant (nothing is written), or
+# Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_microbial_profile_to_json_a(a, sb, p: *JvnMicrobialProfile): Result {
+    var d = jvn_domain_name(p.domain);
+    var g = jvn_gram_stain_name(p.gram_stain);
+    var s = jvn_cell_shape_name(p.shape);
+    var o = jvn_oxygen_requirement_name(p.oxygen);
+    if (d == 0 || g == 0 || s == 0 || o == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var f0 = &_JVN_MICROBIAL_PROFILE_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var f3 = f2 + strlen(f2) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, f0, 1);
+    e = e | _jvn_jw_unit(a, sb, d);
+    e = e | _jvn_jw_key(a, sb, f1, 0);
+    e = e | _jvn_jw_unit(a, sb, g);
+    e = e | _jvn_jw_key(a, sb, f2, 0);
+    e = e | _jvn_jw_unit(a, sb, s);
+    e = e | _jvn_jw_key(a, sb, f3, 0);
+    e = e | _jvn_jw_unit(a, sb, o);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_microbial_profile_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_microbial_profile_to_json(sb, p: *JvnMicrobialProfile): Result {
+    return jvn_microbial_profile_to_json_a(default_alloc(), sb, p);
+}
+
+# Reads a MicrobialProfile from the `n`-byte document at `buf` by serde's rules (an object by field name or an array
+# of four, each field a variant by name or in its map form; the tree on allocator `a`, which the caller resets): Ok(0)
+# with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_microbial_profile_from_json_a(a, buf, n, out: *JvnMicrobialProfile): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 4);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var f0 = &_JVN_MICROBIAL_PROFILE_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var f3 = f2 + strlen(f2) + 1;
+    var d = _jvn_jr_enum(_jvn_jr_at(v, form, 0, f0), &_JVN_DOMAIN_VARIANT_BYTES, &_JVN_DOMAIN_VARIANT_OFF,
+        JVN_DOMAIN_COUNT);
+    var g = _jvn_jr_enum(_jvn_jr_at(v, form, 1, f1), &_JVN_GRAM_STAIN_VARIANT_BYTES, &_JVN_GRAM_STAIN_VARIANT_OFF,
+        JVN_GRAM_STAIN_COUNT);
+    var s = _jvn_jr_enum(_jvn_jr_at(v, form, 2, f2), &_JVN_CELL_SHAPE_VARIANT_BYTES, &_JVN_CELL_SHAPE_VARIANT_OFF,
+        JVN_CELL_SHAPE_COUNT);
+    var o = _jvn_jr_enum(_jvn_jr_at(v, form, 3, f3), &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES,
+        &_JVN_OXYGEN_REQUIREMENT_VARIANT_OFF, JVN_OXYGEN_REQUIREMENT_COUNT);
+    if (d < 0 || g < 0 || s < 0 || o < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    out.domain = d;
+    out.gram_stain = g;
+    out.shape = s;
+    out.oxygen = o;
+    return Ok(0);
+}
+
+# jvn_microbial_profile_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_microbial_profile_from_json(buf, n, out: *JvnMicrobialProfile): Result {
+    return jvn_microbial_profile_from_json_a(default_alloc(), buf, n, out);
+}

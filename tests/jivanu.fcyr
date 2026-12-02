@@ -4,8 +4,8 @@
 # a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
 # parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec; part 1b: TwoStrainState's, CompetitionParams's,
-# GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's. Each type's codec joins with its milestone (M2
-# taxonomy; M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
+# GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's; part 3: taxonomy's five. Each type's codec joins
+# with its milestone (M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -21,6 +21,8 @@ include "src/growth_data.cyr"
 include "src/growth.cyr"
 include "src/biofilm_data.cyr"
 include "src/biofilm.cyr"
+include "src/taxonomy_data.cyr"
+include "src/taxonomy.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -32,6 +34,7 @@ var _fz_enum = 0;
 var _fz_errors = 0;
 var _fz_phases = 0;
 var _fz_structs = 0;
+var _fz_taxa = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -202,12 +205,38 @@ fn fuzz_growth_structs(data, len) {
     return 0;
 }
 
+# taxonomy's codecs on one input: an accepted enum is a variant of its type, an accepted MicrobialProfile four
+# variants; each written and read back gives the same value.
+fn fuzz_taxonomy(data, len) {
+    reset_via(_fz_arena);
+    var t1, d = jvn_domain_from_json_a(_fz_arena, data, len);
+    if (is_ok(t1) == 1 && (d < 0 || d >= JVN_DOMAIN_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var t2, g = jvn_gram_stain_from_json_a(_fz_arena, data, len);
+    if (is_ok(t2) == 1 && (g < 0 || g >= JVN_GRAM_STAIN_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var t3, s = jvn_cell_shape_from_json_a(_fz_arena, data, len);
+    if (is_ok(t3) == 1 && (s < 0 || s >= JVN_CELL_SHAPE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var t4, o = jvn_oxygen_requirement_from_json_a(_fz_arena, data, len);
+    if (is_ok(t4) == 1 && (o < 0 || o >= JVN_OXYGEN_REQUIREMENT_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var p: JvnMicrobialProfile;
+    var p2: JvnMicrobialProfile;
+    var t5, v5 = jvn_microbial_profile_from_json_a(_fz_arena, data, len, &p);
+    if (is_ok(t5) == 1) {
+        _fz_taxa = _fz_taxa + 1;
+        var sb = str_builder_new_a(_fz_arena);
+        var tw, vw = jvn_microbial_profile_to_json_a(_fz_arena, sb, &p);
+        var tr, vr = jvn_microbial_profile_from_json_a(_fz_arena, load64(sb), load64(sb + 8), &p2);
+        if (is_ok(tw) == 0 || is_ok(tr) == 0 || memeq(&p, &p2, 32) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
     fuzz_error(data, len);
     fuzz_growth_phase(data, len);
     fuzz_growth_structs(data, len);
+    fuzz_taxonomy(data, len);
     return 0;
 }
 
@@ -258,7 +287,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 23;
+    var nseeds = 25;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -283,6 +312,8 @@ fn main() {
     store64(seeds + 160, "{\"time\":1.5,\"population\":42}");
     store64(seeds + 168, "[2.5,9223372036854775807]");
     store64(seeds + 176, "{\"Maturation\":null}");
+    store64(seeds + 184, "{\"domain\":\"Bacteria\",\"gram_stain\":\"Negative\",\"shape\":\"Bacillus\"}");
+    store64(seeds + 192, "[\"Archaea\",{\"Positive\":null},\"Coccus\",\"Microaerophilic\"]");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -318,6 +349,8 @@ fn main() {
     fmt_int(_fz_phases);
     print(", as one of growth's structs, written and read back: ", 53);
     fmt_int(_fz_structs);
+    print(", as a MicrobialProfile, written and read back: ", 48);
+    fmt_int(_fz_taxa);
     println(")");
     return 0;
 }

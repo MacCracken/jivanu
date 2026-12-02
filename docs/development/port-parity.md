@@ -314,3 +314,21 @@ CLAUDE.md's f64 rules stand as written.
   parity: biofilm 10 of 10; the Rust-test ledger 94 of 393. biofilm.rs has no benchmark of its own (bridge.rs's
   biofilm_kill_curve, M7, calls it).
 
+### 5d. Part 3: taxonomy (2026-12-02; M2 done)
+
+- `src/taxonomy.cyr` ports taxonomy.rs: MicrobialProfile, the nine predicates (`match` with a `_ =>` arm; a value that
+  is no variant answers 0, ADR 005 row 13) and the codecs of the four enums and the profile; `src/taxonomy_data.cyr`
+  (generated) holds the enums and the profile's field names (1,269 compiled cells across the data files).
+- **Golden rows** (`taxonomy.tsv`, 619, class A): every enum method on every variant and every MicrobialProfile method
+  on all 120 profiles — model 1 reads each predicate's `matches!` arms from the source, model 2 re-reads them token by
+  token; the JSON: every variant and all 120 profiles written, and profile documents in serde's forms and refusals (a
+  variant in its map form inside a field, a variant of the wrong enum, wrong case, a number). Both JSON models now
+  read enum-valued struct fields. 6 of 6 planted mutations fail validation.
+- **Replay:** every row ok, 2 accepted under ADR 007 against their notes (a repeated unknown field), on the four test
+  modes.
+- **Tests:** taxonomy.rs's 14 and integration.rs's 1 (39 assertions). Rust's `Copy`/`Eq`/`Hash` test checks the value
+  semantics: a copy equals its source byte for byte, and a set built from the two holds one profile. The fuzz harness
+  reads the five codecs. Surface parity 38 of 38.
+- **M2 complete:** growth, biofilm and taxonomy ported; 109 of the 393 Rust tests (every one due); harness 55,851 ok,
+  84 accepted, 0 failed; 91 public functions, all executed by the tests.
+

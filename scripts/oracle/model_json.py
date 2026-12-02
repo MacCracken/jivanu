@@ -237,10 +237,12 @@ def read_unit(enum, names, doc, port=False):
 
 
 def json_struct(fields, values):
-    """A struct as serde_json writes it: `{"name":value,…}` in declaration order; fields [(name, kind)], kind f64 or u64."""
+    """A struct as serde_json writes it: `{"name":value,…}` in declaration order; fields [(name, kind)], kind f64, u64
+    or ("enum", Enum, names) (a value then is the variant's name)."""
     parts = []
     for (name, kind), v in zip(fields, values):
-        parts.append(json_str(name) + ":" + (json_f64(v) if kind == "f64" else json_u64(v)))
+        text = json_str(v) if isinstance(kind, tuple) else (json_f64(v) if kind == "f64" else json_u64(v))
+        parts.append(json_str(name) + ":" + text)
     return "{" + ",".join(parts) + "}"
 
 
@@ -267,6 +269,20 @@ def read_struct(fields, doc, port=False):
             vals = v
         else:
             raise ValueError("not a struct")
-        return [tok for (_, kind), x in zip(fields, vals) for tok in _read(kind, x, port)]
+        return [tok for (_, kind), x in zip(fields, vals) for tok in _read_field(kind, x, port)]
     except (ValueError, RecursionError):
         return [REFUSED]
+
+
+def _read_field(kind, v, port):
+    """A struct field: f64 or u64 by _read; ("enum", Enum, names) a unit variant (its name, or {"Name":null})."""
+    if isinstance(kind, tuple):
+        _, enum, names = kind
+        if isinstance(v, Obj):
+            if len(v.pairs) != 1 or v.pairs[0][1] is not None:
+                raise ValueError("not a unit variant")
+            v = v.pairs[0][0]
+        if not isinstance(v, str) or v not in names:
+            raise ValueError("unknown variant")
+        return [f"e:{enum}.{v}"]
+    return _read(kind, v, port)

@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   BiofilmStage with its JSON codec (`src/biofilm_data.cyr`, generated); 754 golden rows at 0 ulp on three targets;
   biofilm.rs's 8 tests and integration.rs's 2. The unit-enum codec and the data files' writer are now shared
   (`_jvn_enum_to_json_a` / `_jvn_enum_from_json_a`, `scripts/oracle/datafile.py`).
+- M2 part 3 (M2 done): taxonomy.rs (`src/taxonomy.cyr`) — MicrobialProfile, the nine predicates and the JSON codecs
+  of Domain, GramStain, CellShape, OxygenRequirement and MicrobialProfile (`src/taxonomy_data.cyr`, generated); 619
+  golden rows on three targets; taxonomy.rs's 14 tests and integration.rs's 1. An enum value that is no variant is
+  ADR 005 row 13.
 
 ### Performance
 

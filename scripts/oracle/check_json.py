@@ -542,7 +542,8 @@ def check(root, path):
 def read_struct(fields, doc, port):
     """A struct by serde's derive rules on this parser: an object by name (unknown fields skipped, a repeated known
     field or a key that is not UTF-8 refused, every field required) or an array of exactly the field count; fields
-    [(name, kind)], kind f64 or u64. Its tokens, or E:Deserialize."""
+    [(name, kind)], kind f64, u64 or ("enum", Enum, names) (a unit variant: its name, or {"Name":null}). Its tokens,
+    or E:Deserialize."""
     try:
         p = Parser(doc)
         v = p.document()
@@ -568,7 +569,17 @@ def read_struct(fields, doc, port):
             raise Bad("not a struct")
         out = []
         for (_, kind), x in zip(fields, vals):
-            out += rd(kind, x, port)
+            if isinstance(kind, tuple):
+                _, enum, names = kind
+                if isinstance(x, Obj):
+                    if len(x.members) != 1 or x.members[0][1] is not None:
+                        raise Bad("not a unit variant")
+                    x = x.members[0][0]
+                if not isinstance(x, Str) or not x.valid or x.raw.decode("utf-8") not in names:
+                    raise Bad("unknown variant")
+                out.append(f"e:{enum}.{x.raw.decode('utf-8')}")
+            else:
+                out += rd(kind, x, port)
         return out
     except Bad:
         return ["E:Deserialize"]

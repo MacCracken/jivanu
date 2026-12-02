@@ -16,8 +16,9 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
 | M1 Foundation | done 2026-12-02 (parts 1–3: errors, primitives, f64/u64 semantics, rng, numerics, JSON, the ledgers) |
-| M2 Growth | parts 1–2 done 2026-12-02 (growth.rs, biofilm.rs); next: part 3 (taxonomy) |
-| M3–M8 | not started |
+| M2 Growth | done 2026-12-02 (parts 1–3: growth.rs, biofilm.rs, taxonomy.rs) |
+| M3 Metabolism | next: part 1 (the simplex, lp.rs) |
+| M4–M8 | not started |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -124,6 +125,11 @@ M2 part 2 (2026-12-02):
   `_jvn_enum_from_json_a`) are now shared, at their third instance.
 - biofilm.tsv 754 rows, all at 0 ulp; biofilm.rs's 8 tests and integration.rs's 2; surface parity 10 of 10.
 
+M2 part 3 (2026-12-02; M2 done):
+- `src/taxonomy.cyr`: MicrobialProfile, the nine predicates and five codecs; `src/taxonomy_data.cyr`, generated.
+- taxonomy.tsv 619 rows; taxonomy.rs's 14 tests and integration.rs's 1; surface parity 38 of 38. M2: 109 of 393 Rust
+  tests ported (all due), 91 public functions, all executed by the tests.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -136,21 +142,23 @@ M2 part 2 (2026-12-02):
 - **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr` and
   `src/fmtf.cyr`; `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr`
   (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
-  (M2 part 1), `src/biofilm_data.cyr` and `src/biofilm.cyr` (part 2); the scaffold's `src/main.cyr`.
+  (M2 part 1), `src/biofilm_data.cyr` and `src/biofilm.cyr` (part 2), `src/taxonomy_data.cyr` and
+  `src/taxonomy.cyr` (part 3); the scaffold's `src/main.cyr`.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
-  (`rust-test-ledger.md`): 94 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, integration 6,
-  validation 2),
+  (`rust-test-ledger.md`): 109 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, taxonomy 14,
+  integration 7, validation 2),
   0 due unported; the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
   biofilm 754, genetics_tables 298, growth 5,671 (C 1,155, B 3,744, A 772), json 31,404 (A), math 15,553 (C 10,643, B 1,148,
-  A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282); `validate.py` agrees on every row.
-- Parity harness: 55,234 ok, 82 accepted (ADR 007's reader limits 81, ADR 005 row 11 1), 0 failed, 0 pending; the
+  A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282), taxonomy 619 (A); `validate.py` agrees on every row.
+- Parity harness: 55,851 ok, 84 accepted (ADR 007's reader limits 83, ADR 005 row 11 1), 0 failed, 0 pending; the
   same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
-- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8 (`tests/error.tcyr`,
-  `tests/rng.tcyr`, `tests/growth.tcyr`, `tests/biofilm.tcyr`); `tests/numerics.tcyr`;
+- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8, taxonomy.rs 14 of 14
+  (`tests/error.tcyr`, `tests/rng.tcyr`, `tests/growth.tcyr`, `tests/biofilm.tcyr`, `tests/taxonomy.tcyr`);
+  `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
 
@@ -176,6 +184,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M2 part 3: taxonomy.rs — its four enums (Domain, GramStain, CellShape, OxygenRequirement) and MicrobialProfile with
-their codecs, its functions, taxonomy.rs's 14 tests and the integration and validation tests that call it. That
-completes M2.
+M3 part 1: lp.rs, the dense two-phase simplex (Dantzig pricing, Bland's rule after a degenerate run), transcribed
+exactly (P10) — `model_lp.py` (M0 probe 3) is its model, `exact_lp.py` its accuracy reference (ADR 006's FBA bounds),
+and lp.rs's 7 tests. Then M3 part 2: metabolism.rs (FBA/FVA on it, the kinetics, the network and its codecs).

@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 94 ported; 15 at M2, 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 109 ported; 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -23,10 +23,10 @@
 | `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
-| `src/taxonomy.rs` | 14 | 0 | 0 | 14 (M2) |
-| `tests/integration.rs` | 22 | 6 | 0 | 1 (M2), 4 (M3), 4 (M4), 7 (M5) |
+| `src/taxonomy.rs` | 14 | 14 | 0 | — |
+| `tests/integration.rs` | 22 | 7 | 0 | 4 (M3), 4 (M4), 7 (M5) |
 | `tests/validation.rs` | 18 | 2 | 0 | 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **94** | **0** | |
+| **Total** | **393** | **109** | **0** | |
 
 ## Where each is ported
 
@@ -118,11 +118,26 @@
 | `src/rng.rs` `test_poisson_small_lambda_moments` | `tests/rng.tcyr` `test_poisson_small_lambda_moments` |
 | `src/rng.rs` `test_reproducible` | `tests/rng.tcyr` `test_reproducible` |
 | `src/rng.rs` `test_uniform_range` | `tests/rng.tcyr` `test_uniform_range` |
+| `src/taxonomy.rs` `test_beta_lactam_susceptible` | `tests/taxonomy.tcyr` `test_beta_lactam_susceptible` |
+| `src/taxonomy.rs` `test_can_form_endospores` | `tests/taxonomy.tcyr` `test_can_form_endospores` |
+| `src/taxonomy.rs` `test_cell_shape_elongated` | `tests/taxonomy.tcyr` `test_cell_shape_elongated` |
+| `src/taxonomy.rs` `test_cell_shape_serde_roundtrip` | `tests/taxonomy.tcyr` `test_cell_shape_serde_roundtrip` |
+| `src/taxonomy.rs` `test_domain_eukaryotic` | `tests/taxonomy.tcyr` `test_domain_eukaryotic` |
+| `src/taxonomy.rs` `test_domain_prokaryotic` | `tests/taxonomy.tcyr` `test_domain_prokaryotic` |
+| `src/taxonomy.rs` `test_domain_serde_roundtrip` | `tests/taxonomy.tcyr` `test_domain_serde_roundtrip` |
+| `src/taxonomy.rs` `test_gram_stain_outer_membrane` | `tests/taxonomy.tcyr` `test_gram_stain_outer_membrane` |
+| `src/taxonomy.rs` `test_gram_stain_serde_roundtrip` | `tests/taxonomy.tcyr` `test_gram_stain_serde_roundtrip` |
+| `src/taxonomy.rs` `test_likely_motile` | `tests/taxonomy.tcyr` `test_likely_motile` |
+| `src/taxonomy.rs` `test_microbial_profile_eq_and_hash` | `tests/taxonomy.tcyr` `test_microbial_profile_eq_and_hash` |
+| `src/taxonomy.rs` `test_microbial_profile_serde_roundtrip` | `tests/taxonomy.tcyr` `test_microbial_profile_serde_roundtrip` |
+| `src/taxonomy.rs` `test_oxygen_requirement_serde_roundtrip` | `tests/taxonomy.tcyr` `test_oxygen_requirement_serde_roundtrip` |
+| `src/taxonomy.rs` `test_oxygen_tolerates` | `tests/taxonomy.tcyr` `test_oxygen_tolerates` |
 | `tests/integration.rs` `test_competition_outcome_coexistence` | `tests/growth.tcyr` `integration_competition_outcome_coexistence` |
 | `tests/integration.rs` `test_diffusion_proportional_to_nutrient` | `tests/biofilm.tcyr` `integration_diffusion_proportional_to_nutrient` |
 | `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
 | `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
 | `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
+| `tests/integration.rs` `test_taxonomy_serde_roundtrip` | `tests/taxonomy.tcyr` `integration_taxonomy_serde_roundtrip` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
 | `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |
