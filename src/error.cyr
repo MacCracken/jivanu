@@ -55,33 +55,31 @@ fn jvn_error_message(code): i64 {
 }
 
 # JVN_ERR_NONE if x is finite, else JVN_ERR_COMPUTATION_ERROR. Mirrors error.rs's `validate_finite`; a caller writes
-# Rust's `validate_finite(x, ..)?` as `var e = _jvn_validate_finite(x); if (e != 0) { return Err(e); }`.
+# Rust's `validate_finite(x, ..)?` as `var e = _jvn_validate_finite(x); if (e != 0) { return Err(e); }`. The three
+# validators are branch-free (a 0 / 1 test times the code) so the compiler inlines them: M2 part 1a measured the
+# call chain at a quarter of growth/monod_kinetics's time (docs/benchmarks-rust-v-cyrius.md).
 #must_use
 #pure
+#inline
 fn _jvn_validate_finite(x: f64): i64 {
-    if (_jvn_is_finite(x) == 1) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - _jvn_is_finite(x)) * JVN_ERR_COMPUTATION_ERROR;
 }
 
-# JVN_ERR_NONE if x is finite and > 0, else JVN_ERR_COMPUTATION_ERROR (finiteness first, as Rust). Mirrors
-# `validate_positive`.
+# JVN_ERR_NONE if x is finite and > 0, else JVN_ERR_COMPUTATION_ERROR (Rust checks finiteness first; both failures are
+# the same code). Mirrors `validate_positive`.
 #must_use
 #pure
+#inline
 fn _jvn_validate_positive(x: f64): i64 {
-    var e = _jvn_validate_finite(x);
-    if (e != JVN_ERR_NONE) { return e; }
-    if (x > 0.0) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - (_jvn_is_finite(x) & (x > 0.0))) * JVN_ERR_COMPUTATION_ERROR;
 }
 
 # JVN_ERR_NONE if x is finite and >= 0 (-0 included), else JVN_ERR_COMPUTATION_ERROR. Mirrors `validate_non_negative`.
 #must_use
 #pure
+#inline
 fn _jvn_validate_non_negative(x: f64): i64 {
-    var e = _jvn_validate_finite(x);
-    if (e != JVN_ERR_NONE) { return e; }
-    if (x >= 0.0) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - (_jvn_is_finite(x) & (x >= 0.0))) * JVN_ERR_COMPUTATION_ERROR;
 }
 
 # The spec's ceiling on a trajectory's point count: `isize::MAX as usize / 64` (error.rs's `trajectory_capacity`).

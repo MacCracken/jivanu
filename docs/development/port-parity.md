@@ -247,3 +247,28 @@ CLAUDE.md's f64 rules stand as written.
   none; 286 items scheduled for M2–M7) and `scripts/rust_test_ledger.py` (393 Rust tests: error.rs's 7 and rng.rs's 7
   ported, 379 at their milestones; `docs/development/rust-test-ledger.md`), both in the gates and CI.
 
+## 5. M2 Growth
+
+### 5a. Part 1a: growth's closed forms (2026-12-02)
+
+- `src/growth.cyr` ports growth.rs's 16 closed-form functions — the growth laws, Monod, the chemostat, Baranyi–Roberts,
+  Gompertz, Ratkowsky and the cardinal models, maintenance and apparent yield, Tilman's R* and its winner,
+  cross-feeding, the multi-species chemostat — and GrowthPhase's codec; `src/growth_data.cyr` (generated) holds the
+  module's two enums with their serde names, both `enum` blocks now (`probe_tables.py` and `validate.py` read them).
+- **The golden rows** (`growth.tsv`, 4,041): each function over 200 seeded typical points, all 15 special values in
+  each argument in turn, and its branch edges (t at and one ulp past the lag, D at and one ulp below μ_max, the
+  cardinal bounds and their order violations, the cardinal-pH denominator under 1e-15, overflow to ±inf, the ∞/∞ that
+  `clamp` passes as NaN, n_max one ulp above n0, R* ties and an R* of +inf against f64::MAX), plus 73 multi-species
+  cases. Model 1 (`model_growth.py`, Python binary64 and MPFR) and model 2 (`validate.py`: every operation an exact
+  rational rounded once, the decimal exp and ln) agree on every row; 8 of 8 planted mutations fail validation.
+- **Replay: every row ok, every float at 0 ulp** — classes C (exp/ln on the path: exponential, logistic,
+  Baranyi–Roberts, Gompertz) and B (the rest) alike, on ELF, `--bounds`, PE and aarch64.
+- **Tests:** growth.rs's 40 tests of these functions, integration.rs's 3 and validation.rs's 2 that call only them,
+  and lib.rs's doc example (`tests/growth.tcyr`, 64 assertions). The fuzz harness reads GrowthPhase documents
+  (50,000 inputs; every accepted one written and read back to the same phase).
+- **Surface parity** with growth marked ported (a trial run): 28 of its 43 public items have their names; the 15
+  missing are part 1b's (TwoStrainState, CompetitionParams, GillespieEvent and their codecs, CompetitionOutcome's codec,
+  competition_outcome, competition_step, n_strain_competition_step, gillespie_birth_death).
+- **Benchmarks** (`docs/benchmarks-rust-v-cyrius.md`): monod_kinetics 17 ns (Rust 4.16 ns), exponential_growth 67 ns
+  (Rust 7.11 ns), after the validators were made branch-free so the compiler inlines them (from 40 ns and 95 ns).
+

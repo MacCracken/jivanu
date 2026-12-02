@@ -47,6 +47,13 @@ CLASS = {
     "rng::Lcg::next_f64": "A", "rng::Lcg::poisson": "C", "rng::ln_factorial": "C",
     "hisab::num::rk4": "B", "hisab::num::rk4_trajectory": "B",
 }
+CLASS.update({f"growth::{fn}": "B" for fn in (
+    "doubling_time", "monod_kinetics", "chemostat_steady_state", "ratkowsky_temperature", "cardinal_temperature",
+    "cardinal_ph", "maintenance_substrate_rate", "apparent_yield", "tilman_r_star", "cross_feeding_growth",
+    "multi_species_chemostat")})
+CLASS.update({f"growth::{fn}": "C" for fn in ("exponential_growth", "logistic_growth", "baranyi_roberts", "gompertz")})
+CLASS.update({"growth::r_star_competition_winner": "A", "enum GrowthPhase": "A", "enum CompetitionOutcome": "A",
+              "serde_json::to_string<GrowthPhase>": "A", "serde_json::from_slice<GrowthPhase>": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("f64", "String", "u64", "i64", "bool", "Vec<f64>", "Vec<u64>", "JivanuError")})
 
@@ -567,8 +574,9 @@ def check_genetics_tables(root, rows):
 # ── the committed data files: every literal against the spec ────────────────────────────────────────────────────
 
 def cyr_items(path):
-    """{name: value} for every `const NAME = v;` and every `var NAME: T[N] = { … };` (a list) of a generated file."""
-    items, cur = {}, None
+    """{name: value} for every `const NAME = v;`, every member `NAME = v;` of an `enum X { … }` and every
+    `var NAME: T[N] = { … };` (a list) of a generated file."""
+    items, cur, in_enum = {}, None, False
     for raw in path.read_text(encoding="utf-8").split("\n"):
         l = raw.split("#")[0].strip()
         if not l:
@@ -580,11 +588,20 @@ def cyr_items(path):
             else:
                 cur[1].extend(x.strip() for x in l.split(",") if x.strip())
             continue
+        if in_enum:
+            if l == "}":
+                in_enum = False
+            else:
+                name, value = l.rstrip(";").split(" = ")
+                items[name.strip()] = value
+            continue
         if l.startswith("const "):
             name, value = l[6:].rstrip(";").split(" = ")
             items[name] = value
         elif l.startswith("var ") and l.endswith("= {"):
             cur = (l[4:].split(":")[0], [])
+        elif l.startswith("enum ") and l.endswith("{"):
+            in_enum = True
     return items
 
 
@@ -836,6 +853,274 @@ def check_numerics(rows):
     return bad
 
 
+# ── growth (M2 part 1a): growth.rs's closed forms, every operation an exact rational rounded once ──
+#
+# A second transcription of growth.rs's 16 closed-form functions, written from the Rust text again and sharing nothing
+# with model_growth.py: each + − × ÷ is the exact rational sum, difference, product or quotient rounded once to
+# binary64 (IEEE's rules for zeros, infinities and NaN written out), exp and ln are the decimal model's (cr_exp,
+# cr_ln), max and clamp the bit-level rules above. The validators are error.rs's, as bit tests.
+
+class _Refused(Exception):
+    def __init__(self, variant):
+        super().__init__(variant)
+        self.variant = variant
+
+
+def _neg_bit(x):
+    return math.copysign(1.0, x) < 0
+
+
+def x_add(a, b):
+    return ieee_add(tobits(a), tobits(b))
+
+
+def x_sub(a, b):
+    return ieee_add(tobits(a), tobits(b) ^ SIGN)
+
+
+def x_mul(a, b):
+    if a != a or b != b:
+        return math.nan
+    s = _neg_bit(a) != _neg_bit(b)
+    if math.isinf(a) or math.isinf(b):
+        return math.nan if a == 0 or b == 0 else (-math.inf if s else math.inf)
+    q = Fraction(a) * Fraction(b)
+    return (-0.0 if s else 0.0) if q == 0 else round_fraction(q)
+
+
+def x_div(a, b):
+    if a != a or b != b or (math.isinf(a) and math.isinf(b)) or (a == 0 and b == 0):
+        return math.nan
+    s = _neg_bit(a) != _neg_bit(b)
+    if math.isinf(a) or b == 0:
+        return -math.inf if s else math.inf
+    if math.isinf(b) or a == 0:
+        return -0.0 if s else 0.0
+    return round_fraction(Fraction(a) / Fraction(b))
+
+
+def x_neg(a):
+    return fbits(tobits(a) ^ SIGN)
+
+
+def _fin(*xs):
+    for x in xs:
+        b = tobits(x)
+        if is_nan_bits(b) or is_inf_bits(b):
+            raise _Refused("ComputationError")
+
+
+def _pos(*xs):
+    for x in xs:
+        _fin(x)
+        if (tobits(x) & ~SIGN & M64) == 0 or tobits(x) >> 63:
+            raise _Refused("ComputationError")
+
+
+def _nonneg(*xs):
+    for x in xs:
+        _fin(x)
+        b = tobits(x)
+        if b >> 63 and (b & ~SIGN & M64) != 0:
+            raise _Refused("ComputationError")
+
+
+def _gr_monod(s, mu, k):
+    _nonneg(s)
+    _pos(mu, k)
+    return x_div(x_mul(mu, s), x_add(k, s))
+
+
+def _gr_rstar(mu, k, d):
+    _pos(mu, k, d)
+    if d >= mu:
+        raise _Refused("SimulationFailed")
+    return x_div(x_mul(k, d), x_sub(mu, d))
+
+
+_LN2, _E, _MAX = fbits(0x3FE62E42FEFA39EF), fbits(0x4005BF0A8B145769), fbits(0x7FEFFFFFFFFFFFFF)
+
+
+def _gr_eval(fn, a):
+    """The Ok value of growth::<fn> on args a, or raises _Refused."""
+    if fn == "exponential_growth":
+        _pos(a[0]); _fin(a[1]); _nonneg(a[2])
+        return x_mul(a[0], cr_exp(x_mul(a[1], a[2])))
+    if fn == "logistic_growth":
+        n0, r, cap, t = a
+        _pos(n0); _fin(r); _pos(cap); _nonneg(t)
+        e = cr_exp(x_mul(x_neg(r), t))
+        return x_div(cap, x_add(1.0, x_mul(x_div(x_sub(cap, n0), n0), e)))
+    if fn == "doubling_time":
+        _pos(a[0])
+        return x_div(_LN2, a[0])
+    if fn == "monod_kinetics":
+        return _gr_monod(*a)
+    if fn == "chemostat_steady_state":
+        d, mu, k, sf, y = a
+        _pos(d, mu, k); _nonneg(sf); _pos(y)
+        if d >= mu:
+            raise _Refused("SimulationFailed")
+        s = x_div(x_mul(k, d), x_sub(mu, d))
+        return fbits(max_rust(tobits(x_mul(y, x_sub(sf, s))), 0)), s
+    if fn in ("baranyi_roberts", "gompertz"):
+        n0, nm, mu, lag, t = a
+        _pos(n0, nm, mu); _nonneg(lag, t)
+        if fn == "baranyi_roberts":
+            if t <= lag:
+                return n0
+            e = cr_exp(x_mul(x_neg(mu), x_sub(t, lag)))
+            return x_div(nm, x_add(1.0, x_mul(x_div(x_sub(nm, n0), n0), e)))
+        if nm <= n0:
+            raise _Refused("ComputationError")
+        big_a = cr_ln(x_div(nm, n0))
+        ex = x_add(x_mul(x_div(x_mul(mu, _E), big_a), x_sub(lag, t)), 1.0)
+        return x_mul(n0, cr_exp(x_mul(big_a, cr_exp(x_neg(cr_exp(ex))))))
+    if fn == "ratkowsky_temperature":
+        b, tc, tmin = a
+        _pos(b); _fin(tc, tmin)
+        if tc <= tmin:
+            return 0.0
+        d = x_sub(tc, tmin)
+        return x_mul(x_mul(x_mul(b, b), d), d)
+    if fn in ("cardinal_temperature", "cardinal_ph"):
+        x, lo, opt, hi = a
+        _fin(x, lo, opt, hi)
+        if lo >= opt or opt >= hi:
+            raise _Refused("ComputationError")
+        if x <= lo or x >= hi:
+            return 0.0
+        if fn == "cardinal_temperature":
+            d = x_sub(x, lo)
+            num = x_mul(x_sub(x, hi), x_mul(d, d))
+            inner = x_sub(x_mul(x_sub(opt, lo), x_sub(x, opt)),
+                          x_mul(x_sub(opt, hi), x_sub(x_add(opt, lo), x_mul(2.0, x))))
+            den = x_mul(x_sub(opt, lo), inner)
+        else:
+            num = x_mul(x_sub(x, lo), x_sub(x, hi))
+            d = x_sub(x, opt)
+            den = x_sub(num, x_mul(d, d))
+            if math.isfinite(den) and abs(Fraction(den)) < Fraction(fbits(0x3CD203AF9EE75616)):   # the double 1e-15
+                return 0.0
+        return fbits(clamp_rust(tobits(x_div(num, den)), 0, tobits(1.0)))
+    if fn == "maintenance_substrate_rate":
+        _nonneg(a[0]); _pos(a[1]); _nonneg(a[2])
+        return x_add(x_div(a[0], a[1]), a[2])
+    if fn == "apparent_yield":
+        _pos(a[0], a[1]); _nonneg(a[2])
+        return x_div(a[0], x_add(x_div(a[0], a[1]), a[2]))
+    if fn == "tilman_r_star":
+        return _gr_rstar(*a)
+    if fn == "r_star_competition_winner":
+        return _gr_rstar(a[0], a[1], a[4]) < _gr_rstar(a[2], a[3], a[4])
+    if fn == "cross_feeding_growth":
+        _nonneg(a[0], a[1], a[2]); _pos(a[3], a[4])
+        return _gr_monod(x_mul(x_mul(a[2], a[0]), a[1]), a[3], a[4])
+    raise KeyError(fn)
+
+
+def _gr_multi(mu, k, d):
+    if len(mu) != len(k) or not mu:
+        raise _Refused("ComputationError")
+    _pos(d)
+    best, idx = _MAX, 0
+    for i in range(len(mu)):
+        r = _gr_rstar(mu[i], k[i], d)
+        if r < best:
+            best, idx = r, i
+    return idx, best
+
+
+def growth_spec(root):
+    """growth.rs's two enums by a line scan of the source (not rustsrc.py's reader)."""
+    lines = (root / "rust-old" / "src" / "growth.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n")
+    out, cur = {}, None
+    for l in lines:
+        s = l.strip()
+        if s.startswith("pub enum ") and s.endswith("{"):
+            cur = s.split()[2]
+            out[cur] = []
+        elif cur is not None:
+            if s == "}":
+                cur = None
+            elif s.endswith(",") and s[:-1].isidentifier():
+                out[cur].append(s[:-1])
+    return out
+
+
+def check_growth(root, rows):
+    enums = growth_spec(root)
+    phases = enums["GrowthPhase"]
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        name = fn.split("::", 1)[-1]
+        try:
+            if fn.startswith("enum "):
+                ok = outs == ["s:" + enums[fn[5:]][tok_i(ins[0])]]
+            elif fn == "serde_json::to_string<GrowthPhase>":
+                v = ins[0].split(".", 1)[1]
+                ok = v in phases and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+            elif fn == "serde_json::from_slice<GrowthPhase>":
+                ok = outs == _unit_read(check_json.unpct(ins[0][2:]), phases)
+            elif name == "multi_species_chemostat":
+                n = int(ins[0][2:])
+                mu = [fbits(tok_f(x)) for x in ins[1:1 + n]]
+                m = int(ins[1 + n][2:])
+                k = [fbits(tok_f(x)) for x in ins[2 + n:2 + n + m]]
+                d = fbits(tok_f(ins[2 + n + m]))
+                try:
+                    idx, r = _gr_multi(mu, k, d)
+                    ok = len(outs) == 2 and outs[0] == f"i:{idx}" and same_f(outs[1], r)
+                except _Refused as e:
+                    ok = outs == [f"E:{e.variant}"]
+            else:
+                args = [fbits(tok_f(x)) for x in ins]
+                try:
+                    r = _gr_eval(name, args)
+                    if name == "chemostat_steady_state":
+                        ok = len(outs) == 2 and same_f(outs[0], r[0]) and same_f(outs[1], r[1])
+                    elif name == "r_star_competition_winner":
+                        ok = outs == [f"i:{1 if r else 0}"]
+                    else:
+                        ok = len(outs) == 1 and same_f(outs[0], r)
+                except _Refused as e:
+                    ok = outs == [f"E:{e.variant}"]
+        except (ArithmeticError, ValueError, IndexError, KeyError) as exc:
+            ok = False
+            print(f"  growth: {fn}({' '.join(ins)[:80]}): {exc}")
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED growth: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)}")
+    d = cyr_items(root / "src" / "growth_data.cyr")
+    for enum, prefix in (("GrowthPhase", "JVN_GROWTH_PHASE"), ("CompetitionOutcome", "JVN_COMPETITION_OUTCOME")):
+        vs = enums[enum]
+        if int(d.get(prefix + "_COUNT", -1)) != len(vs):
+            bad += 1
+            print(f"  growth_data.cyr: {prefix}_COUNT")
+        for k, v in enumerate(vs):
+            snake = "".join(("_" + ch if ch.isupper() and j else ch.upper()) for j, ch in enumerate(v)).upper()
+            if int(d.get(f"{prefix}_{snake}", -1)) != k or cstr_at(d, f"_{prefix}_VARIANT", k) != v:
+                bad += 1
+                print(f"  growth_data.cyr: {prefix}_{snake}")
+    return bad
+
+
+def _unit_read(doc, names):
+    """serde's unit-variant rule on check_json's parser: the name as a string, or {"Name":null} with one key."""
+    try:
+        v = check_json.Parser(doc).document()
+        if isinstance(v, check_json.Obj):
+            if len(v.members) != 1 or v.members[0][1] is not None:
+                return ["E:Deserialize"]
+            v = v.members[0][0]
+        if not isinstance(v, check_json.Str) or not v.valid or v.raw.decode("utf-8") not in names:
+            return ["E:Deserialize"]
+        return [f"e:GrowthPhase.{v.raw.decode('utf-8')}"]
+    except check_json.Bad:
+        return ["E:Deserialize"]
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -876,6 +1161,8 @@ def main(argv):
             bad += check_rng(root, rows)
         if name == "numerics":
             bad += check_numerics(rows)
+        if name == "growth":
+            bad += check_growth(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

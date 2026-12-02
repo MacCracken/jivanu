@@ -16,7 +16,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 |---|---|
 | M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
 | M1 Foundation | done 2026-12-02 (parts 1–3: errors, primitives, f64/u64 semantics, rng, numerics, JSON, the ledgers) |
-| M2 Growth | next: part 1 (growth) |
+| M2 Growth | part 1a done 2026-12-02 (growth's closed forms); next: part 1b (competition, n-strain, Gillespie) |
 | M3–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -100,6 +100,16 @@ M1 part 3 (2026-12-02; M1 done):
 - `scripts/surface_parity.py` (0 missing) and `scripts/rust_test_ledger.py` (14 of 393 ported, 0 due unported;
   `rust-test-ledger.md`), in the gates and CI. Gates 58 s, all green; coverage 6/6 public functions.
 
+M2 part 1a (2026-12-02):
+- `src/growth.cyr`: growth.rs's 16 closed-form functions (Ok(f64) or Err(JVN_ERR_*); the tuple results through `out`,
+  ADR 005 row 12) and GrowthPhase's JSON codec; `src/growth_data.cyr`, generated: GrowthPhase and CompetitionOutcome
+  as `enum` blocks with their serde names; `_jvn_enum_name` / `_jvn_jr_enum` in `src/json.cyr` for every unit-enum
+  codec.
+- Golden `growth.tsv`, 4,041 rows from `model_growth.py`, checked by validate.py's exact-rational model; every row at
+  0 ulp on the four test modes. 45 of growth's Rust tests and lib.rs's doc example in `tests/growth.tcyr`.
+- The validators are branch-free and inline: monod_kinetics 17 ns, exponential_growth 67 ns
+  (`docs/benchmarks-rust-v-cyrius.md`, the record's first rows).
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -111,26 +121,28 @@ M1 part 3 (2026-12-02; M1 done):
   methods, 34 serde types; plus `rust-old/spec/` (hisab 1.4.0, kimiya 1.2.0 text).
 - **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr` and
   `src/fmtf.cyr`; `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr`
-  (part 2); `src/json.cyr` and the error codec (part 3); the scaffold's `src/main.cyr` and bench stub.
+  (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
+  (M2 part 1a); the scaffold's `src/main.cyr`.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
-  (`rust-test-ledger.md`): 14 of 393 `#[test]`s ported, 0 due unported; 95 at M2, 67 at M3, 67 at M4, 95 at M5,
-  17 at M6, 38 at M7.
+  (`rust-test-ledger.md`): 59 of 393 `#[test]`s ported (error 7, rng 7, growth 40, integration 3, validation 2),
+  0 due unported; the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
-  genetics_tables 298, json 31,404 (A), math 15,553 (C 10,643, B 1,148, A 3,762), numerics 1,245 (B), rng 324
-  (A 42, C 282); `validate.py` agrees on every row.
-- Parity harness: 48,820 ok, 71 accepted (ADR 007's reader limits 70, ADR 005 row 11 1), 0 failed, 0 pending; the
+  genetics_tables 298, growth 4,041 (C 1,087, B 2,640, A 314), json 31,404 (A), math 15,553 (C 10,643, B 1,148,
+  A 3,762), numerics 1,245 (B), rng 324 (A 42, C 282); `validate.py` agrees on every row.
+- Parity harness: 52,861 ok, 71 accepted (ADR 007's reader limits 70, ADR 005 row 11 1), 0 failed, 0 pending; the
   same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
-- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7 (`tests/error.tcyr`, `tests/rng.tcyr`); `tests/numerics.tcyr`;
+- Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 40 of 64 (`tests/error.tcyr`, `tests/rng.tcyr`,
+  `tests/growth.tcyr`); `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
 
 - Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
-- Cyrius: none yet.
+- Cyrius: `tests/jivanu.bcyr`, 2 of the 27 twins so far (`docs/benchmarks-rust-v-cyrius.md`).
 
 ## Dependencies
 
@@ -148,7 +160,7 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M2 part 1: growth.rs — the growth laws, Monod, chemostats, competition (Euler and the `_rk4` twins on
-`src/numerics.cyr`), cardinal models and the birth–death Gillespie, with their codecs (TwoStrainState,
-CompetitionParams, GillespieEvent, GrowthPhase, CompetitionOutcome) and growth.rs's 64 tests. Then biofilm and
-taxonomy (M2 parts 2–3).
+M2 part 1b: growth.rs's rest — competition_outcome and competition_step (Euler, and the `_rk4` twin on
+`src/numerics.cyr`), n_strain_competition_step (and its twin), gillespie_birth_death into a caller buffer, the
+TwoStrainState, CompetitionParams and GillespieEvent structs with their codecs and CompetitionOutcome's, growth.rs's
+other 24 tests, and the three remaining growth benchmarks. Then biofilm and taxonomy (M2 parts 2–3).

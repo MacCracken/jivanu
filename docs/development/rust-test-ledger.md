@@ -4,10 +4,10 @@
 > of the frozen Rust spec (`rust-old/`, jivanu 1.1.0) ports to a Cyrius test whose doc comment names it
 > (`# rust <file>: <test>`), at its module's milestone. Nothing is deferred: a test not ported yet is one whose
 > milestone hasn't come. The golden corpus (`tests/golden/`) checks every ported function on its grid besides.
-> lib.rs's doc test and the example are ported at M8: the doc test in `tests/growth.tcyr` (`doc_example`), and
-> `examples/basic.rs` as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
+> Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
+> `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 14 ported; 95 at M2, 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 59 ported; 50 at M2, 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -16,7 +16,7 @@
 | `src/epidemiology.rs` | 31 | 0 | 0 | 31 (M5) |
 | `src/error.rs` | 7 | 7 | 0 | — |
 | `src/genetics.rs` | 59 | 0 | 0 | 59 (M4) |
-| `src/growth.rs` | 64 | 0 | 0 | 64 (M2) |
+| `src/growth.rs` | 64 | 40 | 0 | 24 (M2) |
 | `src/lp.rs` | 7 | 0 | 0 | 7 (M3) |
 | `src/metabolism.rs` | 52 | 0 | 0 | 52 (M3) |
 | `src/pharmacokinetics.rs` | 29 | 0 | 0 | 29 (M5) |
@@ -24,9 +24,9 @@
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 0 | 0 | 14 (M2) |
-| `tests/integration.rs` | 22 | 0 | 0 | 7 (M2), 4 (M3), 4 (M4), 7 (M5) |
-| `tests/validation.rs` | 18 | 0 | 0 | 2 (M2), 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **14** | **0** | |
+| `tests/integration.rs` | 22 | 3 | 0 | 4 (M2), 4 (M3), 4 (M4), 7 (M5) |
+| `tests/validation.rs` | 18 | 2 | 0 | 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
+| **Total** | **393** | **59** | **0** | |
 
 ## Where each is ported
 
@@ -39,6 +39,46 @@
 | `src/error.rs` `test_validate_finite` | `tests/error.tcyr` `test_validate_finite` |
 | `src/error.rs` `test_validate_non_negative` | `tests/error.tcyr` `test_validate_non_negative` |
 | `src/error.rs` `test_validate_positive` | `tests/error.tcyr` `test_validate_positive` |
+| `src/growth.rs` `test_apparent_yield_no_maintenance` | `tests/growth.tcyr` `test_apparent_yield_no_maintenance` |
+| `src/growth.rs` `test_apparent_yield_with_maintenance` | `tests/growth.tcyr` `test_apparent_yield_with_maintenance` |
+| `src/growth.rs` `test_baranyi_roberts_after_lag` | `tests/growth.tcyr` `test_baranyi_roberts_after_lag` |
+| `src/growth.rs` `test_baranyi_roberts_approaches_nmax` | `tests/growth.tcyr` `test_baranyi_roberts_approaches_nmax` |
+| `src/growth.rs` `test_baranyi_roberts_lag_phase` | `tests/growth.tcyr` `test_baranyi_roberts_lag_phase` |
+| `src/growth.rs` `test_cardinal_ph_at_extremes` | `tests/growth.tcyr` `test_cardinal_ph_at_extremes` |
+| `src/growth.rs` `test_cardinal_ph_at_optimum` | `tests/growth.tcyr` `test_cardinal_ph_at_optimum` |
+| `src/growth.rs` `test_cardinal_ph_bad_order` | `tests/growth.tcyr` `test_cardinal_ph_bad_order` |
+| `src/growth.rs` `test_cardinal_temperature_at_extremes` | `tests/growth.tcyr` `test_cardinal_temperature_at_extremes` |
+| `src/growth.rs` `test_cardinal_temperature_at_optimum` | `tests/growth.tcyr` `test_cardinal_temperature_at_optimum` |
+| `src/growth.rs` `test_cardinal_temperature_bad_order` | `tests/growth.tcyr` `test_cardinal_temperature_bad_order` |
+| `src/growth.rs` `test_chemostat_steady_state` | `tests/growth.tcyr` `test_chemostat_steady_state` |
+| `src/growth.rs` `test_chemostat_washout` | `tests/growth.tcyr` `test_chemostat_washout` |
+| `src/growth.rs` `test_cross_feeding_no_producer` | `tests/growth.tcyr` `test_cross_feeding_no_producer` |
+| `src/growth.rs` `test_cross_feeding_with_producer` | `tests/growth.tcyr` `test_cross_feeding_with_producer` |
+| `src/growth.rs` `test_doubling_time` | `tests/growth.tcyr` `test_doubling_time` |
+| `src/growth.rs` `test_doubling_time_at_rate_0_693` | `tests/growth.tcyr` `test_doubling_time_at_rate_0_693` |
+| `src/growth.rs` `test_exponential_growth_doubling` | `tests/growth.tcyr` `test_exponential_growth_doubling` |
+| `src/growth.rs` `test_exponential_growth_t0` | `tests/growth.tcyr` `test_exponential_growth_t0` |
+| `src/growth.rs` `test_gompertz_approaches_nmax` | `tests/growth.tcyr` `test_gompertz_approaches_nmax` |
+| `src/growth.rs` `test_gompertz_at_t0` | `tests/growth.tcyr` `test_gompertz_at_t0` |
+| `src/growth.rs` `test_gompertz_grows` | `tests/growth.tcyr` `test_gompertz_grows` |
+| `src/growth.rs` `test_gompertz_requires_n_max_above_n0` | `tests/growth.tcyr` `test_gompertz_requires_n_max_above_n0` |
+| `src/growth.rs` `test_gompertz_zwietering_inflection` | `tests/growth.tcyr` `test_gompertz_zwietering_inflection` |
+| `src/growth.rs` `test_growth_phase_ordering` | `tests/growth.tcyr` `test_growth_phase_ordering` |
+| `src/growth.rs` `test_growth_phase_serde_roundtrip` | `tests/growth.tcyr` `test_growth_phase_serde_roundtrip` |
+| `src/growth.rs` `test_logistic_growth_approaches_capacity` | `tests/growth.tcyr` `test_logistic_growth_approaches_capacity` |
+| `src/growth.rs` `test_logistic_growth_at_t0` | `tests/growth.tcyr` `test_logistic_growth_at_t0` |
+| `src/growth.rs` `test_maintenance_substrate_rate` | `tests/growth.tcyr` `test_maintenance_substrate_rate` |
+| `src/growth.rs` `test_maintenance_zero_growth` | `tests/growth.tcyr` `test_maintenance_zero_growth` |
+| `src/growth.rs` `test_monod_at_half_saturation` | `tests/growth.tcyr` `test_monod_at_half_saturation` |
+| `src/growth.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `test_monod_at_high_substrate` |
+| `src/growth.rs` `test_monod_at_zero_substrate` | `tests/growth.tcyr` `test_monod_at_zero_substrate` |
+| `src/growth.rs` `test_multi_species_chemostat` | `tests/growth.tcyr` `test_multi_species_chemostat` |
+| `src/growth.rs` `test_multi_species_chemostat_empty` | `tests/growth.tcyr` `test_multi_species_chemostat_empty` |
+| `src/growth.rs` `test_r_star_winner` | `tests/growth.tcyr` `test_r_star_winner` |
+| `src/growth.rs` `test_ratkowsky_above_tmin` | `tests/growth.tcyr` `test_ratkowsky_above_tmin` |
+| `src/growth.rs` `test_ratkowsky_below_tmin` | `tests/growth.tcyr` `test_ratkowsky_below_tmin` |
+| `src/growth.rs` `test_tilman_r_star` | `tests/growth.tcyr` `test_tilman_r_star` |
+| `src/growth.rs` `test_tilman_r_star_washout` | `tests/growth.tcyr` `test_tilman_r_star_washout` |
 | `src/rng.rs` `test_ln_factorial_matches_direct_sum` | `tests/rng.tcyr` `test_ln_factorial_matches_direct_sum` |
 | `src/rng.rs` `test_matches_original_inline_generator` | `tests/rng.tcyr` `test_matches_original_inline_generator` |
 | `src/rng.rs` `test_poisson_large_lambda_not_capped` | `tests/rng.tcyr` `test_poisson_large_lambda_not_capped` |
@@ -46,3 +86,8 @@
 | `src/rng.rs` `test_poisson_small_lambda_moments` | `tests/rng.tcyr` `test_poisson_small_lambda_moments` |
 | `src/rng.rs` `test_reproducible` | `tests/rng.tcyr` `test_reproducible` |
 | `src/rng.rs` `test_uniform_range` | `tests/rng.tcyr` `test_uniform_range` |
+| `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
+| `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
+| `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
+| `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
+| `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |

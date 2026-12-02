@@ -6,7 +6,8 @@
 
 validate.py checks every literal of the generated files against the spec; this proves the compiler reads those
 literals as written — decimal-literal conversion, the widths of u8 / u16 cells, the NUL-terminated blobs — on every
-target. It writes a probe program that prints every `const` and every element of every `var` array of each generated
+target. It writes a probe program that prints every `const`, every `enum` member and every element of every `var` array
+of each generated
 file as a 64-bit hex word, builds it, runs it, and compares each line with its own parse of the literal (Python's
 correctly rounded float() for an f64). It shares no code with gen.py or validate.py. It writes build/oracle-probe/
 (gitignored) and exits 1 on any mismatch, any declaration it cannot parse, or any compiler warning."""
@@ -21,17 +22,29 @@ root = Path(args[0] if args else ".").resolve()
 work = root / "build" / "oracle-probe"
 work.mkdir(parents=True, exist_ok=True)
 
-GENERATED = ["src/constants.cyr", "src/genetics_data.cyr"]
+GENERATED = ["src/constants.cyr", "src/genetics_data.cyr", "src/growth_data.cyr"]
 WIDTH = {"u8": 0xFF, "u16": 0xFFFF, "f64": None, "i64": None}
 M64 = (1 << 64) - 1
 
 
 def parse(path):
     """[(name, kind, [literal texts])]: kind is 'const' or the array's element type."""
-    out, cur = [], None
+    out, cur, in_enum = [], None, False
     for raw in path.read_text(encoding="utf-8").split("\n"):
         l = raw.split("#")[0].strip()
         if not l:
+            continue
+        if in_enum:                       # an enum member is a named integer, printed like a const
+            if l == "}":
+                in_enum = False
+            elif l.endswith(";") and " = " in l:
+                name, value = l[:-1].split(" = ")
+                out.append((name.strip(), "const", [value]))
+            else:
+                raise SystemExit(f"{path}: an enum member this probe does not parse: {l}")
+            continue
+        if l.startswith("enum ") and l.endswith("{"):
+            in_enum = True
             continue
         if cur is not None:
             if l == "};":

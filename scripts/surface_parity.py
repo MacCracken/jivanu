@@ -46,6 +46,11 @@ WIRING = {
 # Rust type -> (Cyrius type, the `jvn_<t>_` prefix of its functions). Each module adds its types at its milestone.
 TYPES = {
     "JivanuError": ("JvnError", "error"),
+    "GrowthPhase": ("JvnGrowthPhase", "growth_phase"),
+    "CompetitionOutcome": ("JvnCompetitionOutcome", "competition_outcome"),
+    "TwoStrainState": ("JvnTwoStrainState", "two_strain_state"),
+    "CompetitionParams": ("JvnCompetitionParams", "competition_params"),
+    "GillespieEvent": ("JvnGillespieEvent", "gillespie_event"),
 }
 # Rust item -> the Cyrius names that carry it, where the rules give none.
 MAPPED = {

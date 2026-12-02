@@ -5,19 +5,81 @@
 # For sub-1us ops use batch_size >= 1000 to amortize clock_gettime overhead
 # (~240 ns per start/stop pair on x86_64 Linux). See lib/bench.cyr header for
 # the full overhead-vs-batching guidance.
+#
+# Each Rust criterion benchmark (rust-old/benches/benchmarks.rs, 27) gets its twin here with the same inputs, at its
+# module's milestone; docs/benchmarks-rust-v-cyrius.md records both columns. Every result is added into a sum that is
+# kept, so no call can be dropped; the `noop` row is the loop and a call alone, which criterion's black-boxed loop
+# doesn't have. M2 part 1a: growth/monod_kinetics and growth/exponential_growth.
 
-# The empty operation the scaffold benchmark times.
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
+
+# The sink every benchmark adds its results into, printed at the end.
+var _bn_sink: f64 = 0.0;
+
+# The empty operation: the loop and call overhead the rows below include.
 fn bench_noop(): i64 { return 0; }
 
-# Runs the scaffold benchmark and prints its report.
+# growth/monod_kinetics: monod_kinetics(5.0, 0.5, 1.0), as Rust's bench_monod.
+fn bench_monod(n) {
+    var b = bench_new("growth/monod_kinetics");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_monod_kinetics(5.0, 0.5, 1.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# growth/exponential_growth: exponential_growth(100.0, 0.5, 10.0), as Rust's bench_exponential_growth.
+fn bench_exponential(n) {
+    var b = bench_new("growth/exponential_growth");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_exponential_growth(100.0, 0.5, 10.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
     var b = bench_new("noop");
     bench_batch_start(b);
     var i = 0;
-    while (i < 1000000) { bench_noop(); i = i + 1; }
+    while (i < 1000000) {
+        bench_noop();
+        i = i + 1;
+    }
     bench_batch_stop(b, 1000000);
     bench_report(b);
+    bench_monod(1000000);
+    bench_exponential(1000000);
+    var s: f64 = _bn_sink;
+    if (s != s) { println("sink: NaN"); }
     return 0;
 }
 

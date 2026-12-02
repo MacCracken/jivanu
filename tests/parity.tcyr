@@ -33,6 +33,8 @@ include "src/error.cyr"
 include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/genetics_data.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
 include "tests/parity_systems.cyr"
 include "tests/parity_core.cyr"
 
@@ -300,6 +302,139 @@ fn _par_json_mapped(fp, fl): i64 {
             i = i + 1;
         }
         adr = adr - 2;
+    }
+    return 0;
+}
+
+# ── growth ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Appends a Result: its f64 on Ok, `E:<Variant>` on Err. Returns 1 (the row is handled).
+fn _par_got_result_f(t, v): i64 {
+    if (is_ok(t) == 1) { _par_got_f(v); } else { _par_got_err(v); }
+    return 1;
+}
+
+# The growth rows (M2 part 1a): the closed forms through src/growth.cyr, the enums through src/growth_data.cyr,
+# GrowthPhase's JSON through its codec.
+fn _par_growth(fp, fl): i64 {
+    if (_par_eq(fp, fl, "enum GrowthPhase") == 1) {
+        var gp = _par_blob(&_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, _par_in(0));
+        _par_got_text(gp, strlen(gp));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "enum CompetitionOutcome") == 1) {
+        var co = _par_blob(&_JVN_COMPETITION_OUTCOME_VARIANT_BYTES, &_JVN_COMPETITION_OUTCOME_VARIANT_OFF, _par_in(0));
+        _par_got_text(co, strlen(co));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<GrowthPhase>") == 1) {
+        var k = _par_in_enum(0, "GrowthPhase", &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF,
+            JVN_GROWTH_PHASE_COUNT);
+        var sb = str_builder_new();
+        var tj, vj = jvn_growth_phase_to_json(sb, k);
+        if (is_ok(tj) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<GrowthPhase>") == 1) {
+        var bp = _par_in_bytes(0);
+        if (bp == 0) { return 0 - 1; }
+        var tr, vr = jvn_growth_phase_from_json(bp, _par_bytes_n);
+        if (is_ok(tr) == 1) {
+            _par_got_enum("GrowthPhase", &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, vr);
+        } else {
+            _par_got_err(vr);
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "growth::multi_species_chemostat") == 1) {
+        var mu = alloc(_par_in(0) * 8 + 8);
+        var nm = _par_in_f64s(0, mu);
+        var ks = alloc(_par_in(1 + nm) * 8 + 8);
+        var nk = _par_in_f64s(1 + nm, ks);
+        var d: f64 = _par_in(2 + nm + nk);
+        var out: f64[1];
+        var tm, vm = jvn_multi_species_chemostat(mu, nm, ks, nk, d, &out);
+        if (is_ok(tm) == 1) {
+            _par_got_i(vm);
+            _par_got_f(out[0]);
+        } else {
+            _par_got_err(vm);
+        }
+        return 1;
+    }
+    var a0: f64 = _par_in(0);
+    var a1: f64 = _par_in(1);
+    var a2: f64 = _par_in(2);
+    var a3: f64 = _par_in(3);
+    var a4: f64 = _par_in(4);
+    if (_par_eq(fp, fl, "growth::chemostat_steady_state") == 1) {
+        var cs: f64[2];
+        var tc, vc = jvn_chemostat_steady_state(a0, a1, a2, a3, a4, &cs);
+        if (is_ok(tc) == 1) {
+            _par_got_f(cs[0]);
+            _par_got_f(cs[1]);
+        } else {
+            _par_got_err(vc);
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "growth::r_star_competition_winner") == 1) {
+        var tw, vw = jvn_r_star_competition_winner(a0, a1, a2, a3, a4);
+        if (is_ok(tw) == 1) { _par_got_i(vw); } else { _par_got_err(vw); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "growth::exponential_growth") == 1) {
+        var t0, v0 = jvn_exponential_growth(a0, a1, a2);
+        return _par_got_result_f(t0, v0);
+    }
+    if (_par_eq(fp, fl, "growth::logistic_growth") == 1) {
+        var t1, v1 = jvn_logistic_growth(a0, a1, a2, a3);
+        return _par_got_result_f(t1, v1);
+    }
+    if (_par_eq(fp, fl, "growth::doubling_time") == 1) {
+        var t2, v2 = jvn_doubling_time(a0);
+        return _par_got_result_f(t2, v2);
+    }
+    if (_par_eq(fp, fl, "growth::monod_kinetics") == 1) {
+        var t3, v3 = jvn_monod_kinetics(a0, a1, a2);
+        return _par_got_result_f(t3, v3);
+    }
+    if (_par_eq(fp, fl, "growth::baranyi_roberts") == 1) {
+        var t4, v4 = jvn_baranyi_roberts(a0, a1, a2, a3, a4);
+        return _par_got_result_f(t4, v4);
+    }
+    if (_par_eq(fp, fl, "growth::gompertz") == 1) {
+        var t5, v5 = jvn_gompertz(a0, a1, a2, a3, a4);
+        return _par_got_result_f(t5, v5);
+    }
+    if (_par_eq(fp, fl, "growth::ratkowsky_temperature") == 1) {
+        var t6, v6 = jvn_ratkowsky_temperature(a0, a1, a2);
+        return _par_got_result_f(t6, v6);
+    }
+    if (_par_eq(fp, fl, "growth::cardinal_temperature") == 1) {
+        var t7, v7 = jvn_cardinal_temperature(a0, a1, a2, a3);
+        return _par_got_result_f(t7, v7);
+    }
+    if (_par_eq(fp, fl, "growth::cardinal_ph") == 1) {
+        var t8, v8 = jvn_cardinal_ph(a0, a1, a2, a3);
+        return _par_got_result_f(t8, v8);
+    }
+    if (_par_eq(fp, fl, "growth::maintenance_substrate_rate") == 1) {
+        var t9, v9 = jvn_maintenance_substrate_rate(a0, a1, a2);
+        return _par_got_result_f(t9, v9);
+    }
+    if (_par_eq(fp, fl, "growth::apparent_yield") == 1) {
+        var t10, v10 = jvn_apparent_yield(a0, a1, a2);
+        return _par_got_result_f(t10, v10);
+    }
+    if (_par_eq(fp, fl, "growth::tilman_r_star") == 1) {
+        var t11, v11 = jvn_tilman_r_star(a0, a1, a2);
+        return _par_got_result_f(t11, v11);
+    }
+    if (_par_eq(fp, fl, "growth::cross_feeding_growth") == 1) {
+        var t12, v12 = jvn_cross_feeding_growth(a0, a1, a2, a3, a4);
+        return _par_got_result_f(t12, v12);
     }
     return 0;
 }
@@ -623,6 +758,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "rng") == 1) { return _par_rng(fp, fl); }
     if (_par_eq(mp, ml, "numerics") == 1) { return _par_numerics(fp, fl); }
     if (_par_eq(mp, ml, "json") == 1) { return _par_json(fp, fl); }
+    if (_par_eq(mp, ml, "growth") == 1) { return _par_growth(fp, fl); }
     return 0;
 }
 

@@ -212,3 +212,19 @@ def read(ty, doc, port=False):
         return _read(ty, _parse(doc, port), port)
     except (ValueError, RecursionError):
         return [REFUSED]
+
+
+def read_unit(enum, names, doc, port=False):
+    """A unit enum variant read by serde's rules: the name as a string, or an object of that one key with `null` (the
+    map form). The output token `e:<enum>.<Variant>`, or E:Deserialize."""
+    try:
+        v = _parse(doc, port)
+        if isinstance(v, Obj):
+            if len(v.pairs) != 1 or v.pairs[0][1] is not None:
+                raise ValueError("not a unit variant")
+            v = v.pairs[0][0]
+        if not isinstance(v, str) or v not in names:
+            raise ValueError("unknown variant")
+        return [f"e:{enum}.{v}"]
+    except (ValueError, RecursionError):
+        return [REFUSED]

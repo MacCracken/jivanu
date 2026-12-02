@@ -430,3 +430,30 @@ fn _jvn_jr_newtype(v, out_key, out_val): i64 {
     store64(out_val, bayan_json_v_obj_val(v, 0));
     return 1;
 }
+
+# ── unit enums from a generated name blob ──
+# A generated data file (src/<module>_data.cyr) holds an enum's serde names as NUL-terminated C strings in `bytes`
+# with their u16 offsets in `offs`, one per variant in declaration order (the variant's value is its index).
+
+# The serde name of variant `k` of a `count`-variant enum (a C string), or 0 when k is no variant.
+#must_use
+fn _jvn_enum_name(bytes, offs, count, k): i64 {
+    if (k < 0 || k >= count) { return 0; }
+    var off = load16(offs + k * 2);
+    return bytes + off;
+}
+
+# A unit variant of a `count`-variant enum read from node `v` by serde's rules (the name as a string or its map form,
+# _jvn_jr_unit): its value (the index of its name), or -1 when serde refuses it (an unknown name included).
+#must_use
+fn _jvn_jr_enum(v, bytes, offs, count): i64 {
+    var key = 0;
+    if (_jvn_jr_unit(v, &key) == 0) { return 0 - 1; }
+    var k = 0;
+    while (k < count) {
+        var name = _jvn_enum_name(bytes, offs, count, k);
+        if (_jvn_jr_str_is(key, name) == 1) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}

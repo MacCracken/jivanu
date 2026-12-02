@@ -1,0 +1,63 @@
+# jivanu — growth data: growth.rs's enums with their serde names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/growth.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_growth.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/growth.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# growth::GrowthPhase: 4 variants.
+enum JvnGrowthPhase {
+    JVN_GROWTH_PHASE_LAG = 0;
+    JVN_GROWTH_PHASE_EXPONENTIAL = 1;
+    JVN_GROWTH_PHASE_STATIONARY = 2;
+    JVN_GROWTH_PHASE_DEATH = 3;
+}
+
+const JVN_GROWTH_PHASE_COUNT = 4;
+
+# GrowthPhase's serde variant names:
+# the offset of each row's C string in _JVN_GROWTH_PHASE_VARIANT_BYTES.
+var _JVN_GROWTH_PHASE_VARIANT_OFF: u16[4] = {
+    0,  # Lag
+    4,  # Exponential
+    16,  # Stationary
+    27,  # Death
+};
+
+# GrowthPhase's serde variant names: each row's C string, NUL-terminated.
+var _JVN_GROWTH_PHASE_VARIANT_BYTES: u8[33] = {
+    76, 97, 103, 0,  # Lag
+    69, 120, 112, 111, 110, 101, 110, 116, 105, 97, 108, 0,  # Exponential
+    83, 116, 97, 116, 105, 111, 110, 97, 114, 121, 0,  # Stationary
+    68, 101, 97, 116, 104, 0,  # Death
+};
+
+# growth::CompetitionOutcome: 4 variants.
+enum JvnCompetitionOutcome {
+    JVN_COMPETITION_OUTCOME_STRAIN1_WINS = 0;
+    JVN_COMPETITION_OUTCOME_STRAIN2_WINS = 1;
+    JVN_COMPETITION_OUTCOME_COEXISTENCE = 2;
+    JVN_COMPETITION_OUTCOME_UNSTABLE = 3;
+}
+
+const JVN_COMPETITION_OUTCOME_COUNT = 4;
+
+# CompetitionOutcome's serde variant names:
+# the offset of each row's C string in _JVN_COMPETITION_OUTCOME_VARIANT_BYTES.
+var _JVN_COMPETITION_OUTCOME_VARIANT_OFF: u16[4] = {
+    0,  # Strain1Wins
+    12,  # Strain2Wins
+    24,  # Coexistence
+    36,  # Unstable
+};
+
+# CompetitionOutcome's serde variant names: each row's C string, NUL-terminated.
+var _JVN_COMPETITION_OUTCOME_VARIANT_BYTES: u8[45] = {
+    83, 116, 114, 97, 105, 110, 49, 87, 105, 110, 115, 0,  # Strain1Wins
+    83, 116, 114, 97, 105, 110, 50, 87, 105, 110, 115, 0,  # Strain2Wins
+    67, 111, 101, 120, 105, 115, 116, 101, 110, 99, 101, 0,  # Coexistence
+    85, 110, 115, 116, 97, 98, 108, 101, 0,  # Unstable
+};

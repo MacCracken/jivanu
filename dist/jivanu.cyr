@@ -2749,6 +2749,7 @@ fn _jvn_is_nan(x: f64): i64 {
 # 1 if x is finite, else 0: x − x is +0 for every finite x and NaN for ±inf and NaN. Mirrors `f64::is_finite`.
 #must_use
 #pure
+#inline
 fn _jvn_is_finite(x: f64): i64 {
     return (x - x) == 0.0;
 }
@@ -3679,6 +3680,33 @@ fn _jvn_jr_newtype(v, out_key, out_val): i64 {
     return 1;
 }
 
+# ── unit enums from a generated name blob ──
+# A generated data file (src/<module>_data.cyr) holds an enum's serde names as NUL-terminated C strings in `bytes`
+# with their u16 offsets in `offs`, one per variant in declaration order (the variant's value is its index).
+
+# The serde name of variant `k` of a `count`-variant enum (a C string), or 0 when k is no variant.
+#must_use
+fn _jvn_enum_name(bytes, offs, count, k): i64 {
+    if (k < 0 || k >= count) { return 0; }
+    var off = load16(offs + k * 2);
+    return bytes + off;
+}
+
+# A unit variant of a `count`-variant enum read from node `v` by serde's rules (the name as a string or its map form,
+# _jvn_jr_unit): its value (the index of its name), or -1 when serde refuses it (an unknown name included).
+#must_use
+fn _jvn_jr_enum(v, bytes, offs, count): i64 {
+    var key = 0;
+    if (_jvn_jr_unit(v, &key) == 0) { return 0 - 1; }
+    var k = 0;
+    while (k < count) {
+        var name = _jvn_enum_name(bytes, offs, count, k);
+        if (_jvn_jr_str_is(key, name) == 1) { return k; }
+        k = k + 1;
+    }
+    return 0 - 1;
+}
+
 # --- error.cyr ---
 
 # error.cyr — jivanu's error codes and validators (port of rust-old/src/error.rs; ADR 005 row 1).
@@ -3738,33 +3766,31 @@ fn jvn_error_message(code): i64 {
 }
 
 # JVN_ERR_NONE if x is finite, else JVN_ERR_COMPUTATION_ERROR. Mirrors error.rs's `validate_finite`; a caller writes
-# Rust's `validate_finite(x, ..)?` as `var e = _jvn_validate_finite(x); if (e != 0) { return Err(e); }`.
+# Rust's `validate_finite(x, ..)?` as `var e = _jvn_validate_finite(x); if (e != 0) { return Err(e); }`. The three
+# validators are branch-free (a 0 / 1 test times the code) so the compiler inlines them: M2 part 1a measured the
+# call chain at a quarter of growth/monod_kinetics's time (docs/benchmarks-rust-v-cyrius.md).
 #must_use
 #pure
+#inline
 fn _jvn_validate_finite(x: f64): i64 {
-    if (_jvn_is_finite(x) == 1) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - _jvn_is_finite(x)) * JVN_ERR_COMPUTATION_ERROR;
 }
 
-# JVN_ERR_NONE if x is finite and > 0, else JVN_ERR_COMPUTATION_ERROR (finiteness first, as Rust). Mirrors
-# `validate_positive`.
+# JVN_ERR_NONE if x is finite and > 0, else JVN_ERR_COMPUTATION_ERROR (Rust checks finiteness first; both failures are
+# the same code). Mirrors `validate_positive`.
 #must_use
 #pure
+#inline
 fn _jvn_validate_positive(x: f64): i64 {
-    var e = _jvn_validate_finite(x);
-    if (e != JVN_ERR_NONE) { return e; }
-    if (x > 0.0) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - (_jvn_is_finite(x) & (x > 0.0))) * JVN_ERR_COMPUTATION_ERROR;
 }
 
 # JVN_ERR_NONE if x is finite and >= 0 (-0 included), else JVN_ERR_COMPUTATION_ERROR. Mirrors `validate_non_negative`.
 #must_use
 #pure
+#inline
 fn _jvn_validate_non_negative(x: f64): i64 {
-    var e = _jvn_validate_finite(x);
-    if (e != JVN_ERR_NONE) { return e; }
-    if (x >= 0.0) { return JVN_ERR_NONE; }
-    return JVN_ERR_COMPUTATION_ERROR;
+    return (1 - (_jvn_is_finite(x) & (x >= 0.0))) * JVN_ERR_COMPUTATION_ERROR;
 }
 
 # The spec's ceiling on a trajectory's point count: `isize::MAX as usize / 64` (error.rs's `trajectory_capacity`).
@@ -4591,3 +4617,473 @@ var _JVN_AMINO_ACID_FROM_LETTER: u8[26] = {
 
 # The one non-letter code from_one_letter accepts, as its ASCII byte.
 const _JVN_AMINO_ACID_STOP_CODE = 42;
+
+# --- growth_data.cyr ---
+
+# jivanu — growth data: growth.rs's enums with their serde names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/growth.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_growth.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/growth.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# growth::GrowthPhase: 4 variants.
+enum JvnGrowthPhase {
+    JVN_GROWTH_PHASE_LAG = 0;
+    JVN_GROWTH_PHASE_EXPONENTIAL = 1;
+    JVN_GROWTH_PHASE_STATIONARY = 2;
+    JVN_GROWTH_PHASE_DEATH = 3;
+}
+
+const JVN_GROWTH_PHASE_COUNT = 4;
+
+# GrowthPhase's serde variant names:
+# the offset of each row's C string in _JVN_GROWTH_PHASE_VARIANT_BYTES.
+var _JVN_GROWTH_PHASE_VARIANT_OFF: u16[4] = {
+    0,  # Lag
+    4,  # Exponential
+    16,  # Stationary
+    27,  # Death
+};
+
+# GrowthPhase's serde variant names: each row's C string, NUL-terminated.
+var _JVN_GROWTH_PHASE_VARIANT_BYTES: u8[33] = {
+    76, 97, 103, 0,  # Lag
+    69, 120, 112, 111, 110, 101, 110, 116, 105, 97, 108, 0,  # Exponential
+    83, 116, 97, 116, 105, 111, 110, 97, 114, 121, 0,  # Stationary
+    68, 101, 97, 116, 104, 0,  # Death
+};
+
+# growth::CompetitionOutcome: 4 variants.
+enum JvnCompetitionOutcome {
+    JVN_COMPETITION_OUTCOME_STRAIN1_WINS = 0;
+    JVN_COMPETITION_OUTCOME_STRAIN2_WINS = 1;
+    JVN_COMPETITION_OUTCOME_COEXISTENCE = 2;
+    JVN_COMPETITION_OUTCOME_UNSTABLE = 3;
+}
+
+const JVN_COMPETITION_OUTCOME_COUNT = 4;
+
+# CompetitionOutcome's serde variant names:
+# the offset of each row's C string in _JVN_COMPETITION_OUTCOME_VARIANT_BYTES.
+var _JVN_COMPETITION_OUTCOME_VARIANT_OFF: u16[4] = {
+    0,  # Strain1Wins
+    12,  # Strain2Wins
+    24,  # Coexistence
+    36,  # Unstable
+};
+
+# CompetitionOutcome's serde variant names: each row's C string, NUL-terminated.
+var _JVN_COMPETITION_OUTCOME_VARIANT_BYTES: u8[45] = {
+    83, 116, 114, 97, 105, 110, 49, 87, 105, 110, 115, 0,  # Strain1Wins
+    83, 116, 114, 97, 105, 110, 50, 87, 105, 110, 115, 0,  # Strain2Wins
+    67, 111, 101, 120, 105, 115, 116, 101, 110, 99, 101, 0,  # Coexistence
+    85, 110, 115, 116, 97, 98, 108, 101, 0,  # Unstable
+};
+
+# --- growth.cyr ---
+
+# growth.cyr — microbial growth: the growth laws, Monod, the chemostat, lag models, temperature and pH, maintenance,
+# resource competition (port of rust-old/src/growth.rs; M2 part 1a).
+#
+# Each function is growth.rs's in its operation order, one operation per typed local in Rust's grouping, exp and ln
+# correctly rounded (src/mathx.cyr), `.max` / `.clamp` with Rust's NaN rules (src/f64.cyr); tests/golden/growth.tsv
+# holds every one against the accurate value (ADR 004). A fallible function returns a value-form Result: Ok(the f64)
+# or Err(JVN_ERR_*), validating its arguments in Rust's order (error.rs's validators: a non-finite or out-of-range
+# argument is JVN_ERR_COMPUTATION_ERROR; a dilution rate at or past mu_max is JVN_ERR_SIMULATION_FAILED, Rust's
+# SimulationFailed). Rust's tuple results fill the caller's `out` (P12). Part 1b adds the two-strain competition, the
+# n-strain step (each with its RK4 twin, P6) and the Gillespie birth–death; growth_data.cyr holds the two enums.
+
+# Exponential growth N = N0·e^(r·t). Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for n0 not positive, a non-finite rate
+# or a negative time. Mirrors `growth::exponential_growth`.
+#must_use
+fn jvn_exponential_growth(n0: f64, rate: f64, time: f64): Result {
+    var e = _jvn_validate_positive(n0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(time);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var rt: f64 = rate * time;
+    var ex: f64 = _jvn_km_cr_exp(rt);
+    var n: f64 = n0 * ex;
+    return Ok(n);
+}
+
+# Logistic growth N = K / (1 + ((K − N0)/N0)·e^(−r·t)). Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for n0 or the
+# capacity not positive, a non-finite rate or a negative time. Mirrors `growth::logistic_growth`.
+#must_use
+fn jvn_logistic_growth(n0: f64, rate: f64, capacity: f64, time: f64): Result {
+    var e = _jvn_validate_positive(n0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(capacity);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(time);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var diff: f64 = capacity - n0;
+    var ratio: f64 = diff / n0;
+    var nr: f64 = -rate;
+    var x: f64 = nr * time;
+    var ex: f64 = _jvn_km_cr_exp(x);
+    var term: f64 = ratio * ex;
+    var den: f64 = 1.0 + term;
+    var n: f64 = capacity / den;
+    return Ok(n);
+}
+
+# Doubling time t_d = ln 2 / r. Ok(t_d), or Err(JVN_ERR_COMPUTATION_ERROR) for a rate not positive. Mirrors
+# `growth::doubling_time`.
+#must_use
+fn jvn_doubling_time(rate: f64): Result {
+    var e = _jvn_validate_positive(rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ln2: f64 = 0x3FE62E42FEFA39EF;     # core::f64::consts::LN_2
+    var td: f64 = ln2 / rate;
+    return Ok(td);
+}
+
+# Monod kinetics μ = μ_max·S / (K_s + S), the specific growth rate at substrate S. Ok(μ), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative substrate or mu_max or k_s not positive. Mirrors
+# `growth::monod_kinetics`.
+#must_use
+fn jvn_monod_kinetics(substrate: f64, mu_max: f64, k_s: f64): Result {
+    var e = _jvn_validate_non_negative(substrate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(mu_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var num: f64 = mu_max * substrate;
+    var den: f64 = k_s + substrate;
+    var mu: f64 = num / den;
+    return Ok(mu);
+}
+
+# Chemostat steady state: S_ss = K_s·D / (μ_max − D) and X = max(Y·(S_in − S_ss), 0). Fills out[0] = X (biomass)
+# and out[1] = S_ss (substrate), Rust's `(x_ss, s_ss)`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument,
+# Err(JVN_ERR_SIMULATION_FAILED) when D >= μ_max (washout), with out untouched. Mirrors
+# `growth::chemostat_steady_state`.
+#must_use
+fn jvn_chemostat_steady_state(dilution_rate: f64, mu_max: f64, k_s: f64, substrate_feed: f64, yield_coeff: f64,
+    out: *f64): Result {
+    var e = _jvn_validate_positive(dilution_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(mu_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(substrate_feed);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(yield_coeff);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (dilution_rate >= mu_max) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var kd: f64 = k_s * dilution_rate;
+    var gap: f64 = mu_max - dilution_rate;
+    var s_ss: f64 = kd / gap;
+    var left: f64 = substrate_feed - s_ss;
+    var x_ss: f64 = yield_coeff * left;
+    out[0] = _jvn_max(x_ss, 0.0);
+    out[1] = s_ss;
+    return Ok(0);
+}
+
+# Baranyi–Roberts growth in its sharp-lag form: N0 while t <= lag, then N_max / (1 + ((N_max − N0)/N0)·
+# e^(−μ_max·(t − lag))). Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument. Mirrors
+# `growth::baranyi_roberts`.
+#must_use
+fn jvn_baranyi_roberts(n0: f64, n_max: f64, mu_max: f64, lag: f64, t: f64): Result {
+    var e = _jvn_validate_positive(n0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(n_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(mu_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(lag);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(t);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (t <= lag) { return Ok(n0); }
+    var t_eff: f64 = t - lag;
+    var diff: f64 = n_max - n0;
+    var ratio: f64 = diff / n0;
+    var nm: f64 = -mu_max;
+    var x: f64 = nm * t_eff;
+    var ex: f64 = _jvn_km_cr_exp(x);
+    var term: f64 = ratio * ex;
+    var den: f64 = 1.0 + term;
+    var n: f64 = n_max / den;
+    return Ok(n);
+}
+
+# The Gompertz model (Zwietering): A = ln(N_max/N0), N = N0·exp(A·exp(−exp((μ_max·e/A)·(lag − t) + 1))). Ok(N), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument or n_max <= n0 (A must be positive). Mirrors
+# `growth::gompertz`.
+#must_use
+fn jvn_gompertz(n0: f64, n_max: f64, mu_max: f64, lag: f64, t: f64): Result {
+    var e = _jvn_validate_positive(n0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(n_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(mu_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(lag);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(t);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (n_max <= n0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var q: f64 = n_max / n0;
+    var a: f64 = _jvn_km_cr_ln(q);
+    var euler: f64 = 0x4005BF0A8B145769;   # core::f64::consts::E
+    var me: f64 = mu_max * euler;
+    var slope: f64 = me / a;
+    var dt: f64 = lag - t;
+    var sd: f64 = slope * dt;
+    var exponent: f64 = sd + 1.0;
+    var inner: f64 = _jvn_km_cr_exp(exponent);
+    var ninner: f64 = -inner;
+    var outer: f64 = _jvn_km_cr_exp(ninner);
+    var ln_ratio: f64 = a * outer;
+    var growth: f64 = _jvn_km_cr_exp(ln_ratio);
+    var n: f64 = n0 * growth;
+    return Ok(n);
+}
+
+# The Ratkowsky square-root model μ = b²·(T − T_min)² above T_min, 0 at or below it. Ok(μ), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for b not positive or a non-finite temperature. Mirrors
+# `growth::ratkowsky_temperature`.
+#must_use
+fn jvn_ratkowsky_temperature(b: f64, t_celsius: f64, t_min: f64): Result {
+    var e = _jvn_validate_positive(b);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(t_celsius);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(t_min);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (t_celsius <= t_min) { return Ok(0.0); }
+    var diff: f64 = t_celsius - t_min;
+    var bb: f64 = b * b;
+    var bd: f64 = bb * diff;
+    var mu: f64 = bd * diff;
+    return Ok(mu);
+}
+
+# The cardinal temperature model (Rosso): a growth modifier in [0, 1], 0 at or outside [T_min, T_max], 1 at T_opt.
+# Ok(the modifier; NaN where Rust's ratio is 0/0 or ∞/∞, which clamp passes through), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a non-finite temperature or unless T_min < T_opt < T_max. Mirrors
+# `growth::cardinal_temperature`.
+#must_use
+fn jvn_cardinal_temperature(t_celsius: f64, t_min: f64, t_opt: f64, t_max: f64): Result {
+    var e = _jvn_validate_finite(t_celsius);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(t_min);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(t_opt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(t_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (t_min >= t_opt || t_opt >= t_max) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (t_celsius <= t_min || t_celsius >= t_max) { return Ok(0.0); }
+    var a: f64 = t_celsius - t_max;
+    var d: f64 = t_celsius - t_min;
+    var d2: f64 = _jvn_powi(d, 2);
+    var num: f64 = a * d2;
+    var w: f64 = t_opt - t_min;
+    var u: f64 = t_celsius - t_opt;
+    var wu: f64 = w * u;
+    var v: f64 = t_opt - t_max;
+    var s: f64 = t_opt + t_min;
+    var tt: f64 = 2.0 * t_celsius;
+    var z: f64 = s - tt;
+    var vz: f64 = v * z;
+    var inner: f64 = wu - vz;
+    var den: f64 = w * inner;
+    var r: f64 = num / den;
+    var m: f64 = _jvn_clamp(r, 0.0, 1.0);
+    return Ok(m);
+}
+
+# The cardinal pH model: a growth modifier in [0, 1], 0 at or outside [pH_min, pH_max], 1 at pH_opt, and 0 where the
+# denominator's magnitude is below 1e-15. Ok(the modifier), or Err(JVN_ERR_COMPUTATION_ERROR) for a non-finite pH or
+# unless pH_min < pH_opt < pH_max. Mirrors `growth::cardinal_ph`.
+#must_use
+fn jvn_cardinal_ph(ph: f64, ph_min: f64, ph_opt: f64, ph_max: f64): Result {
+    var e = _jvn_validate_finite(ph);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(ph_min);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(ph_opt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_finite(ph_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (ph_min >= ph_opt || ph_opt >= ph_max) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (ph <= ph_min || ph >= ph_max) { return Ok(0.0); }
+    var a: f64 = ph - ph_min;
+    var b: f64 = ph - ph_max;
+    var num: f64 = a * b;
+    var d: f64 = ph - ph_opt;
+    var d2: f64 = _jvn_powi(d, 2);
+    var den: f64 = num - d2;
+    var ad: f64 = f64_abs(den);
+    if (ad < 0.000000000000001) { return Ok(0.0); }
+    var r: f64 = num / den;
+    var m: f64 = _jvn_clamp(r, 0.0, 1.0);
+    return Ok(m);
+}
+
+# Herbert–Pirt maintenance: the specific substrate consumption rate q_s = μ/Y_true + m_s. Ok(q_s), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative μ or m_s, or Y_true not positive. Mirrors
+# `growth::maintenance_substrate_rate`.
+#must_use
+fn jvn_maintenance_substrate_rate(mu: f64, y_true: f64, m_s: f64): Result {
+    var e = _jvn_validate_non_negative(mu);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(y_true);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(m_s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var g: f64 = mu / y_true;
+    var q: f64 = g + m_s;
+    return Ok(q);
+}
+
+# The apparent yield Y_app = μ / (μ/Y_true + m_s). Ok(Y_app), or Err(JVN_ERR_COMPUTATION_ERROR) for μ or Y_true not
+# positive, or a negative m_s. Mirrors `growth::apparent_yield`.
+#must_use
+fn jvn_apparent_yield(mu: f64, y_true: f64, m_s: f64): Result {
+    var e = _jvn_validate_positive(mu);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(y_true);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(m_s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var g: f64 = mu / y_true;
+    var q_s: f64 = g + m_s;
+    var y: f64 = mu / q_s;
+    return Ok(y);
+}
+
+# Tilman's R*, the minimum resource level a species persists at: R* = K_s·D / (μ_max − D). Ok(R*),
+# Err(JVN_ERR_COMPUTATION_ERROR) for an argument not positive, Err(JVN_ERR_SIMULATION_FAILED) when D >= μ_max.
+# Mirrors `growth::tilman_r_star`.
+#must_use
+fn jvn_tilman_r_star(mu_max: f64, k_s: f64, dilution_rate: f64): Result {
+    var e = _jvn_validate_positive(mu_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(dilution_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (dilution_rate >= mu_max) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var kd: f64 = k_s * dilution_rate;
+    var gap: f64 = mu_max - dilution_rate;
+    var r: f64 = kd / gap;
+    return Ok(r);
+}
+
+# Tilman's resource competition: Ok(1) when species 1's R* is below species 2's (it wins), Ok(0) otherwise, or the
+# first species' error, then the second's (jvn_tilman_r_star's). Mirrors `growth::r_star_competition_winner`.
+#must_use
+fn jvn_r_star_competition_winner(mu_max_1: f64, k_s_1: f64, mu_max_2: f64, k_s_2: f64, dilution_rate: f64): Result {
+    var t1, v1 = jvn_tilman_r_star(mu_max_1, k_s_1, dilution_rate);
+    if (is_ok(t1) == 0) { return Err(v1); }
+    var t2, v2 = jvn_tilman_r_star(mu_max_2, k_s_2, dilution_rate);
+    if (is_ok(t2) == 0) { return Err(v2); }
+    var r1: f64 = v1;
+    var r2: f64 = v2;
+    if (r1 < r2) { return Ok(1); }
+    return Ok(0);
+}
+
+# Cross-feeding: species B's Monod growth rate on species A's byproduct, yield_ab·N_a·μ_a. Ok(μ_b), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative n_a, mu_a or yield_ab, mu_max_b or k_s_b not positive, or a byproduct
+# that overflows (jvn_monod_kinetics refuses it). Mirrors `growth::cross_feeding_growth`.
+#must_use
+fn jvn_cross_feeding_growth(n_a: f64, mu_a: f64, yield_ab: f64, mu_max_b: f64, k_s_b: f64): Result {
+    var e = _jvn_validate_non_negative(n_a);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(mu_a);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_non_negative(yield_ab);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(mu_max_b);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_s_b);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var yn: f64 = yield_ab * n_a;
+    var byproduct: f64 = yn * mu_a;
+    var t, v = jvn_monod_kinetics(byproduct, mu_max_b, k_s_b);
+    if (is_ok(t) == 0) { return Err(v); }
+    return Ok(v);
+}
+
+# A multi-species chemostat: of n species (mu_max and k_s, `n_mu` and `n_k` f64s), the one with the lowest R* wins
+# (the first on a tie) and the steady-state substrate is its R*. Ok(the winner's index) with out[0] = its R*
+# (f64::MAX when no R* is below it), Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are 0 or a dilution
+# rate not positive, or the first failing species' jvn_tilman_r_star error. Mirrors `growth::multi_species_chemostat`.
+#must_use
+fn jvn_multi_species_chemostat(mu_max: *f64, n_mu, k_s: *f64, n_k, dilution_rate: f64, out: *f64): Result {
+    if (n_mu != n_k || n_mu == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var e = _jvn_validate_positive(dilution_rate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var best_idx = 0;
+    var best: f64 = 0x7FEFFFFFFFFFFFFF;    # f64::MAX
+    var i = 0;
+    while (i < n_mu) {
+        var t, v = jvn_tilman_r_star(mu_max[i], k_s[i], dilution_rate);
+        if (is_ok(t) == 0) { return Err(v); }
+        var r: f64 = v;
+        if (r < best) {
+            best = r;
+            best_idx = i;
+        }
+        i = i + 1;
+    }
+    out[0] = best;
+    return Ok(best_idx);
+}
+
+# ── GrowthPhase (growth_data.cyr's enum) ──
+
+# GrowthPhase `p`'s serde name (`"Lag"`), or 0 when p is no JVN_GROWTH_PHASE_* value.
+#must_use
+fn jvn_growth_phase_name(p): i64 {
+    return _jvn_enum_name(&_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, JVN_GROWTH_PHASE_COUNT, p);
+}
+
+# Appends GrowthPhase `p` as serde_json writes it, its name in quotes (`"Exponential"`), on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY) when the builder could
+# not grow.
+#must_use
+fn jvn_growth_phase_to_json_a(a, sb, p): Result {
+    var name = jvn_growth_phase_name(p);
+    if (name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_jw_unit(a, sb, name) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_growth_phase_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_growth_phase_to_json(sb, p): Result {
+    return jvn_growth_phase_to_json_a(default_alloc(), sb, p);
+}
+
+# Reads a GrowthPhase from the `n`-byte document at `buf` by serde's rules (its name as a string, or `{"Name":null}`;
+# the tree on allocator `a`, which the caller resets): Ok(the JVN_GROWTH_PHASE_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_growth_phase_from_json_a(a, buf, n): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var k = _jvn_jr_enum(v, &_JVN_GROWTH_PHASE_VARIANT_BYTES, &_JVN_GROWTH_PHASE_VARIANT_OFF, JVN_GROWTH_PHASE_COUNT);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    return Ok(k);
+}
+
+# jvn_growth_phase_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_growth_phase_from_json(buf, n): Result {
+    return jvn_growth_phase_from_json_a(default_alloc(), buf, n);
+}

@@ -13,10 +13,10 @@ comment, one or more lines of
 and a Rust test whose assertions are spread over several groups is named by each. A test is due when its module's
 milestone has come (PORTED); a test of rust-old/tests/ when every module it calls is PORTED, read from its body (a
 `module::` path: both files write `growth::monod_kinetics` or `jivanu::growth::doubling_time`). A due test with no
-port is an error, as is a marker naming no Rust test. Tests not yet due are counted under their milestone. lib.rs's
-doc test (Monod kinetics and the doubling time) and the example (`examples/basic.rs`), outside this ledger, are
-ported at M8: the doc test in tests/growth.tcyr (`doc_example`), the example as docs/examples/basic.cyr with its output
-in basic.expected.
+port is an error, as is a marker naming no Rust test. Tests not yet due are counted under their milestone. Outside
+this ledger: lib.rs's doc test (Monod kinetics and the doubling time), ported at M2 part 1a in tests/growth.tcyr
+(`doc_example`), and the example (`examples/basic.rs`), ported at M8 as docs/examples/basic.cyr with its output in
+basic.expected.
 """
 import re
 import sys
@@ -117,8 +117,8 @@ md = [
     "> of the frozen Rust spec (`rust-old/`, jivanu 1.1.0) ports to a Cyrius test whose doc comment names it",
     "> (`# rust <file>: <test>`), at its module's milestone. Nothing is deferred: a test not ported yet is one whose",
     "> milestone hasn't come. The golden corpus (`tests/golden/`) checks every ported function on its grid besides.",
-    "> lib.rs's doc test and the example are ported at M8: the doc test in `tests/growth.tcyr` (`doc_example`), and",
-    "> `examples/basic.rs` as `docs/examples/basic.cyr`, its output gated against `basic.expected`.",
+    "> Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and",
+    "> `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.",
     "",
     f"**{total} Rust tests:** {n_ported} ported; "
     + (", ".join(f"{k} at {ms}" for ms, k in sorted(later.items())) or "none left") + ".",

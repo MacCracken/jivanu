@@ -3,8 +3,9 @@
 # `cyrius fuzz --poison --bounds` runs it (port plan §6: every reader of untrusted input), over 50,000 seeded inputs:
 # a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
-# parsed on an arena reset per input. Each type's codec joins with its milestone (M2 growth, biofilm and taxonomy;
-# M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
+# parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec. Each type's codec joins with its milestone (M2
+# growth, biofilm and taxonomy; M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA
+# readers at M4.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -14,6 +15,8 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -23,6 +26,7 @@ var _fz_vec = 0;
 var _fz_text = 0;
 var _fz_enum = 0;
 var _fz_errors = 0;
+var _fz_phases = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -121,10 +125,32 @@ fn fuzz_error(data, len) {
     return 0;
 }
 
+# GrowthPhase's codec on one input: an accepted document is a phase 0 … 3, and writing it then reading it back gives
+# the same phase.
+fn fuzz_growth_phase(data, len) {
+    reset_via(_fz_arena);
+    var t, p = jvn_growth_phase_from_json_a(_fz_arena, data, len);
+    if (is_ok(t) == 0) {
+        if (p != JVN_ERR_DESERIALIZE) { _fz_bad = _fz_bad + 1; }
+        return 0;
+    }
+    _fz_phases = _fz_phases + 1;
+    if (p < 0 || p >= JVN_GROWTH_PHASE_COUNT) {
+        _fz_bad = _fz_bad + 1;
+        return 0;
+    }
+    var sb = str_builder_new_a(_fz_arena);
+    var t2, v2 = jvn_growth_phase_to_json_a(_fz_arena, sb, p);
+    var t3, back = jvn_growth_phase_from_json_a(_fz_arena, load64(sb), load64(sb + 8));
+    if (is_ok(t2) == 0 || is_ok(t3) == 0 || back != p) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
     fuzz_error(data, len);
+    fuzz_growth_phase(data, len);
     return 0;
 }
 
@@ -175,7 +201,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 16;
+    var nseeds = 18;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -193,6 +219,8 @@ fn main() {
     store64(seeds + 104, "{\"id\":\"R1\",\"stoichiometry\":[[\"glc\",-1.0],[\"atp\",2.0]],\"reversible\":false}");
     store64(seeds + 112, "true");
     store64(seeds + 120, "{\"s\":2.2250738585072011e-308,\"i\":5e-324,\"r\":96485.33212331001}");
+    store64(seeds + 128, "\"Stationary\"");
+    store64(seeds + 136, " {\"Exponential\" : null} ");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -224,6 +252,8 @@ fn main() {
     fmt_int(_fz_enum);
     print(", as a JivanuError, written and read back: ", 43);
     fmt_int(_fz_errors);
+    print(", as a GrowthPhase, written and read back: ", 43);
+    fmt_int(_fz_phases);
     println(")");
     return 0;
 }

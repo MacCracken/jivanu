@@ -1,0 +1,540 @@
+# growth.tcyr — growth.rs's tests, ported (M2 part 1a: the closed forms; scripts/rust_test_ledger.py tracks each).
+#
+# growth.rs's 40 tests of the closed-form functions and GrowthPhase, integration.rs's and validation.rs's tests that
+# call only them, and lib.rs's doc example; the same inputs and tolerances. Part 1b adds the competition, n-strain and
+# Gillespie tests. The golden rows (tests/golden/growth.tsv) check every function on its grid besides. The stdlib's
+# assert has no float tolerance, so each bound is an explicit comparison.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    return near(x, want, tol);
+}
+
+# core::f64::consts::LN_2.
+fn ln2(): f64 {
+    var x: f64 = 0x3FE62E42FEFA39EF;
+    return x;
+}
+
+# rust src/growth.rs: test_exponential_growth_t0
+fn test_exponential_growth_t0() {
+    test_group("growth: exponential at t = 0");
+    var t, v = jvn_exponential_growth(100.0, 0.5, 0.0);
+    assert_eq(ok_near(t, v, 100.0, 0.0000000001), 1, "N0 at t = 0");
+    return 0;
+}
+
+# rust src/growth.rs: test_exponential_growth_doubling
+fn test_exponential_growth_doubling() {
+    test_group("growth: exponential doubles at t = ln 2 / r");
+    var t, v = jvn_exponential_growth(100.0, ln2(), 1.0);
+    assert_eq(ok_near(t, v, 200.0, 0.000001), 1, "200 at t = 1, r = ln 2");
+    return 0;
+}
+
+# rust src/growth.rs: test_logistic_growth_approaches_capacity
+fn test_logistic_growth_approaches_capacity() {
+    test_group("growth: logistic approaches K");
+    var t, v = jvn_logistic_growth(10.0, 0.5, 1000.0, 100.0);
+    assert_eq(ok_near(t, v, 1000.0, 1.0), 1, "within 1 of K at t = 100");
+    return 0;
+}
+
+# rust src/growth.rs: test_logistic_growth_at_t0
+fn test_logistic_growth_at_t0() {
+    test_group("growth: logistic at t = 0");
+    var t, v = jvn_logistic_growth(100.0, 0.5, 1000.0, 0.0);
+    assert_eq(ok_near(t, v, 100.0, 0.0000000001), 1, "N0 at t = 0");
+    return 0;
+}
+
+# rust src/growth.rs: test_doubling_time
+fn test_doubling_time() {
+    test_group("growth: doubling time at r = ln 2");
+    var t, v = jvn_doubling_time(ln2());
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/growth.rs: test_doubling_time_at_rate_0_693
+fn test_doubling_time_at_rate_0_693() {
+    test_group("growth: doubling time at r = 0.693");
+    var t, v = jvn_doubling_time(0.693);
+    assert_eq(ok_near(t, v, 1.0, 0.01), 1, "about an hour");
+    return 0;
+}
+
+# rust src/growth.rs: test_monod_at_high_substrate
+fn test_monod_at_high_substrate() {
+    test_group("growth: Monod at S >> K_s");
+    var t, v = jvn_monod_kinetics(1000.0, 0.5, 1.0);
+    assert_eq(ok_near(t, v, 0.5, 0.001), 1, "about mu_max");
+    return 0;
+}
+
+# rust src/growth.rs: test_monod_at_half_saturation
+fn test_monod_at_half_saturation() {
+    test_group("growth: Monod at S = K_s");
+    var t, v = jvn_monod_kinetics(1.0, 0.5, 1.0);
+    assert_eq(ok_near(t, v, 0.25, 0.0000000001), 1, "mu_max / 2");
+    return 0;
+}
+
+# rust src/growth.rs: test_monod_at_zero_substrate
+fn test_monod_at_zero_substrate() {
+    test_group("growth: Monod at S = 0");
+    var t, v = jvn_monod_kinetics(0.0, 0.5, 1.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/growth.rs: test_growth_phase_ordering
+fn test_growth_phase_ordering() {
+    test_group("growth: GrowthPhase ordering");
+    assert(JVN_GROWTH_PHASE_LAG < JVN_GROWTH_PHASE_EXPONENTIAL, "Lag < Exponential");
+    assert(JVN_GROWTH_PHASE_EXPONENTIAL < JVN_GROWTH_PHASE_STATIONARY, "Exponential < Stationary");
+    assert(JVN_GROWTH_PHASE_STATIONARY < JVN_GROWTH_PHASE_DEATH, "Stationary < Death");
+    return 0;
+}
+
+# rust src/growth.rs: test_chemostat_steady_state
+fn test_chemostat_steady_state() {
+    test_group("growth: chemostat steady state");
+    var out: f64[2];
+    var t, v = jvn_chemostat_steady_state(0.2, 0.5, 0.1, 10.0, 0.5, &out);
+    assert_eq(is_ok(t), 1, "Ok");
+    var x: f64 = out[0];
+    var s: f64 = out[1];
+    assert(x > 0.0, "biomass > 0");
+    assert(s > 0.0, "substrate > 0");
+    assert(s < 10.0, "substrate consumed");
+    return 0;
+}
+
+# rust src/growth.rs: test_chemostat_washout
+fn test_chemostat_washout() {
+    test_group("growth: chemostat washout");
+    var out: f64[2];
+    var t, v = jvn_chemostat_steady_state(0.6, 0.5, 0.1, 10.0, 0.5, &out);
+    assert_eq(is_ok(t), 0, "D >= mu_max is an error");
+    assert_eq(v, JVN_ERR_SIMULATION_FAILED, "SimulationFailed");
+    return 0;
+}
+
+# rust src/growth.rs: test_growth_phase_serde_roundtrip
+fn test_growth_phase_serde_roundtrip() {
+    test_group("growth: GrowthPhase serde roundtrip");
+    var sb = str_builder_new();
+    var t, v = jvn_growth_phase_to_json(sb, JVN_GROWTH_PHASE_EXPONENTIAL);
+    assert_eq(is_ok(t), 1, "writes");
+    assert_eq(load64(sb + 8), 13, "\"Exponential\"");
+    assert_eq(memeq(load64(sb), "\"Exponential\"", 13), 1, "as serde_json writes it");
+    var t2, back = jvn_growth_phase_from_json(load64(sb), load64(sb + 8));
+    assert_eq(is_ok(t2), 1, "reads back");
+    assert_eq(back, JVN_GROWTH_PHASE_EXPONENTIAL, "the same phase");
+    var t3, v3 = jvn_growth_phase_from_json("{\"Death\":null}", 14);
+    assert_eq(v3, JVN_GROWTH_PHASE_DEATH, "serde's map form reads too");
+    var t4, v4 = jvn_growth_phase_to_json(sb, 4);
+    assert_eq(is_ok(t4), 0, "4 is no phase");
+    return 0;
+}
+
+# rust src/growth.rs: test_baranyi_roberts_lag_phase
+fn test_baranyi_roberts_lag_phase() {
+    test_group("growth: Baranyi-Roberts during the lag");
+    var t, v = jvn_baranyi_roberts(100.0, 1000000000.0, 1.0, 2.0, 1.0);
+    assert_eq(ok_near(t, v, 100.0, 0.0000000001), 1, "N0");
+    return 0;
+}
+
+# rust src/growth.rs: test_baranyi_roberts_after_lag
+fn test_baranyi_roberts_after_lag() {
+    test_group("growth: Baranyi-Roberts after the lag");
+    var t, v = jvn_baranyi_roberts(100.0, 1000000000.0, 1.0, 2.0, 5.0);
+    var n: f64 = v;
+    assert(is_ok(t) == 1 && n > 100.0, "grows after the lag");
+    return 0;
+}
+
+# rust src/growth.rs: test_baranyi_roberts_approaches_nmax
+fn test_baranyi_roberts_approaches_nmax() {
+    test_group("growth: Baranyi-Roberts approaches N_max");
+    var t, v = jvn_baranyi_roberts(100.0, 1000000.0, 1.0, 1.0, 100.0);
+    assert_eq(ok_near(t, v, 1000000.0, 1.0), 1, "within 1 of N_max");
+    return 0;
+}
+
+# rust src/growth.rs: test_gompertz_at_t0
+fn test_gompertz_at_t0() {
+    test_group("growth: Gompertz at t = 0 with a long lag");
+    var t, v = jvn_gompertz(100.0, 1000000000.0, 0.5, 10.0, 0.0);
+    var n: f64 = v;
+    assert(is_ok(t) == 1 && n >= 90.0 && n <= 110.0, "about N0");
+    return 0;
+}
+
+# rust src/growth.rs: test_gompertz_grows
+fn test_gompertz_grows() {
+    test_group("growth: Gompertz grows");
+    var t0, v0 = jvn_gompertz(100.0, 1000000.0, 1.0, 1.0, 0.0);
+    var t1, v1 = jvn_gompertz(100.0, 1000000.0, 1.0, 1.0, 10.0);
+    var n0: f64 = v0;
+    var n10: f64 = v1;
+    assert(is_ok(t0) == 1 && is_ok(t1) == 1 && n10 > n0, "N(10) > N(0)");
+    return 0;
+}
+
+# rust src/growth.rs: test_gompertz_approaches_nmax
+fn test_gompertz_approaches_nmax() {
+    test_group("growth: Gompertz approaches N_max");
+    var t, v = jvn_gompertz(100.0, 1000000.0, 1.0, 1.0, 100.0);
+    var n: f64 = v;
+    var d: f64 = n - 1000000.0;
+    var ad: f64 = f64_abs(d);
+    var rel: f64 = ad / 1000000.0;
+    assert(is_ok(t) == 1 && rel < 0.01, "within 1 % of N_max");
+    return 0;
+}
+
+# rust src/growth.rs: test_ratkowsky_below_tmin
+fn test_ratkowsky_below_tmin() {
+    test_group("growth: Ratkowsky below T_min");
+    var t, v = jvn_ratkowsky_temperature(0.04, 0.0, 5.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/growth.rs: test_ratkowsky_above_tmin
+fn test_ratkowsky_above_tmin() {
+    test_group("growth: Ratkowsky above T_min");
+    var t, v = jvn_ratkowsky_temperature(0.04, 37.0, 5.0);
+    var b2: f64 = _jvn_powi(0.04, 2);
+    var d2: f64 = _jvn_powi(32.0, 2);
+    var want: f64 = b2 * d2;
+    assert_eq(ok_near(t, v, want, 0.0000000001), 1, "b^2 (T - T_min)^2");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_temperature_at_optimum
+fn test_cardinal_temperature_at_optimum() {
+    test_group("growth: cardinal temperature at T_opt");
+    var t, v = jvn_cardinal_temperature(37.0, 5.0, 37.0, 45.0);
+    assert_eq(ok_near(t, v, 1.0, 0.000001), 1, "1 at T_opt");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_temperature_at_extremes
+fn test_cardinal_temperature_at_extremes() {
+    test_group("growth: cardinal temperature at T_min and T_max");
+    var t1, v1 = jvn_cardinal_temperature(5.0, 5.0, 37.0, 45.0);
+    assert_eq(ok_near(t1, v1, 0.0, 0.0000000001), 1, "0 at T_min");
+    var t2, v2 = jvn_cardinal_temperature(45.0, 5.0, 37.0, 45.0);
+    assert_eq(ok_near(t2, v2, 0.0, 0.0000000001), 1, "0 at T_max");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_temperature_bad_order
+fn test_cardinal_temperature_bad_order() {
+    test_group("growth: cardinal temperatures out of order");
+    var t, v = jvn_cardinal_temperature(37.0, 37.0, 5.0, 45.0);
+    assert_eq(is_ok(t), 0, "an error");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_ph_at_optimum
+fn test_cardinal_ph_at_optimum() {
+    test_group("growth: cardinal pH at pH_opt");
+    var t, v = jvn_cardinal_ph(7.0, 4.0, 7.0, 9.0);
+    assert_eq(ok_near(t, v, 1.0, 0.000001), 1, "1 at pH_opt");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_ph_at_extremes
+fn test_cardinal_ph_at_extremes() {
+    test_group("growth: cardinal pH at pH_min and pH_max");
+    var t1, v1 = jvn_cardinal_ph(4.0, 4.0, 7.0, 9.0);
+    assert_eq(ok_near(t1, v1, 0.0, 0.0000000001), 1, "0 at pH_min");
+    var t2, v2 = jvn_cardinal_ph(9.0, 4.0, 7.0, 9.0);
+    assert_eq(ok_near(t2, v2, 0.0, 0.0000000001), 1, "0 at pH_max");
+    return 0;
+}
+
+# rust src/growth.rs: test_cardinal_ph_bad_order
+fn test_cardinal_ph_bad_order() {
+    test_group("growth: cardinal pH out of order");
+    var t, v = jvn_cardinal_ph(7.0, 7.0, 4.0, 9.0);
+    assert_eq(is_ok(t), 0, "an error");
+    return 0;
+}
+
+# rust src/growth.rs: test_maintenance_substrate_rate
+fn test_maintenance_substrate_rate() {
+    test_group("growth: maintenance substrate rate");
+    var t, v = jvn_maintenance_substrate_rate(0.5, 0.5, 0.1);
+    assert_eq(ok_near(t, v, 1.1, 0.0000000001), 1, "0.5 / 0.5 + 0.1");
+    return 0;
+}
+
+# rust src/growth.rs: test_maintenance_zero_growth
+fn test_maintenance_zero_growth() {
+    test_group("growth: maintenance at mu = 0");
+    var t, v = jvn_maintenance_substrate_rate(0.0, 0.5, 0.1);
+    assert_eq(ok_near(t, v, 0.1, 0.0000000001), 1, "m_s");
+    return 0;
+}
+
+# rust src/growth.rs: test_apparent_yield_no_maintenance
+fn test_apparent_yield_no_maintenance() {
+    test_group("growth: apparent yield without maintenance");
+    var t, v = jvn_apparent_yield(0.5, 0.4, 0.0);
+    assert_eq(ok_near(t, v, 0.4, 0.0000000001), 1, "Y_true");
+    return 0;
+}
+
+# rust src/growth.rs: test_apparent_yield_with_maintenance
+fn test_apparent_yield_with_maintenance() {
+    test_group("growth: apparent yield with maintenance");
+    var t, v = jvn_apparent_yield(0.5, 0.4, 0.1);
+    var y: f64 = v;
+    assert(is_ok(t) == 1 && y < 0.4 && y > 0.0, "0 < Y_app < Y_true");
+    return 0;
+}
+
+# rust src/growth.rs: test_tilman_r_star
+fn test_tilman_r_star() {
+    test_group("growth: Tilman R*");
+    var t, v = jvn_tilman_r_star(1.0, 0.5, 0.2);
+    var a: f64 = 0.5 * 0.2;
+    var b: f64 = 1.0 - 0.2;
+    var want: f64 = a / b;
+    assert_eq(ok_near(t, v, want, 0.0000000001), 1, "K_s D / (mu_max - D)");
+    return 0;
+}
+
+# rust src/growth.rs: test_tilman_r_star_washout
+fn test_tilman_r_star_washout() {
+    test_group("growth: Tilman R* at washout");
+    var t, v = jvn_tilman_r_star(0.5, 0.5, 0.6);
+    assert_eq(is_ok(t), 0, "D > mu_max is an error");
+    return 0;
+}
+
+# rust src/growth.rs: test_r_star_winner
+fn test_r_star_winner() {
+    test_group("growth: R* competition winner");
+    var t, v = jvn_r_star_competition_winner(1.0, 0.1, 1.0, 0.5, 0.2);
+    assert(is_ok(t) == 1 && v == 1, "species 1 (lower K_s) wins");
+    return 0;
+}
+
+# rust src/growth.rs: test_cross_feeding_no_producer
+fn test_cross_feeding_no_producer() {
+    test_group("growth: cross-feeding without a producer");
+    var t, v = jvn_cross_feeding_growth(0.0, 0.5, 0.1, 1.0, 0.5);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "no byproduct, no growth");
+    return 0;
+}
+
+# rust src/growth.rs: test_cross_feeding_with_producer
+fn test_cross_feeding_with_producer() {
+    test_group("growth: cross-feeding with a producer");
+    var t, v = jvn_cross_feeding_growth(1000.0, 0.5, 0.1, 1.0, 0.5);
+    var mu: f64 = v;
+    assert(is_ok(t) == 1 && mu > 0.0, "B grows on A's byproduct");
+    return 0;
+}
+
+# rust src/growth.rs: test_multi_species_chemostat
+fn test_multi_species_chemostat() {
+    test_group("growth: multi-species chemostat");
+    var mu: f64[3];
+    mu[0] = 1.0;
+    mu[1] = 1.0;
+    mu[2] = 1.0;
+    var ks: f64[3];
+    ks[0] = 0.5;
+    ks[1] = 0.1;
+    ks[2] = 0.3;
+    var out: f64[1];
+    var t, v = jvn_multi_species_chemostat(&mu, 3, &ks, 3, 0.2, &out);
+    assert(is_ok(t) == 1 && v == 1, "the species with the lowest K_s wins");
+    var te, ve = jvn_tilman_r_star(1.0, 0.1, 0.2);
+    var want: f64 = ve;
+    var r: f64 = out[0];
+    assert_eq(near(r, want, 0.0000000001), 1, "its R*");
+    return 0;
+}
+
+# rust src/growth.rs: test_multi_species_chemostat_empty
+fn test_multi_species_chemostat_empty() {
+    test_group("growth: multi-species chemostat with no species");
+    var mu: f64[1];
+    var out: f64[1];
+    var t, v = jvn_multi_species_chemostat(&mu, 0, &mu, 0, 0.2, &out);
+    assert_eq(is_ok(t), 0, "an error");
+    return 0;
+}
+
+# rust src/growth.rs: test_gompertz_requires_n_max_above_n0
+fn test_gompertz_requires_n_max_above_n0() {
+    test_group("growth: Gompertz needs N_max > N0");
+    var t1, v1 = jvn_gompertz(100.0, 100.0, 1.0, 1.0, 1.0);
+    assert_eq(is_ok(t1), 0, "N_max = N0 is an error");
+    var t2, v2 = jvn_gompertz(100.0, 50.0, 1.0, 1.0, 1.0);
+    assert_eq(is_ok(t2), 0, "N_max < N0 is an error");
+    return 0;
+}
+
+# rust src/growth.rs: test_gompertz_zwietering_inflection
+fn test_gompertz_zwietering_inflection() {
+    test_group("growth: Gompertz at Zwietering's inflection");
+    var n0: f64 = 1000.0;
+    var n_max: f64 = 1000000000.0;
+    var mu: f64 = 0.8;
+    var lag: f64 = 2.0;
+    var q: f64 = n_max / n0;
+    var a: f64 = _jvn_km_cr_ln(q);
+    var euler: f64 = 0x4005BF0A8B145769;
+    var me: f64 = mu * euler;
+    var am: f64 = a / me;
+    var t_infl: f64 = lag + am;
+    var t, v = jvn_gompertz(n0, n_max, mu, lag, t_infl);
+    var n: f64 = v;
+    var r: f64 = n / n0;
+    var lr: f64 = _jvn_km_cr_ln(r);
+    var ae: f64 = a / euler;
+    assert(is_ok(t) == 1, "Ok");
+    assert_eq(near(lr, ae, 0.000000001), 1, "ln(N/N0) = A / e there");
+    return 0;
+}
+
+# rust tests/integration.rs: test_monod_at_high_substrate
+fn integration_monod_at_high_substrate() {
+    test_group("growth (integration): Monod at S >> K_s");
+    var t, v = jvn_monod_kinetics(1000.0, 0.5, 1.0);
+    assert_eq(ok_near(t, v, 0.5, 0.001), 1, "about mu_max");
+    return 0;
+}
+
+# rust tests/integration.rs: test_doubling_time_1hr
+fn integration_doubling_time_1hr() {
+    test_group("growth (integration): doubling time 1 h");
+    var t, v = jvn_doubling_time(ln2());
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1 h at r = ln 2");
+    return 0;
+}
+
+# rust tests/integration.rs: test_exponential_growth_doubles
+fn integration_exponential_growth_doubles() {
+    test_group("growth (integration): exponential growth doubles");
+    var t, v = jvn_exponential_growth(100.0, ln2(), 1.0);
+    assert_eq(ok_near(t, v, 200.0, 0.000001), 1, "200");
+    return 0;
+}
+
+# E. coli doubling time ~20 min (0.333 h) in rich media at 37 °C (Neidhardt, Ingraham & Schaechter, 1990).
+# rust tests/validation.rs: validate_ecoli_doubling_time
+fn validate_ecoli_doubling_time() {
+    test_group("growth (validation): E. coli doubling time");
+    var h: f64 = 20.0 / 60.0;
+    var l: f64 = ln2();
+    var mu: f64 = l / h;
+    var t, v = jvn_doubling_time(mu);
+    assert_eq(ok_near(t, v, h, 0.001), 1, "about 20 min");
+    return 0;
+}
+
+# Monod kinetics, E. coli on glucose (K_s ~ 2-4 mg/L): at S = K_s, mu = mu_max / 2 (Monod, 1949).
+# rust tests/validation.rs: validate_monod_half_saturation
+fn validate_monod_half_saturation() {
+    test_group("growth (validation): Monod half saturation");
+    var t, v = jvn_monod_kinetics(3.0, 2.0, 3.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "mu_max / 2");
+    return 0;
+}
+
+# lib.rs's doc example: Monod at half saturation, then the doubling time at mu = 0.693.
+fn doc_example() {
+    test_group("growth: lib.rs's doc example");
+    var t1, v1 = jvn_monod_kinetics(1.0, 0.5, 1.0);
+    assert_eq(ok_near(t1, v1, 0.25, 0.0000000001), 1, "mu_max / 2 at S = K_s");
+    var t2, v2 = jvn_doubling_time(0.693);
+    assert_eq(ok_near(t2, v2, 1.0, 0.01), 1, "about an hour");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_exponential_growth_t0();
+    test_exponential_growth_doubling();
+    test_logistic_growth_approaches_capacity();
+    test_logistic_growth_at_t0();
+    test_doubling_time();
+    test_doubling_time_at_rate_0_693();
+    test_monod_at_high_substrate();
+    test_monod_at_half_saturation();
+    test_monod_at_zero_substrate();
+    test_growth_phase_ordering();
+    test_chemostat_steady_state();
+    test_chemostat_washout();
+    test_growth_phase_serde_roundtrip();
+    test_baranyi_roberts_lag_phase();
+    test_baranyi_roberts_after_lag();
+    test_baranyi_roberts_approaches_nmax();
+    test_gompertz_at_t0();
+    test_gompertz_grows();
+    test_gompertz_approaches_nmax();
+    test_ratkowsky_below_tmin();
+    test_ratkowsky_above_tmin();
+    test_cardinal_temperature_at_optimum();
+    test_cardinal_temperature_at_extremes();
+    test_cardinal_temperature_bad_order();
+    test_cardinal_ph_at_optimum();
+    test_cardinal_ph_at_extremes();
+    test_cardinal_ph_bad_order();
+    test_maintenance_substrate_rate();
+    test_maintenance_zero_growth();
+    test_apparent_yield_no_maintenance();
+    test_apparent_yield_with_maintenance();
+    test_tilman_r_star();
+    test_tilman_r_star_washout();
+    test_r_star_winner();
+    test_cross_feeding_no_producer();
+    test_cross_feeding_with_producer();
+    test_multi_species_chemostat();
+    test_multi_species_chemostat_empty();
+    test_gompertz_requires_n_max_above_n0();
+    test_gompertz_zwietering_inflection();
+    integration_monod_at_high_substrate();
+    integration_doubling_time_1hr();
+    integration_exponential_growth_doubles();
+    validate_ecoli_doubling_time();
+    validate_monod_half_saturation();
+    doc_example();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

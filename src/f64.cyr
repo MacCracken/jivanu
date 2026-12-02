@@ -45,6 +45,7 @@ fn _jvn_is_nan(x: f64): i64 {
 # 1 if x is finite, else 0: x − x is +0 for every finite x and NaN for ±inf and NaN. Mirrors `f64::is_finite`.
 #must_use
 #pure
+#inline
 fn _jvn_is_finite(x: f64): i64 {
     return (x - x) == 0.0;
 }

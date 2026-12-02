@@ -37,6 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   independent Python models, probe 7 (1,155 documents of all 34 serde types, identical on three targets), a fuzz
   harness for the readers, error.rs's two serde tests; surface parity and the Rust-test ledger
   (`docs/development/rust-test-ledger.md`) gated in `scripts/gates.sh` and CI.
+- M2 part 1a: growth.rs's closed forms (`src/growth.cyr`) — the growth laws, Monod, the chemostat, Baranyi–Roberts,
+  Gompertz, Ratkowsky and the cardinal models, maintenance, Tilman's R* and cross-feeding — and GrowthPhase with its
+  JSON codec (`src/growth_data.cyr`, generated). A golden `growth.tsv` of 4,041 rows checked by two models, every row
+  at 0 ulp on three targets; 45 of growth's Rust tests and lib.rs's doc example ported. Tuple results and slice
+  arguments are ADR 005 row 12. The first benchmarks against the Rust record (`docs/benchmarks-rust-v-cyrius.md`).
+
+### Performance
+
+- The error validators are branch-free, so the compiler inlines them: growth/monod_kinetics 40 → 17 ns and
+  growth/exponential_growth 95 → 67 ns (Rust 1.1.0: 4.16 ns and 7.11 ns), every result unchanged.
+
 
 ## [1.1.0] - 2026-11-20
 
