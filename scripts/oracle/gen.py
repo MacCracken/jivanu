@@ -1,7 +1,7 @@
 """Writes the golden corpus, tests/golden/<module>.tsv, from accurate Python models of jivanu 1.1.0 (ADR 004): the
 spec's operation order in binary64, every primitive correctly rounded (MPFR, mpfr.py). No Rust is run.
 
-    python3 -I -B scripts/oracle/gen.py --write .               # write tests/golden/ (and, from M0 step 6, src/ data)
+    python3 -I -B scripts/oracle/gen.py --write .               # write tests/golden/ and the generated src/*.cyr data
     python3 -I -B scripts/oracle/gen.py --write . --only math   # some modules
     python3 -I -B scripts/oracle/gen.py --check .               # regenerate in memory; byte-identical to what is on disk
     python3 -I -B scripts/oracle/gen.py --digests .             # tests/golden/ against scripts/oracle/digests.txt
@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE / "emit"))
 import mpfr  # noqa: E402  (after the path set-up)
 
 # Emission order; tests/golden/modules.txt lists them for the parity harness.
-MODULES = ["constants", "math"]
+MODULES = ["constants", "genetics_tables", "math"]
 
 DIGEST_HEAD = ("# sha256 of every file gen.py writes to tests/golden/ (ADR 004, P3). The corpus is never committed;\n"
                "# these digests are. Its values are correctly rounded, so they do not depend on the host's libm or\n"
@@ -83,6 +83,10 @@ def main(argv):
     for name in only:
         t0 = time.time()
         m = emit(name)
+        if isinstance(m, tuple):              # (rows, {committed data file: text})
+            m, data = m
+            for rel, text in data.items():
+                files[root / rel] = text if text.endswith("\n") else text + "\n"
         files[out / f"{name}.tsv"] = m.render()
         print(f"{name}: {len(m)} rows ({time.time() - t0:.1f} s)")
     if only == MODULES:

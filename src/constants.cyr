@@ -1,0 +1,20 @@
+# jivanu — the spec's named constants (every const/static item of jivanu 1.1.0's library code)
+#
+# GENERATED from rust-old/src (the functional spec, read as text) by scripts/oracle/gen.py
+# (emit/m_constants.py). Do not edit. Checked by validate.py, probe_tables.py and the parity harness
+# (tests/golden/constants.tsv). A private Rust item is _JVN_<MODULE>_<NAME>; a public one JVN_<MODULE>_<NAME>.
+
+# Rust: lp::EPS: f64 (private), rust-old/src/lp.rs:18
+const _JVN_LP_EPS = 0.000000001;
+
+# Rust: lp::DEGENERATE_SWITCH: usize (private), rust-old/src/lp.rs:22
+const _JVN_LP_DEGENERATE_SWITCH = 50;
+
+# Rust: rng::LCG_MULTIPLIER: u64 (private), rust-old/src/rng.rs:8
+const _JVN_RNG_LCG_MULTIPLIER = 6364136223846793005;
+
+# Rust: rng::TWO_POW_31: f64 (private), rust-old/src/rng.rs:11
+const _JVN_RNG_TWO_POW_31 = 2147483648.0;
+
+# Rust: rng::PTRS_THRESHOLD: f64 (private), rust-old/src/rng.rs:15
+const _JVN_RNG_PTRS_THRESHOLD = 30.0;

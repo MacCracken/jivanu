@@ -33,8 +33,23 @@ optional = true
 default = []
 chemistry = ["kimiya"]
 
-# [lib] (dist/jivanu.cyr) and the additive [lib.kimiya] (= [lib] + src/bridge_kimiya.cyr) join with the first library
-# module, src/constants.cyr (M0 step 6), in dependency order; no src/ file includes another (port plan P6, P7).
+# The science bundle, dist/jivanu.cyr (`cyrius distlib`), in dependency order; no src/ file includes another (port plan
+# P6, P7). Each module joins at its milestone, its data file ahead of it. Since M0 step 6: the generated constants and
+# the genetics tables (scripts/oracle/gen.py; never edited by hand).
+[lib]
+modules = [
+    "src/constants.cyr",
+    "src/genetics_data.cyr",
+]
+
+# The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
+# consumer that also resolves kimiya (`cyrius deps --features chemistry`). Until M7 it is [lib]'s list, so the bundle
+# and its name exist from the start. Never two bundles defining one name differently (P6): this one only adds.
+[lib.kimiya]
+modules = [
+    "src/constants.cyr",
+    "src/genetics_data.cyr",
+]
 
 [test]
-stdlib = ["assert", "bench"]
+stdlib = ["assert", "bench", "overflow"]

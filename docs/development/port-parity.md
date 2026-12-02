@@ -82,3 +82,30 @@ fractions for ties) and bit-level rules, sharing no model with `gen.py`.
 - **Host independence**: the inputs are spread with MPFR's `exp`/`log`, never the host libm's, and the file header names
   no library version, so the committed digests hold on any machine with a correct MPFR (this one: glibc 2.44, MPFR
   4.2.2; CI's runner has others). `gen.py --check` regenerates byte-identical; the corpus takes 0.4 s to write.
+
+## 2. Baselines on three targets (M0 steps 6–8, 2026-12-02)
+
+`bash scripts/gates.sh` (12 s; logs in `build/gates/`) runs every gate one target at a time. At M0 part 3:
+
+| Gate | x86_64 ELF | ELF `--bounds` | x86_64 PE (wine) | aarch64 (qemu) |
+|---|---|---|---|---|
+| parity summary | 5,213 ok, 0 failed, 11,796 pending | identical | identical | identical |
+| per-function lines (shadow lines aside) | — | identical to ELF | identical to ELF | identical to ELF |
+| generated cells (`probe_tables.py`) | 860 as their literals | — | 860 | 860 |
+
+### 2a. The parity harness (M0 step 7)
+
+`tests/parity.tcyr` replays constants (5, generated constants), genetics_tables (298, through each Rust function's
+rule over the generated columns) and math (classes A and B, 4,910 rows, on the probe-verified helpers and the
+builtins) — all ok at 0 ulp, signed zeros included. A mutation test (a `max(+0, −0)` row whose want differs only in
+the zero's sign, a codon mapped to another amino acid, a constant off by one) fails three modules, exit 3.
+
+### 2b. The stdlib's class-C counterparts against the accurate value (shadow lines, ungated)
+
+| Builtin | rows | x86_64 (ELF and PE: x87) | aarch64 (the polyfill) |
+|---|---|---|---|
+| `f64_exp` | 2,374 | 50 at 1 ulp, the rest 0 | 159 at 1 ulp |
+| `f64_ln` | 2,452 | 2 at 1 ulp | 16 at 1 ulp |
+
+Within 1 ulp everywhere, but not correctly rounded and not the same bits on every target: the measured case for P5's
+vendored primitives (M1), after which every class-C row is gated at 0 ulp.

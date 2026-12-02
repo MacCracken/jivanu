@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   Cyrius CI with no Rust in it; the math check (`scripts/probes/p0_math.cyr`, `docs/development/port-parity.md` §0);
   the reference tooling (`scripts/oracle/`): the golden corpus written from MPFR and checked row by row against an
   independent model on Python's decimal module, generated in CI and never committed, its digests committed.
+- M0 part 3: the constants and genetics tables generated into `src/` (checked against the spec and compiled on three
+  targets), the `[lib]` and `[lib.kimiya]` bundles, the parity harness (`tests/parity.tcyr`) and `scripts/gates.sh`:
+  the same parity result on x86_64 ELF, PE and aarch64.
 
 ## [1.1.0] - 2026-11-20
 

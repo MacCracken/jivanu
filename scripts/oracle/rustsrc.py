@@ -52,3 +52,83 @@ def literal(ty, text, path, n):
             raise ValueError(f"{path.name}:{n}: integer literal {text!r}")
         return int(t)
     raise ValueError(f"{path.name}:{n}: type {ty}")
+
+
+def _block(text, start):
+    """The text from `start` (an opening brace's index) to its matching closing brace, exclusive of both."""
+    depth = 0
+    for k in range(start, len(text)):
+        c = text[k]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start + 1:k]
+    raise ValueError("unbalanced braces")
+
+
+def _code(module):
+    """A module's library code with line comments removed (doc comments included)."""
+    return "\n".join(l.split("//")[0] for l in library_lines(SRC / f"{module}.rs"))
+
+
+def enum_variants(module, enum):
+    """The variants of `pub enum <enum>` in declaration order (unit variants only; anything else raises)."""
+    code = _code(module)
+    m = re.search(r"pub enum " + enum + r"\s*\{", code)
+    if not m:
+        raise ValueError(f"{module}: no enum {enum}")
+    body = re.sub(r"#\[[^\]]*\]", "", _block(code, m.end() - 1))
+    names = [t.strip() for t in body.split(",") if t.strip()]
+    for n in names:
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9]*", n):
+            raise ValueError(f"{module}::{enum}: variant {n!r} is not a unit variant")
+    return names
+
+
+def method_match(module, ty, method):
+    """`match self { Self::A | Self::B => value, … }` in `impl <ty>`'s `fn <method>(self)`: {variant: value text}.
+    Every arm must name variants by `Self::`; a wildcard arm raises."""
+    code = _code(module)
+    m = re.search(r"pub (?:const )?fn " + method + r"\(self\)[^{]*\{", code)
+    if not m:
+        raise ValueError(f"{module}: no fn {method}(self)")
+    body = _block(code, m.end() - 1)
+    mm = re.search(r"match self\s*\{", body)
+    arms = _block(body, mm.end() - 1)
+    out = {}
+    for lhs, rhs in re.findall(r"((?:\|?\s*Self::[A-Za-z0-9]+\s*)+)=>\s*([^,]+),", arms):
+        for v in re.findall(r"Self::([A-Za-z0-9]+)", lhs):
+            if v in out:
+                raise ValueError(f"{module}::{ty}::{method}: {v} twice")
+            out[v] = rhs.strip()
+    if "_ =>" in arms:
+        raise ValueError(f"{module}::{ty}::{method}: a wildcard arm")
+    return out
+
+
+def codon_arms():
+    """genetics::decode_codon's arms: {codon (uppercase ASCII): AminoAcid variant}; every one of the 64 exactly once."""
+    code = _code("genetics")
+    m = re.search(r"fn decode_codon\([^)]*\)[^{]*\{", code)
+    body = _block(code, m.end() - 1)
+    out = {}
+    for lhs, variant in re.findall(r"((?:\|?\s*b\"[ACGT]{3}\"\s*)+)=>\s*Ok\(AminoAcid::([A-Za-z]+)\)", body):
+        for codon in re.findall(r"b\"([ACGT]{3})\"", lhs):
+            if codon in out:
+                raise ValueError(f"codon {codon} twice")
+            out[codon] = variant
+    if len(out) != 64:
+        raise ValueError(f"decode_codon covers {len(out)} codons, not 64")
+    return out
+
+
+def one_letter_arms():
+    """AminoAcid::from_one_letter's arms (after `to_ascii_uppercase`): {char: variant}."""
+    code = _code("genetics")
+    m = re.search(r"pub fn from_one_letter\([^)]*\)[^{]*\{", code)
+    body = _block(code, m.end() - 1)
+    if "code.to_ascii_uppercase()" not in body:
+        raise ValueError("from_one_letter no longer upper-cases its input")
+    return dict(re.findall(r"'(.)'\s*=>\s*Ok\(Self::([A-Za-z]+)\)", body))

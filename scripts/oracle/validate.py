@@ -35,6 +35,10 @@ CLASS = {
     "f64::floor": "A", "f64::abs": "A", "f64::neg": "A", "f64::max": "A", "f64::min": "A", "f64::clamp": "A",
     "f64::is_nan": "A", "f64::is_finite": "A", "f64 as u64": "A", "u64 as f64": "A", "u64::saturating_add": "A",
     "u64::saturating_sub": "A", "u64::saturating_mul": "A", "i64::unsigned_abs": "A", "f64::sum": "A",
+    "enum AminoAcid": "A", "enum ChargeClass": "A", "enum GeneTransferMechanism": "A", "AminoAcid::one_letter": "A",
+    "AminoAcid::three_letter": "A", "AminoAcid::full_name": "A", "AminoAcid::molecular_weight": "A",
+    "AminoAcid::charge_class": "A", "AminoAcid::hydrophobicity": "A", "AminoAcid::isoelectric_point": "A",
+    "translate_codon_to_aa": "A", "AminoAcid::from_one_letter": "A",
 }
 
 
@@ -481,9 +485,173 @@ def check_constants(root, rows):
     return bad
 
 
+# ── genetics tables: a second reading of genetics.rs, line by line ──────────────────────────────────────────────
+
+def genetics_spec(root):
+    """{fn-or-method: {key: value text}} and the enums' variant lists, from a line-by-line pass over genetics.rs
+    (rustsrc.py reads blocks with regular expressions; this tracks the current item and its pending match arms)."""
+    lines = (root / "rust-old" / "src" / "genetics.rs").read_text(encoding="utf-8").split("\n")
+    stop = next(k for k, l in enumerate(lines) if l.strip() == "#[cfg(test)]" and "mod tests" in lines[k + 1])
+    enums, tables, cur_enum, cur_fn, pending = {}, {}, None, None, []
+    for raw in lines[:stop]:
+        l = raw.split("//")[0].strip()
+        if l.startswith("pub enum "):
+            cur_enum = l.split()[2]
+            enums[cur_enum] = []
+            continue
+        if cur_enum:
+            if l == "}":
+                cur_enum = None
+            elif l.endswith(",") and l[:-1].isidentifier():
+                enums[cur_enum].append(l[:-1])
+            continue
+        if " fn " in f" {l}" and "(" in l:
+            cur_fn = l.split("fn ", 1)[1].split("(", 1)[0]
+            pending = []
+            continue
+        if cur_fn is None or not l or l.startswith(("match", "}", "_ =>")):
+            continue
+        lhs, sep, rhs = l.partition("=>")
+        keys = [t.strip().removeprefix("Self::").removeprefix("b\"").rstrip('"').strip("'")
+                for t in lhs.replace("|", " | ").split("|") if t.strip()]
+        pending += keys
+        if sep:
+            value = rhs.strip().rstrip(",")
+            for k in pending:
+                tables.setdefault(cur_fn, {})[k] = value
+            pending = []
+    return enums, tables
+
+
+def check_genetics_tables(root, rows):
+    enums, t = genetics_spec(root)
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn.startswith("enum "):
+            want = f"e:{fn[5:]}.{enums[fn[5:]][tok_i(ins[0])]}"
+            ok = outs == [want]
+        elif fn.startswith("AminoAcid::") and fn != "AminoAcid::from_one_letter":
+            v = ins[0].split(".", 1)[1]
+            text = t[fn.split("::")[1]][v]
+            if text.startswith(("'", '"')):
+                ok = outs == ["s:" + g.pct_bytes(text[1:-1].encode())]
+            elif text.startswith("ChargeClass::"):
+                ok = outs == ["e:ChargeClass." + text.split("::")[1]]
+            else:
+                ok = same_f(outs[0], float(text))
+        elif fn == "translate_codon_to_aa":
+            codon = g.unpct(ins[0][2:]).decode()
+            ok = outs == ["e:AminoAcid." + t["decode_codon"][codon].removeprefix("Ok(AminoAcid::").rstrip(")")]
+        elif fn == "AminoAcid::from_one_letter":
+            ch = g.unpct(ins[0][2:]).decode()
+            arms = t["from_one_letter"]
+            hit = arms.get(ch.upper())
+            ok = outs == (["e:AminoAcid." + hit.removeprefix("Ok(Self::").rstrip(")")] if hit else ["E:ComputationError"])
+        else:
+            ok = False
+        if not ok:
+            print(f"  FAILED genetics_tables: {fn} {' '.join(ins)} -> {' '.join(outs)}")
+            bad += 1
+    return bad
+
+
+# ── the committed data files: every literal against the spec ────────────────────────────────────────────────────
+
+def cyr_items(path):
+    """{name: value} for every `const NAME = v;` and every `var NAME: T[N] = { … };` (a list) of a generated file."""
+    items, cur = {}, None
+    for raw in path.read_text(encoding="utf-8").split("\n"):
+        l = raw.split("#")[0].strip()
+        if not l:
+            continue
+        if cur is not None:
+            if l == "};":
+                items[cur[0]] = cur[1]
+                cur = None
+            else:
+                cur[1].extend(x.strip() for x in l.split(",") if x.strip())
+            continue
+        if l.startswith("const "):
+            name, value = l[6:].rstrip(";").split(" = ")
+            items[name] = value
+        elif l.startswith("var ") and l.endswith("= {"):
+            cur = (l[4:].split(":")[0], [])
+    return items
+
+
+def cyr_num(text):
+    return float(text) if "." in text else int(text)
+
+
+def cstr_at(items, var, k):
+    data, off = items[var + "_BYTES"], int(items[var + "_OFF"][k])
+    end = data.index("0", off)
+    return bytes(int(b) for b in data[off:end]).decode()
+
+
+def check_data_files(root):
+    bad = []
+    c = cyr_items(root / "src" / "constants.cyr")
+    found, _ = spec_consts(root)
+    if len(c) != len(found):
+        bad.append(f"constants.cyr: {len(c)} consts, {len(found)} spec items")
+    for name, ty, value in found:
+        mod, item = name.split("::")
+        got = c.get(f"_JVN_{mod.upper()}_{item}", c.get(f"JVN_{mod.upper()}_{item}"))
+        want = value.replace("_", "")
+        if got is None or (tobits(float(got)) != tobits(float(want)) if ty == "f64" else int(got) != int(want)):
+            bad.append(f"constants.cyr: {name} = {got}, spec {value}")
+    d = cyr_items(root / "src" / "genetics_data.cyr")
+    enums, t = genetics_spec(root)
+    for enum, prefix in (("AminoAcid", "JVN_AMINO_ACID"), ("ChargeClass", "JVN_CHARGE_CLASS"),
+                         ("GeneTransferMechanism", "JVN_GENE_TRANSFER_MECHANISM")):
+        vs = enums[enum]
+        if int(d[prefix + "_COUNT"]) != len(vs):
+            bad.append(f"{prefix}_COUNT")
+        for k, v in enumerate(vs):
+            snake = "".join(("_" + ch if ch.isupper() and j else ch.upper()) for j, ch in enumerate(v)).upper()
+            if int(d[f"{prefix}_{snake}"]) != k or cstr_at(d, f"_{prefix}_VARIANT", k) != v:
+                bad.append(f"{prefix}_{snake}")
+    aa = enums["AminoAcid"]
+    for k, v in enumerate(aa):
+        if chr(int(d["_JVN_AMINO_ACID_ONE_LETTER"][k])) != t["one_letter"][v].strip("'"):
+            bad.append(f"one_letter {v}")
+        for col in ("three_letter", "full_name"):
+            if cstr_at(d, f"_JVN_AMINO_ACID_{col.upper()}", k) != t[col][v].strip('"'):
+                bad.append(f"{col} {v}")
+        for col in ("molecular_weight", "hydrophobicity", "isoelectric_point"):
+            if tobits(cyr_num(d[f"_JVN_AMINO_ACID_{col.upper()}"][k])) != tobits(float(t[col][v])):
+                bad.append(f"{col} {v}")
+        if enums["ChargeClass"][int(d["_JVN_AMINO_ACID_CHARGE_CLASS"][k])] != t["charge_class"][v].split("::")[1]:
+            bad.append(f"charge_class {v}")
+    bases = "TCAG"
+    for k in range(64):
+        codon = bases[k // 16] + bases[(k // 4) % 4] + bases[k % 4]
+        if "Ok(AminoAcid::" + aa[int(d["_JVN_CODON_AMINO_ACID"][k])] + ")" != t["decode_codon"][codon]:
+            bad.append(f"codon {codon}")
+    arms = t["from_one_letter"]
+    for k in range(26):
+        cell, ch = int(d["_JVN_AMINO_ACID_FROM_LETTER"][k]), chr(65 + k)
+        want = arms.get(ch)
+        if (cell == int(d["_JVN_AMINO_ACID_NO_CODE"])) != (want is None) or (
+                want and "Ok(Self::" + aa[cell] + ")" != want):
+            bad.append(f"from_letter {ch}")
+    if chr(int(d["_JVN_AMINO_ACID_STOP_CODE"])) != "*" or arms.get("*") != "Ok(Self::Stop)":
+        bad.append("STOP_CODE")
+    for b in bad:
+        print("  FAILED data file:", b)
+    print(f"data files: src/constants.cyr ({len(c)} consts), src/genetics_data.cyr ({len(d)} items): "
+          f"{len(bad)} disagree")
+    return len(bad)
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
+    stray = sorted(p.name for p in gold.glob("*.cr.tsv"))
+    if stray:                                  # ADR 006: the golden values are the accurate ones; nothing corrects them
+        print("validate: correction files must not exist:", ", ".join(stray))
+        return 1
     modules = [l.strip() for l in (gold / "modules.txt").read_text().splitlines() if l.strip() and l[0] != "#"]
     total_bad = 0
     for name in modules:
@@ -505,10 +673,13 @@ def main(argv):
         bad = sum(v[1] for v in tally.values())
         if name == "constants":
             bad += check_constants(root, rows)
+        if name == "genetics_tables":
+            bad += check_genetics_tables(root, rows)
         total_bad += bad
         print(f"{name}: {len(rows)} rows, {len(rows) - sum(v[1] for v in tally.values())} agree, {bad} disagree")
         for (fn, cls), (ok, ko) in sorted(tally.items()):
             print(f"    {fn:22} {cls}  {ok:6} ok  {ko:4} failed")
+    total_bad += check_data_files(root)
     print("validate: " + ("every row agrees with the independent model" if not total_bad else
                           f"{total_bad} disagreement(s)"))
     return 1 if total_bad else 0

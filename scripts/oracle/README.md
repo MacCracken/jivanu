@@ -12,6 +12,7 @@ python3 -I -B scripts/oracle/validate.py .            # every row against the in
 python3 -I -B scripts/oracle/gen.py --digests .       # the corpus matches digests.txt
 python3 -I -B scripts/oracle/gen.py --check .         # regenerate in memory: byte-identical to disk
 python3 -I -B scripts/oracle/mpfr.py                  # the MPFR binding's self-checks
+python3 -I -B scripts/oracle/probe_tables.py . --all-targets   # every generated cell, compiled, on three targets
 ```
 
 After a deliberate change to an emitter: `--write`, `validate.py`, then `--write-digests` and commit `digests.txt`.
@@ -46,6 +47,9 @@ or an incorrect library.
 |---|---|---|
 | `tests/golden/constants.tsv` | 5 | every `const`/`static` item of the library code (lp's `EPS`, `DEGENERATE_SWITCH`; rng's `LCG_MULTIPLIER`, `TWO_POW_31`, `PTRS_THRESHOLD`), class A, with a completeness proof (`emit/m_constants.py`) |
 | `tests/golden/math.tsv` | 16,706 | every std operation the library calls (port plan §7.1), over special values and each call site's range (`emit/m_math.py`): C — `exp` 2,374, `ln` 2,452, `exp_m1` 1,575, `ln_1p` 1,618, `powf` 2,624, `log10` 1,153 (kimiya's pH); B — `sqrt` 822, `powi(x, 2)` 326; A — `floor` 724, `max`/`min` 876 each, `clamp` 225, `abs`/`neg` 22 each, `is_nan`/`is_finite` 25 each, `f64 as u64` 148, `u64 as f64` 217, u64 `saturating_add`/`_sub`/`_mul` 181 each, `i64::unsigned_abs` 8, `.sum()` 51 |
+| `tests/golden/genetics_tables.tsv` | 298 | M0 step 6: every cell of genetics.rs's tables through the Rust API's names — the seven `AminoAcid` methods × 21 variants, `translate_codon_to_aa` × 64, `from_one_letter` over both cases, `*` and invalid characters, the three enums' variants by value (`emit/m_genetics_tables.py`) |
+| `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
+| `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
 | `tests/golden/modules.txt` | — | the modules the harness replays |
 
 Each module from M1 on adds an emitter (`emit/m_<module>.py`): a Python transcription of the module's source in its

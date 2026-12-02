@@ -1,0 +1,464 @@
+# jivanu — genetics data: the AminoAcid table, the codon table, the one-letter lookup, the genetics enums
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/genetics.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_genetics_tables.py). Do not edit. Checked by validate.py (every value against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/genetics_tables.tsv).
+#
+# Enums (public; ADR 005 row 6): JVN_<ENUM>_<VARIANT> in declaration order, explicit and append-only, with
+# JVN_<ENUM>_COUNT and the serde variant names as a NUL-terminated blob with u16 offsets (for the JSON codecs).
+# Tables (private _JVN_AMINO_ACID_*): one column per AminoAcid method, indexed by JVN_AMINO_ACID_*. A char is its
+# ASCII byte, a string a blob with offsets, an f64 a positional decimal (literals are correctly rounded), a
+# ChargeClass its JVN_CHARGE_CLASS_* value.
+
+# genetics::AminoAcid: 21 variants.
+const JVN_AMINO_ACID_COUNT = 21;
+const JVN_AMINO_ACID_ALANINE = 0;
+const JVN_AMINO_ACID_ARGININE = 1;
+const JVN_AMINO_ACID_ASPARAGINE = 2;
+const JVN_AMINO_ACID_ASPARTIC_ACID = 3;
+const JVN_AMINO_ACID_CYSTEINE = 4;
+const JVN_AMINO_ACID_GLUTAMIC_ACID = 5;
+const JVN_AMINO_ACID_GLUTAMINE = 6;
+const JVN_AMINO_ACID_GLYCINE = 7;
+const JVN_AMINO_ACID_HISTIDINE = 8;
+const JVN_AMINO_ACID_ISOLEUCINE = 9;
+const JVN_AMINO_ACID_LEUCINE = 10;
+const JVN_AMINO_ACID_LYSINE = 11;
+const JVN_AMINO_ACID_METHIONINE = 12;
+const JVN_AMINO_ACID_PHENYLALANINE = 13;
+const JVN_AMINO_ACID_PROLINE = 14;
+const JVN_AMINO_ACID_SERINE = 15;
+const JVN_AMINO_ACID_THREONINE = 16;
+const JVN_AMINO_ACID_TRYPTOPHAN = 17;
+const JVN_AMINO_ACID_TYROSINE = 18;
+const JVN_AMINO_ACID_VALINE = 19;
+const JVN_AMINO_ACID_STOP = 20;
+
+# AminoAcid's serde variant names:
+# the offset of each row's C string in _JVN_AMINO_ACID_VARIANT_BYTES.
+var _JVN_AMINO_ACID_VARIANT_OFF: u16[21] = {
+    0,  # Alanine
+    8,  # Arginine
+    17,  # Asparagine
+    28,  # AsparticAcid
+    41,  # Cysteine
+    50,  # GlutamicAcid
+    63,  # Glutamine
+    73,  # Glycine
+    81,  # Histidine
+    91,  # Isoleucine
+    102,  # Leucine
+    110,  # Lysine
+    117,  # Methionine
+    128,  # Phenylalanine
+    142,  # Proline
+    150,  # Serine
+    157,  # Threonine
+    167,  # Tryptophan
+    178,  # Tyrosine
+    187,  # Valine
+    194,  # Stop
+};
+
+# AminoAcid's serde variant names: each row's C string, NUL-terminated.
+var _JVN_AMINO_ACID_VARIANT_BYTES: u8[199] = {
+    65, 108, 97, 110, 105, 110, 101, 0,  # Alanine
+    65, 114, 103, 105, 110, 105, 110, 101, 0,  # Arginine
+    65, 115, 112, 97, 114, 97, 103, 105, 110, 101, 0,  # Asparagine
+    65, 115, 112, 97, 114, 116, 105, 99, 65, 99, 105, 100, 0,  # AsparticAcid
+    67, 121, 115, 116, 101, 105, 110, 101, 0,  # Cysteine
+    71, 108, 117, 116, 97, 109, 105, 99, 65, 99, 105, 100, 0,  # GlutamicAcid
+    71, 108, 117, 116, 97, 109, 105, 110, 101, 0,  # Glutamine
+    71, 108, 121, 99, 105, 110, 101, 0,  # Glycine
+    72, 105, 115, 116, 105, 100, 105, 110, 101, 0,  # Histidine
+    73, 115, 111, 108, 101, 117, 99, 105, 110, 101, 0,  # Isoleucine
+    76, 101, 117, 99, 105, 110, 101, 0,  # Leucine
+    76, 121, 115, 105, 110, 101, 0,  # Lysine
+    77, 101, 116, 104, 105, 111, 110, 105, 110, 101, 0,  # Methionine
+    80, 104, 101, 110, 121, 108, 97, 108, 97, 110, 105, 110, 101, 0,  # Phenylalanine
+    80, 114, 111, 108, 105, 110, 101, 0,  # Proline
+    83, 101, 114, 105, 110, 101, 0,  # Serine
+    84, 104, 114, 101, 111, 110, 105, 110, 101, 0,  # Threonine
+    84, 114, 121, 112, 116, 111, 112, 104, 97, 110, 0,  # Tryptophan
+    84, 121, 114, 111, 115, 105, 110, 101, 0,  # Tyrosine
+    86, 97, 108, 105, 110, 101, 0,  # Valine
+    83, 116, 111, 112, 0,  # Stop
+};
+
+# genetics::ChargeClass: 4 variants.
+const JVN_CHARGE_CLASS_COUNT = 4;
+const JVN_CHARGE_CLASS_POSITIVE = 0;
+const JVN_CHARGE_CLASS_NEGATIVE = 1;
+const JVN_CHARGE_CLASS_POLAR = 2;
+const JVN_CHARGE_CLASS_NONPOLAR = 3;
+
+# ChargeClass's serde variant names:
+# the offset of each row's C string in _JVN_CHARGE_CLASS_VARIANT_BYTES.
+var _JVN_CHARGE_CLASS_VARIANT_OFF: u16[4] = {
+    0,  # Positive
+    9,  # Negative
+    18,  # Polar
+    24,  # Nonpolar
+};
+
+# ChargeClass's serde variant names: each row's C string, NUL-terminated.
+var _JVN_CHARGE_CLASS_VARIANT_BYTES: u8[33] = {
+    80, 111, 115, 105, 116, 105, 118, 101, 0,  # Positive
+    78, 101, 103, 97, 116, 105, 118, 101, 0,  # Negative
+    80, 111, 108, 97, 114, 0,  # Polar
+    78, 111, 110, 112, 111, 108, 97, 114, 0,  # Nonpolar
+};
+
+# genetics::GeneTransferMechanism: 3 variants.
+const JVN_GENE_TRANSFER_MECHANISM_COUNT = 3;
+const JVN_GENE_TRANSFER_MECHANISM_CONJUGATION = 0;
+const JVN_GENE_TRANSFER_MECHANISM_TRANSDUCTION = 1;
+const JVN_GENE_TRANSFER_MECHANISM_TRANSFORMATION = 2;
+
+# GeneTransferMechanism's serde variant names:
+# the offset of each row's C string in _JVN_GENE_TRANSFER_MECHANISM_VARIANT_BYTES.
+var _JVN_GENE_TRANSFER_MECHANISM_VARIANT_OFF: u16[3] = {
+    0,  # Conjugation
+    12,  # Transduction
+    25,  # Transformation
+};
+
+# GeneTransferMechanism's serde variant names: each row's C string, NUL-terminated.
+var _JVN_GENE_TRANSFER_MECHANISM_VARIANT_BYTES: u8[40] = {
+    67, 111, 110, 106, 117, 103, 97, 116, 105, 111, 110, 0,  # Conjugation
+    84, 114, 97, 110, 115, 100, 117, 99, 116, 105, 111, 110, 0,  # Transduction
+    84, 114, 97, 110, 115, 102, 111, 114, 109, 97, 116, 105, 111, 110, 0,  # Transformation
+};
+
+# AminoAcid::one_letter: the IUPAC code, as its ASCII byte.
+var _JVN_AMINO_ACID_ONE_LETTER: u8[21] = {
+    65,  # Alanine A
+    82,  # Arginine R
+    78,  # Asparagine N
+    68,  # AsparticAcid D
+    67,  # Cysteine C
+    69,  # GlutamicAcid E
+    81,  # Glutamine Q
+    71,  # Glycine G
+    72,  # Histidine H
+    73,  # Isoleucine I
+    76,  # Leucine L
+    75,  # Lysine K
+    77,  # Methionine M
+    70,  # Phenylalanine F
+    80,  # Proline P
+    83,  # Serine S
+    84,  # Threonine T
+    87,  # Tryptophan W
+    89,  # Tyrosine Y
+    86,  # Valine V
+    42,  # Stop *
+};
+
+# AminoAcid::three_letter:
+# the offset of each row's C string in _JVN_AMINO_ACID_THREE_LETTER_BYTES.
+var _JVN_AMINO_ACID_THREE_LETTER_OFF: u16[21] = {
+    0,  # Alanine
+    4,  # Arginine
+    8,  # Asparagine
+    12,  # AsparticAcid
+    16,  # Cysteine
+    20,  # GlutamicAcid
+    24,  # Glutamine
+    28,  # Glycine
+    32,  # Histidine
+    36,  # Isoleucine
+    40,  # Leucine
+    44,  # Lysine
+    48,  # Methionine
+    52,  # Phenylalanine
+    56,  # Proline
+    60,  # Serine
+    64,  # Threonine
+    68,  # Tryptophan
+    72,  # Tyrosine
+    76,  # Valine
+    80,  # Stop
+};
+
+# AminoAcid::three_letter: each row's C string, NUL-terminated.
+var _JVN_AMINO_ACID_THREE_LETTER_BYTES: u8[84] = {
+    65, 108, 97, 0,  # Alanine
+    65, 114, 103, 0,  # Arginine
+    65, 115, 110, 0,  # Asparagine
+    65, 115, 112, 0,  # AsparticAcid
+    67, 121, 115, 0,  # Cysteine
+    71, 108, 117, 0,  # GlutamicAcid
+    71, 108, 110, 0,  # Glutamine
+    71, 108, 121, 0,  # Glycine
+    72, 105, 115, 0,  # Histidine
+    73, 108, 101, 0,  # Isoleucine
+    76, 101, 117, 0,  # Leucine
+    76, 121, 115, 0,  # Lysine
+    77, 101, 116, 0,  # Methionine
+    80, 104, 101, 0,  # Phenylalanine
+    80, 114, 111, 0,  # Proline
+    83, 101, 114, 0,  # Serine
+    84, 104, 114, 0,  # Threonine
+    84, 114, 112, 0,  # Tryptophan
+    84, 121, 114, 0,  # Tyrosine
+    86, 97, 108, 0,  # Valine
+    84, 101, 114, 0,  # Stop
+};
+
+# AminoAcid::full_name:
+# the offset of each row's C string in _JVN_AMINO_ACID_FULL_NAME_BYTES.
+var _JVN_AMINO_ACID_FULL_NAME_OFF: u16[21] = {
+    0,  # Alanine
+    8,  # Arginine
+    17,  # Asparagine
+    28,  # AsparticAcid
+    42,  # Cysteine
+    51,  # GlutamicAcid
+    65,  # Glutamine
+    75,  # Glycine
+    83,  # Histidine
+    93,  # Isoleucine
+    104,  # Leucine
+    112,  # Lysine
+    119,  # Methionine
+    130,  # Phenylalanine
+    144,  # Proline
+    152,  # Serine
+    159,  # Threonine
+    169,  # Tryptophan
+    180,  # Tyrosine
+    189,  # Valine
+    196,  # Stop
+};
+
+# AminoAcid::full_name: each row's C string, NUL-terminated.
+var _JVN_AMINO_ACID_FULL_NAME_BYTES: u8[201] = {
+    65, 108, 97, 110, 105, 110, 101, 0,  # Alanine
+    65, 114, 103, 105, 110, 105, 110, 101, 0,  # Arginine
+    65, 115, 112, 97, 114, 97, 103, 105, 110, 101, 0,  # Asparagine
+    65, 115, 112, 97, 114, 116, 105, 99, 32, 97, 99, 105, 100, 0,  # AsparticAcid
+    67, 121, 115, 116, 101, 105, 110, 101, 0,  # Cysteine
+    71, 108, 117, 116, 97, 109, 105, 99, 32, 97, 99, 105, 100, 0,  # GlutamicAcid
+    71, 108, 117, 116, 97, 109, 105, 110, 101, 0,  # Glutamine
+    71, 108, 121, 99, 105, 110, 101, 0,  # Glycine
+    72, 105, 115, 116, 105, 100, 105, 110, 101, 0,  # Histidine
+    73, 115, 111, 108, 101, 117, 99, 105, 110, 101, 0,  # Isoleucine
+    76, 101, 117, 99, 105, 110, 101, 0,  # Leucine
+    76, 121, 115, 105, 110, 101, 0,  # Lysine
+    77, 101, 116, 104, 105, 111, 110, 105, 110, 101, 0,  # Methionine
+    80, 104, 101, 110, 121, 108, 97, 108, 97, 110, 105, 110, 101, 0,  # Phenylalanine
+    80, 114, 111, 108, 105, 110, 101, 0,  # Proline
+    83, 101, 114, 105, 110, 101, 0,  # Serine
+    84, 104, 114, 101, 111, 110, 105, 110, 101, 0,  # Threonine
+    84, 114, 121, 112, 116, 111, 112, 104, 97, 110, 0,  # Tryptophan
+    84, 121, 114, 111, 115, 105, 110, 101, 0,  # Tyrosine
+    86, 97, 108, 105, 110, 101, 0,  # Valine
+    83, 116, 111, 112, 0,  # Stop
+};
+
+# AminoAcid::molecular_weight.
+var _JVN_AMINO_ACID_MOLECULAR_WEIGHT: f64[21] = {
+    89.094,  # Alanine
+    174.203,  # Arginine
+    132.119,  # Asparagine
+    133.104,  # AsparticAcid
+    121.159,  # Cysteine
+    147.13,  # GlutamicAcid
+    146.146,  # Glutamine
+    75.067,  # Glycine
+    155.156,  # Histidine
+    131.175,  # Isoleucine
+    131.175,  # Leucine
+    146.189,  # Lysine
+    149.208,  # Methionine
+    165.192,  # Phenylalanine
+    115.132,  # Proline
+    105.093,  # Serine
+    119.119,  # Threonine
+    204.228,  # Tryptophan
+    181.191,  # Tyrosine
+    117.148,  # Valine
+    0.0,  # Stop
+};
+
+# AminoAcid::hydrophobicity.
+var _JVN_AMINO_ACID_HYDROPHOBICITY: f64[21] = {
+    1.8,  # Alanine
+    -4.5,  # Arginine
+    -3.5,  # Asparagine
+    -3.5,  # AsparticAcid
+    2.5,  # Cysteine
+    -3.5,  # GlutamicAcid
+    -3.5,  # Glutamine
+    -0.4,  # Glycine
+    -3.2,  # Histidine
+    4.5,  # Isoleucine
+    3.8,  # Leucine
+    -3.9,  # Lysine
+    1.9,  # Methionine
+    2.8,  # Phenylalanine
+    -1.6,  # Proline
+    -0.8,  # Serine
+    -0.7,  # Threonine
+    -0.9,  # Tryptophan
+    -1.3,  # Tyrosine
+    4.2,  # Valine
+    0.0,  # Stop
+};
+
+# AminoAcid::isoelectric_point.
+var _JVN_AMINO_ACID_ISOELECTRIC_POINT: f64[21] = {
+    6.0,  # Alanine
+    10.76,  # Arginine
+    5.41,  # Asparagine
+    2.77,  # AsparticAcid
+    5.07,  # Cysteine
+    3.22,  # GlutamicAcid
+    5.65,  # Glutamine
+    5.97,  # Glycine
+    7.59,  # Histidine
+    6.02,  # Isoleucine
+    5.98,  # Leucine
+    9.74,  # Lysine
+    5.74,  # Methionine
+    5.48,  # Phenylalanine
+    6.3,  # Proline
+    5.68,  # Serine
+    5.6,  # Threonine
+    5.89,  # Tryptophan
+    5.66,  # Tyrosine
+    5.96,  # Valine
+    0.0,  # Stop
+};
+
+# AminoAcid::charge_class, as JVN_CHARGE_CLASS_* values.
+var _JVN_AMINO_ACID_CHARGE_CLASS: u8[21] = {
+    3,  # Alanine -> Nonpolar
+    0,  # Arginine -> Positive
+    2,  # Asparagine -> Polar
+    1,  # AsparticAcid -> Negative
+    2,  # Cysteine -> Polar
+    1,  # GlutamicAcid -> Negative
+    2,  # Glutamine -> Polar
+    3,  # Glycine -> Nonpolar
+    0,  # Histidine -> Positive
+    3,  # Isoleucine -> Nonpolar
+    3,  # Leucine -> Nonpolar
+    0,  # Lysine -> Positive
+    3,  # Methionine -> Nonpolar
+    3,  # Phenylalanine -> Nonpolar
+    3,  # Proline -> Nonpolar
+    2,  # Serine -> Polar
+    2,  # Threonine -> Polar
+    3,  # Tryptophan -> Nonpolar
+    2,  # Tyrosine -> Polar
+    3,  # Valine -> Nonpolar
+    3,  # Stop -> Nonpolar
+};
+
+# decode_codon (translate_codon_to_aa): the 64 codons, indexed 16·b1 + 4·b2 + b3 with T = 0, C = 1, A = 2,
+# G = 3 (the standard table's order); each cell a JVN_AMINO_ACID_* value.
+var _JVN_CODON_AMINO_ACID: u8[64] = {
+    13,  #  0 TTT -> Phenylalanine
+    13,  #  1 TTC -> Phenylalanine
+    10,  #  2 TTA -> Leucine
+    10,  #  3 TTG -> Leucine
+    15,  #  4 TCT -> Serine
+    15,  #  5 TCC -> Serine
+    15,  #  6 TCA -> Serine
+    15,  #  7 TCG -> Serine
+    18,  #  8 TAT -> Tyrosine
+    18,  #  9 TAC -> Tyrosine
+    20,  # 10 TAA -> Stop
+    20,  # 11 TAG -> Stop
+    4,  # 12 TGT -> Cysteine
+    4,  # 13 TGC -> Cysteine
+    20,  # 14 TGA -> Stop
+    17,  # 15 TGG -> Tryptophan
+    10,  # 16 CTT -> Leucine
+    10,  # 17 CTC -> Leucine
+    10,  # 18 CTA -> Leucine
+    10,  # 19 CTG -> Leucine
+    14,  # 20 CCT -> Proline
+    14,  # 21 CCC -> Proline
+    14,  # 22 CCA -> Proline
+    14,  # 23 CCG -> Proline
+    8,  # 24 CAT -> Histidine
+    8,  # 25 CAC -> Histidine
+    6,  # 26 CAA -> Glutamine
+    6,  # 27 CAG -> Glutamine
+    1,  # 28 CGT -> Arginine
+    1,  # 29 CGC -> Arginine
+    1,  # 30 CGA -> Arginine
+    1,  # 31 CGG -> Arginine
+    9,  # 32 ATT -> Isoleucine
+    9,  # 33 ATC -> Isoleucine
+    9,  # 34 ATA -> Isoleucine
+    12,  # 35 ATG -> Methionine
+    16,  # 36 ACT -> Threonine
+    16,  # 37 ACC -> Threonine
+    16,  # 38 ACA -> Threonine
+    16,  # 39 ACG -> Threonine
+    2,  # 40 AAT -> Asparagine
+    2,  # 41 AAC -> Asparagine
+    11,  # 42 AAA -> Lysine
+    11,  # 43 AAG -> Lysine
+    15,  # 44 AGT -> Serine
+    15,  # 45 AGC -> Serine
+    1,  # 46 AGA -> Arginine
+    1,  # 47 AGG -> Arginine
+    19,  # 48 GTT -> Valine
+    19,  # 49 GTC -> Valine
+    19,  # 50 GTA -> Valine
+    19,  # 51 GTG -> Valine
+    0,  # 52 GCT -> Alanine
+    0,  # 53 GCC -> Alanine
+    0,  # 54 GCA -> Alanine
+    0,  # 55 GCG -> Alanine
+    3,  # 56 GAT -> AsparticAcid
+    3,  # 57 GAC -> AsparticAcid
+    5,  # 58 GAA -> GlutamicAcid
+    5,  # 59 GAG -> GlutamicAcid
+    7,  # 60 GGT -> Glycine
+    7,  # 61 GGC -> Glycine
+    7,  # 62 GGA -> Glycine
+    7,  # 63 GGG -> Glycine
+};
+
+# Sentinel in _JVN_AMINO_ACID_FROM_LETTER for a letter that is no amino acid code.
+const _JVN_AMINO_ACID_NO_CODE = 255;
+
+# AminoAcid::from_one_letter, after to_ascii_uppercase: 'A'..'Z' minus 'A' -> JVN_AMINO_ACID_* (or NO_CODE).
+# '*' is Stop (_JVN_AMINO_ACID_STOP_CODE); every other character is an error.
+var _JVN_AMINO_ACID_FROM_LETTER: u8[26] = {
+    0,  # A -> Alanine
+    255,  # B (none)
+    4,  # C -> Cysteine
+    3,  # D -> AsparticAcid
+    5,  # E -> GlutamicAcid
+    13,  # F -> Phenylalanine
+    7,  # G -> Glycine
+    8,  # H -> Histidine
+    9,  # I -> Isoleucine
+    255,  # J (none)
+    11,  # K -> Lysine
+    10,  # L -> Leucine
+    12,  # M -> Methionine
+    2,  # N -> Asparagine
+    255,  # O (none)
+    14,  # P -> Proline
+    6,  # Q -> Glutamine
+    1,  # R -> Arginine
+    15,  # S -> Serine
+    16,  # T -> Threonine
+    255,  # U (none)
+    19,  # V -> Valine
+    17,  # W -> Tryptophan
+    255,  # X (none)
+    18,  # Y -> Tyrosine
+    255,  # Z (none)
+};
+
+# The one non-letter code from_one_letter accepts, as its ASCII byte.
+const _JVN_AMINO_ACID_STOP_CODE = 42;

@@ -1,0 +1,322 @@
+# parity.tcyr — replays the golden corpus (tests/golden/*.tsv) against the port.
+#
+# Port plan §4 step 7, adapted from rasayan's tests/parity.tcyr (ushma's, kimiya's, tanmatra's). Format and comparison
+# rules: scripts/oracle/README.md. The module list is tests/golden/modules.txt (written by scripts/oracle/gen.py; the
+# corpus is generated, never committed: run `python3 -I -B scripts/oracle/gen.py --write .` first). Every golden value
+# is the accurate one (ADR 004, ADR 006). The replay machinery is tests/parity_core.cyr and tests/ulp.cyr; this file
+# holds the dispatchers.
+#
+# Every row is one of: ok (every output within its class: A bit-identical, NaN matching any NaN; B <= 2 ulp; C 0 ulp
+# once its primitive exists; a zero carries the reference's sign in every class); FAILED; measured (class C with no
+# bound yet); accepted (an ADR 005 row; none yet); pending (no Cyrius code for it yet).
+#
+# What is wired up at M0 step 7:
+# - `const` rows: src/constants.cyr (generated), by Rust name;
+# - genetics_tables: answered from src/genetics_data.cyr's columns, applying each Rust function's rule to the generated
+#   data here (the codon index, the upper-casing lookup, the enum names), so every cell is compared through the
+#   source's rule; at M4 these rows move to the ported `jvn_*` functions;
+# - math: classes A and B on the Rust-semantics helpers (tests/parity_math.cyr, the probe-verified forms; src/ at M1),
+#   sqrt on the correctly rounded builtin, floor and abs on the builtins. Class C (exp, ln, exp_m1, ln_1p, powf,
+#   log10) is pending until M1 vendors the correctly rounded primitives; the stdlib's f64_exp and f64_ln are recorded
+#   as ungated shadow lines meanwhile (port-parity.md §2).
+
+include "tests/ulp.cyr"
+include "src/constants.cyr"
+include "src/genetics_data.cyr"
+include "tests/parity_math.cyr"
+include "tests/parity_core.cyr"
+
+# The JivanuError variant names, by ADR 005 row 1's codes (src/error.cyr's JVN_ERR_* from M1).
+#must_use
+fn _par_error_name(code): i64 {
+    if (code == 1) { return "InvalidConcentration"; }
+    if (code == 2) { return "InvalidRate"; }
+    if (code == 3) { return "SimulationFailed"; }
+    if (code == 4) { return "ComputationError"; }
+    return "UnknownError";
+}
+
+# ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# 1, appending the f64 x, when [np, np + nl) is `name`.
+fn _par_cf(np, nl, name, x: f64): i64 {
+    if (_par_eq(np, nl, name) != 1) { return 0; }
+    _par_got_f(x);
+    return 1;
+}
+
+# 1, appending the integer v, when [np, np + nl) is `name`.
+fn _par_ci(np, nl, name, v): i64 {
+    if (_par_eq(np, nl, name) != 1) { return 0; }
+    _par_got_i(v);
+    return 1;
+}
+
+# One `const` row: the generated constant of that Rust name; a name with no constant is unusable (a failure).
+fn _par_const(): i64 {
+    if (_par_in_n != 1 || load64(_par_in_k) != 115) { return 0 - 1; }
+    var np = load64(_par_in_v);
+    var nl = load64(_par_in_l);
+    if (_par_cf(np, nl, "lp::EPS", _JVN_LP_EPS) == 1) { return 1; }
+    if (_par_ci(np, nl, "lp::DEGENERATE_SWITCH", _JVN_LP_DEGENERATE_SWITCH) == 1) { return 1; }
+    if (_par_ci(np, nl, "rng::LCG_MULTIPLIER", _JVN_RNG_LCG_MULTIPLIER) == 1) { return 1; }
+    if (_par_cf(np, nl, "rng::TWO_POW_31", _JVN_RNG_TWO_POW_31) == 1) { return 1; }
+    if (_par_cf(np, nl, "rng::PTRS_THRESHOLD", _JVN_RNG_PTRS_THRESHOLD) == 1) { return 1; }
+    return 0 - 1;
+}
+
+# ── genetics_tables ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Row k's C string in a generated NUL-terminated blob.
+fn _par_blob(bytes, offs, k): i64 {
+    var off = load16(offs + k * 2);
+    return bytes + off;
+}
+
+# Append the enum token text "<Enum>.<Variant>" for variant k of a blob of names.
+fn _par_got_enum(ename, bytes, offs, k) {
+    var v = _par_blob(bytes, offs, k);
+    var el = strlen(ename);
+    var vl = strlen(v);
+    var t = alloc(el + vl + 2);
+    memcpy(t, ename, el);
+    store8(t + el, 46);
+    memcpy(t + el + 1, v, vl);
+    store8(t + el + vl + 1, 0);
+    _par_got_e(t);
+    return 0;
+}
+
+# The index of an `e:<Enum>.<Variant>` input token k among a blob's n names, or -1.
+fn _par_in_enum(k, ename, bytes, offs, n): i64 {
+    if (k >= _par_in_n || load64(_par_in_k + k * 8) != 101) { return 0 - 1; }
+    var p = load64(_par_in_v + k * 8);
+    var l = load64(_par_in_l + k * 8);
+    var el = strlen(ename);
+    if (l <= el + 1 || memeq(p, ename, el) != 1 || load8(p + el) != 46) { return 0 - 1; }
+    var j = 0;
+    while (j < n) {
+        var name = _par_blob(bytes, offs, j);
+        if (strlen(name) == l - el - 1 && memeq(p + el + 1, name, l - el - 1) == 1) { return j; }
+        j = j + 1;
+    }
+    return 0 - 1;
+}
+
+# The codon table's index of a base byte (T = 0, C = 1, A = 2, G = 3, as the generated table), or -1.
+fn _par_base(c): i64 {
+    if (c == 84) { return 0; }
+    if (c == 67) { return 1; }
+    if (c == 65) { return 2; }
+    if (c == 71) { return 3; }
+    return 0 - 1;
+}
+
+# The genetics_tables rows: each cell through its Rust function's rule.
+fn _par_genetics_tables(fp, fl): i64 {
+    if (_par_eq(fp, fl, "enum AminoAcid") == 1) {
+        var k = _par_in(0);
+        if (k < 0 || k >= JVN_AMINO_ACID_COUNT) { return 0 - 1; }
+        _par_got_enum("AminoAcid", &_JVN_AMINO_ACID_VARIANT_BYTES, &_JVN_AMINO_ACID_VARIANT_OFF, k);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "enum ChargeClass") == 1) {
+        var k2 = _par_in(0);
+        if (k2 < 0 || k2 >= JVN_CHARGE_CLASS_COUNT) { return 0 - 1; }
+        _par_got_enum("ChargeClass", &_JVN_CHARGE_CLASS_VARIANT_BYTES, &_JVN_CHARGE_CLASS_VARIANT_OFF, k2);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "enum GeneTransferMechanism") == 1) {
+        var k3 = _par_in(0);
+        if (k3 < 0 || k3 >= JVN_GENE_TRANSFER_MECHANISM_COUNT) { return 0 - 1; }
+        _par_got_enum("GeneTransferMechanism", &_JVN_GENE_TRANSFER_MECHANISM_VARIANT_BYTES,
+            &_JVN_GENE_TRANSFER_MECHANISM_VARIANT_OFF, k3);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "translate_codon_to_aa") == 1) {
+        var codon = _par_in_cstr(0);
+        if (codon == 0 || strlen(codon) != 3) { return 0 - 1; }
+        var b1 = _par_base(load8(codon));
+        var b2 = _par_base(load8(codon + 1));
+        var b3 = _par_base(load8(codon + 2));
+        if (b1 < 0 || b2 < 0 || b3 < 0) { return 0 - 1; }
+        var aa = _JVN_CODON_AMINO_ACID[16 * b1 + 4 * b2 + b3];
+        _par_got_enum("AminoAcid", &_JVN_AMINO_ACID_VARIANT_BYTES, &_JVN_AMINO_ACID_VARIANT_OFF, aa);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::from_one_letter") == 1) {
+        var s = _par_in_cstr(0);
+        if (s == 0) { return 0 - 1; }
+        var c = load8(s);
+        var hit = 0 - 1;
+        if (strlen(s) == 1) {
+            if (c == _JVN_AMINO_ACID_STOP_CODE) { hit = JVN_AMINO_ACID_STOP; }
+            var u = c;
+            if (u >= 97 && u <= 122) { u = u - 32; }
+            if (u >= 65 && u <= 90) {
+                var cell = _JVN_AMINO_ACID_FROM_LETTER[u - 65];
+                if (cell != _JVN_AMINO_ACID_NO_CODE) { hit = cell; }
+            }
+        }
+        if (hit < 0) {
+            _par_got_err(4);
+        } else {
+            _par_got_enum("AminoAcid", &_JVN_AMINO_ACID_VARIANT_BYTES, &_JVN_AMINO_ACID_VARIANT_OFF, hit);
+        }
+        return 1;
+    }
+    var i = _par_in_enum(0, "AminoAcid", &_JVN_AMINO_ACID_VARIANT_BYTES, &_JVN_AMINO_ACID_VARIANT_OFF,
+        JVN_AMINO_ACID_COUNT);
+    if (i < 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "AminoAcid::one_letter") == 1) {
+        var ch[8];
+        store8(&ch, _JVN_AMINO_ACID_ONE_LETTER[i]);
+        _par_got_text(&ch, 1);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::three_letter") == 1) {
+        var t3 = _par_blob(&_JVN_AMINO_ACID_THREE_LETTER_BYTES, &_JVN_AMINO_ACID_THREE_LETTER_OFF, i);
+        _par_got_text(t3, strlen(t3));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::full_name") == 1) {
+        var tn = _par_blob(&_JVN_AMINO_ACID_FULL_NAME_BYTES, &_JVN_AMINO_ACID_FULL_NAME_OFF, i);
+        _par_got_text(tn, strlen(tn));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::molecular_weight") == 1) {
+        var mw: f64 = _JVN_AMINO_ACID_MOLECULAR_WEIGHT[i];
+        _par_got_f(mw);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::hydrophobicity") == 1) {
+        var hy: f64 = _JVN_AMINO_ACID_HYDROPHOBICITY[i];
+        _par_got_f(hy);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::isoelectric_point") == 1) {
+        var pi: f64 = _JVN_AMINO_ACID_ISOELECTRIC_POINT[i];
+        _par_got_f(pi);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "AminoAcid::charge_class") == 1) {
+        _par_got_enum("ChargeClass", &_JVN_CHARGE_CLASS_VARIANT_BYTES, &_JVN_CHARGE_CLASS_VARIANT_OFF,
+            _JVN_AMINO_ACID_CHARGE_CLASS[i]);
+        return 1;
+    }
+    return 0;
+}
+
+# ── math ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The math rows: classes A and B on the helpers and builtins; class C pending until M1's primitives.
+fn _par_math(fp, fl): i64 {
+    if (_par_eq(fp, fl, "f64::sum") == 1) {
+        var n = _par_in(0);
+        var buf = alloc(n * 8 + 8);
+        _par_in_f64s(0, buf);
+        var s: f64 = _jvn_sum(buf, n);
+        _par_got_f(s);
+        return 1;
+    }
+    var x: f64 = _par_in(0);
+    var y: f64 = 0.0;
+    if (_par_in_n > 1) { y = _par_in(1); }
+    if (_par_eq(fp, fl, "f64::sqrt") == 1) { var r1: f64 = f64_sqrt(x); _par_got_f(r1); return 1; }
+    if (_par_eq(fp, fl, "f64::powi") == 1) {
+        if (_par_in(1) != 2) { return 0 - 1; }
+        var r2: f64 = x * x;
+        _par_got_f(r2);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "f64::floor") == 1) { var r3: f64 = f64_floor(x); _par_got_f(r3); return 1; }
+    if (_par_eq(fp, fl, "f64::abs") == 1) { var r4: f64 = f64_abs(x); _par_got_f(r4); return 1; }
+    if (_par_eq(fp, fl, "f64::neg") == 1) { var r5: f64 = -x; _par_got_f(r5); return 1; }
+    if (_par_eq(fp, fl, "f64::max") == 1) { var r6: f64 = _jvn_max(x, y); _par_got_f(r6); return 1; }
+    if (_par_eq(fp, fl, "f64::min") == 1) { var r7: f64 = _jvn_min(x, y); _par_got_f(r7); return 1; }
+    if (_par_eq(fp, fl, "f64::clamp") == 1) {
+        var hi: f64 = _par_in(2);
+        var r8: f64 = _jvn_clamp(x, y, hi);
+        _par_got_f(r8);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "f64::is_nan") == 1) { _par_got_i(_jvn_is_nan(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::is_finite") == 1) { _par_got_i(_jvn_is_finite(x)); return 1; }
+    if (_par_eq(fp, fl, "f64 as u64") == 1) { _par_got_i(_jvn_f64_to_u64(x)); return 1; }
+    if (_par_eq(fp, fl, "u64 as f64") == 1) { var r9: f64 = _jvn_u64_to_f64(_par_in(0)); _par_got_f(r9); return 1; }
+    if (_par_eq(fp, fl, "u64::saturating_add") == 1) { _par_got_i(_jvn_u64_sat_add(_par_in(0), _par_in(1))); return 1; }
+    if (_par_eq(fp, fl, "u64::saturating_sub") == 1) { _par_got_i(_jvn_u64_sat_sub(_par_in(0), _par_in(1))); return 1; }
+    if (_par_eq(fp, fl, "u64::saturating_mul") == 1) { _par_got_i(_jvn_u64_sat_mul(_par_in(0), _par_in(1))); return 1; }
+    if (_par_eq(fp, fl, "i64::unsigned_abs") == 1) { _par_got_i(_jvn_unsigned_abs(_par_in(0))); return 1; }
+    return 0;
+}
+
+# One row: fill the got list (1 handled, 0 pending, -1 unusable).
+fn _par_dispatch(mp, ml, fp, fl): i64 {
+    _par_got_n = 0;
+    if (_par_eq(fp, fl, "const") == 1) { return _par_const(); }
+    if (_par_eq(mp, ml, "math") == 1) { return _par_math(fp, fl); }
+    if (_par_eq(mp, ml, "genetics_tables") == 1) { return _par_genetics_tables(fp, fl); }
+    return 0;
+}
+
+# Class-C bounds: none until M1's correctly rounded primitives (then 0 for each).
+#must_use
+fn _par_c_bound(fp, fl): i64 {
+    return 0 - 1;
+}
+
+# No ADR 005 row accepts a divergent row yet.
+#must_use
+fn _par_accepted(fp, fl, ip, il): i64 {
+    return 0;
+}
+
+# No accepted rows, so none is quiet.
+#must_use
+fn _par_accepted_quiet(adr): i64 {
+    return 0;
+}
+
+# No accepted rows, so none prints bits.
+#must_use
+fn _par_accepted_bits(adr): i64 {
+    return 0;
+}
+
+# The stdlib's exp and ln beside the pending class-C rows, never gated: port-parity.md §2's baseline (x87 on x86_64,
+# the polyfills on aarch64, so these lines differ by target and the gates compare the rest).
+fn _par_shadows(mp, ml, fp, fl, cls) {
+    if (_par_eq(mp, ml, "math") != 1) { return 0; }
+    var x: f64 = _par_in(0);
+    if (_par_eq(fp, fl, "f64::exp") == 1) {
+        _par_got_n = 0;
+        var re: f64 = f64_exp(x);
+        _par_got_f(re);
+        _par_shadow_record("f64::exp ~ f64_exp builtin", cls);
+        return 0;
+    }
+    if (_par_eq(fp, fl, "f64::ln") == 1) {
+        _par_got_n = 0;
+        var rl: f64 = f64_ln(x);
+        _par_got_f(rl);
+        _par_shadow_record("f64::ln ~ f64_ln builtin", cls);
+        return 0;
+    }
+    return 0;
+}
+
+# No module-specific summary lines yet.
+fn _par_module_done(mp, ml) {
+    return 0;
+}
+
+# jivanu has one harness: no module is skipped.
+#must_use
+fn _par_skip(mp, ml): i64 {
+    return 0;
+}
+
+alloc_init();
+var exit_code = _par_main();
+sys_exit_group(exit_code);
