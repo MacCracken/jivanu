@@ -144,7 +144,9 @@ PAT='.' TAILN=2 run cyrius deps --features chemistry --locked
 PAT='ok:|FAIL|error|passed|failed' TAILN=6 run cyrius audit
 
 # ── 5. The probes (M0 step 9) and parity bookkeeping (M1) ───────────────────────────────────────────────────────────
-skip "the M0 step 9 probes (u64 streams, Poisson branch flips, the simplex, callbacks, buffers, [lib.kimiya], JSON)"
+# The M0 step 9 probes (scripts/probes/run.sh says what each checks): p1 on three targets, p3 against exact rationals,
+# p4 / p5 / p6 their own claims, p8's diagnostics exactly.
+PAT='probes:|FAILED|differ|identical|ok|mismatch' TAILN=12 run bash scripts/probes/run.sh --gate
 if [ -f scripts/surface_parity.py ]; then
     PAT='MISSING|STALE|UNKNOWN|surface parity' run python3 -I -B scripts/surface_parity.py .
 else

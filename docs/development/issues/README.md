@@ -8,3 +8,9 @@ is a new issue. Each says where to file it and how to reproduce.
 |---|---|---|---|
 | [2026-12-02-cyrius-port-clobbers-project-docs-and-omits-bench.addendum.md](2026-12-02-cyrius-port-clobbers-project-docs-and-omits-bench.addendum.md) | cyrius `docs/development/issues/2026-11-08-cyrius-port-clobbers-project-docs-and-omits-bench.md` | addendum | M0 step 1 |
 | [2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md](2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md) | cyrius | new | M0 step 3 |
+| [2026-12-02-f64-min-max-drop-nan-only-as-first-operand.addendum.md](2026-12-02-f64-min-max-drop-nan-only-as-first-operand.addendum.md) | cyrius `2026-11-11-f64-min-max-drop-nan-only-as-first-operand.md` | addendum | M0 step 4 |
+| [2026-12-02-derive-debug-and-shortest-float-digits.addendum.md](2026-12-02-derive-debug-and-shortest-float-digits.addendum.md) | cyrius `2026-11-13-derive-debug-and-shortest-float-digits.md` | addendum | M0 step 10 |
+| [2026-12-02-correctly-rounded-exp-sin-cos-hypot.addendum.md](2026-12-02-correctly-rounded-exp-sin-cos-hypot.addendum.md) | ganita `2026-11-09-correctly-rounded-exp-sin-cos-hypot.md` | addendum | M0 steps 7–8 |
+| [2026-12-02-json-integer-above-i64-max-refuses-the-document.addendum.md](2026-12-02-json-integer-above-i64-max-refuses-the-document.addendum.md) | bayan `2026-11-09-json-integer-above-i64-max-refuses-the-document.md` | addendum | M0 step 10 |
+| [2026-12-02-unsigned-64-bit-support.md](2026-12-02-unsigned-64-bit-support.md) | cyrius | new | M0 step 4 |
+| [2026-12-02-hisab-system-ode-integrators.md](2026-12-02-hisab-system-ode-integrators.md) | hisab | new | M0 step 10 |

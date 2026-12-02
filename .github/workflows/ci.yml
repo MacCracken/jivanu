@@ -167,6 +167,28 @@ jobs:
           fi
           grep -qE 'parity summary: .* 0 failing' "$RUNNER_TEMP/test.log" || { echo "::error::no clean parity summary"; exit 1; }
 
+  probes:
+    # The M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on three targets, the simplex against exact
+    # rationals, callbacks and buffers without heap growth, [lib.kimiya] against kimiya 1.2.0's formulas, the f64 traps.
+    name: Probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - uses: ./.github/actions/setup-cyrius
+
+      - name: MPFR, qemu and wine
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libmpfr6 qemu-user wine
+          mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | sudo tee /proc/sys/fs/binfmt_misc/register
+          echo "WINEDEBUG=-all" >> "$GITHUB_ENV"
+
+      - name: Probes
+        run: bash scripts/probes/run.sh --gate
+
   bench:
     name: Benchmarks
     runs-on: ubuntu-latest

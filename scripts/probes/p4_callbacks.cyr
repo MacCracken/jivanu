@@ -1,0 +1,103 @@
+# Probe 4 (port plan §4 step 9, P12): a closure as a function pointer and a context. stochastic.rs's propensity is
+# `impl Fn(&[u64]) -> Vec<f64>`: a fresh Vec per event. The port's form is a function pointer plus a context pointer,
+# called through callptr, writing one propensity per reaction into a caller-owned buffer. Measured here:
+# - 10^6 birth-death SSA events driven through the callback (the LCG, the waiting time, the selection): the global
+#   heap must not grow at all (alloc has no free, so one allocation per event would grow it for good);
+# - the cost of callptr with a context against a direct call to the same function (lib/bench.cyr).
+# Exit status 1 if the heap grew.
+#
+#   cyrius build scripts/probes/p4_callbacks.cyr build/p4 && ./build/p4
+include "lib/bench.cyr"
+
+# What the propensity closure captures: the birth and death rates.
+struct P4Rates {
+    birth: f64;
+    death: f64;
+}
+
+# The birth-death propensities for the population at pops, written to out (two f64): birth·n and death·n.
+fn p4_propensity(ctx: *P4Rates, pops, out) {
+    var n: f64 = f64_from(load64(pops));
+    var b: f64 = ctx.birth;
+    var d: f64 = ctx.death;
+    var pb: f64 = b * n;
+    var pd: f64 = d * n;
+    store64(out, pb);
+    store64(out + 8, pd);
+    return 0;
+}
+
+# 10^6 events through callptr; prints the heap growth and returns it.
+fn p4_ssa(fp, rates, pops, props, events): i64 {
+    var h0 = alloc_used();
+    var st = 43;
+    var t: f64 = 0.0;
+    var e = 0;
+    while (e < events) {
+        callptr(fp, rates, pops, props);
+        var a0: f64 = 0.0;
+        var a1: f64 = 0.0;
+        store64(&a0, load64(props));
+        store64(&a1, load64(props + 8));
+        var total: f64 = a0 + a1;
+        if (total <= 0.0) { break; }
+        st = st * 6364136223846793005 + 1;
+        var u: f64 = f64_from(st >> 33);
+        u = u / 2147483648.0;
+        if (u < 0.000000000000001) { u = 0.000000000000001; }
+        var lnu: f64 = f64_ln(u);
+        var wait: f64 = -lnu;
+        t = t + wait / total;
+        st = st * 6364136223846793005 + 1;
+        var u2: f64 = f64_from(st >> 33);
+        u2 = u2 / 2147483648.0;
+        var thr: f64 = u2 * total;
+        if (thr < a0) {
+            store64(pops, load64(pops) + 1);
+        } else {
+            store64(pops, load64(pops) - 1);
+        }
+        e = e + 1;
+    }
+    var grew = alloc_used() - h0;
+    print("p4: ", 4);
+    fmt_int(e);
+    print(" SSA events through callptr, population ", 40);
+    fmt_int(load64(pops));
+    print(", t = 0x", 8);
+    fmt_hex(load64(&t));
+    print(", global heap growth ", 21);
+    fmt_int(grew);
+    println(" bytes");
+    return grew;
+}
+
+# The probe: the soak, then the call costs.
+fn main() {
+    alloc_init();
+    var rates: P4Rates = P4Rates { 1.0, 1.0 };
+    var pops: i64[1];
+    pops[0] = 1000000;
+    var props: f64[2];
+    var fp = &p4_propensity;
+    var grew = p4_ssa(fp, &rates, &pops, &props, 1000000);
+    var n = 1000000;
+    var bd = bench_new("p4 propensity, direct call");
+    bench_batch_start(bd);
+    var i = 0;
+    while (i < n) { p4_propensity(&rates, &pops, &props); i = i + 1; }
+    bench_batch_stop(bd, n);
+    bench_report(bd);
+    var bc = bench_new("p4 propensity, callptr with a context");
+    bench_batch_start(bc);
+    i = 0;
+    while (i < n) { callptr(fp, &rates, &pops, &props); i = i + 1; }
+    bench_batch_stop(bc, n);
+    bench_report(bc);
+    if (grew != 0) { println("p4: FAILED (the heap grew)"); return 1; }
+    println("p4: ok (zero heap growth over the soak)");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

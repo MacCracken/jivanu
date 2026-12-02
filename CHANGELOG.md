@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - M0 part 3: the constants and genetics tables generated into `src/` (checked against the spec and compiled on three
   targets), the `[lib]` and `[lib.kimiya]` bundles, the parity harness (`tests/parity.tcyr`) and `scripts/gates.sh`:
   the same parity result on x86_64 ELF, PE and aarch64.
+- M0 part 4 (M0 done): the probes (`scripts/probes/run.sh`, gated in CI) — u64 streams on three targets, Poisson
+  branch flips (none in 5·10⁷ draws), the simplex against exact rational arithmetic, callbacks and trajectory buffers
+  without heap growth, the kimiya 2.0.1 bundle against kimiya 1.2.0's formulas — and eight upstream issue drafts.
 
 ## [1.1.0] - 2026-11-20
 

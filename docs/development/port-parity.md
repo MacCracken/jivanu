@@ -109,3 +109,82 @@ the zero's sign, a codon mapped to another amino acid, a constant off by one) fa
 
 Within 1 ulp everywhere, but not correctly rounded and not the same bits on every target: the measured case for P5's
 vendored primitives (M1), after which every class-C row is gated at 0 ulp.
+
+## 3. Probes (M0 step 9, 2026-12-02)
+
+`bash scripts/probes/run.sh` (full sizes) or `--gate` (scripts/gates.sh and CI's probes job: 12 s). References are
+Python reading `rust-old/` as text; no Rust is run.
+
+### Probe 1: u64 on i64 words (`p1_u64_stream.cyr`, `probe_u64.py`)
+
+jivanu's LCG for 10⁷ steps from seeds 0, 1, 42, 2⁶³ and u64::MAX: the final state and an FNV-1a hash over every step's
+high word and uniform are **identical to exact integers on x86_64 ELF, aarch64 and PE**. `*` wraps as `wrapping_mul`,
+`>>` is the logical shift; the single-step edges are the math check's (§0).
+
+### Probe 2: Poisson branch flips, correctly rounded vs glibc (`probe_poisson.py`, P11)
+
+rng.rs transcribed; each stream follows the accurate path and every decision that depends on a transcendental is also
+evaluated with glibc 2.44 (MPFR 4.2.2 for the accurate side), 10⁷ draws per λ:
+
+| Sampler | λ | Transcendental decisions | Value differs | Outcome differs |
+|---|---|---|---|---|
+| Knuth | 1e-9, 1, 29.999999999999996 | `l = e^-λ` once per λ | none (identical bits) | 0 (cannot) |
+| PTRS | 30 | 5,134,246 final log tests | 1,010 | **0** |
+| PTRS | 100 | 3,576,992 | 546 | **0** |
+| PTRS | 10⁴ | 2,128,032 | 169 | **0** |
+| PTRS | 10⁶ | 1,995,260 | 93 | **0** |
+| PTRS | 10⁹ | 1,981,075 | 105 | **0** |
+
+√λ is correctly rounded in glibc too, so the squeeze and rejection tests never differ; ln λ and ln(1/α) are identical
+at every λ. Seeded streams therefore match 1.1.0's on glibc 2.44 at every probed λ (ADR 005 row 7).
+
+### Probe 3: the simplex against exact rational arithmetic (`probe_lp.py`, `model_lp.py`, `exact_lp.py`)
+
+`scripts/oracle/model_lp.py` is lp.rs transcribed operation for operation (the golden model of M3); `exact_lp.py` an
+independent textbook simplex on fractions (Bland's rule, every row its own artificial, no tolerance). 101,500 LPs:
+
+| Family | LPs | Status identical | Within lp.rs's tolerances | Otherwise | Worst objective error | Worst residual | Bland switches |
+|---|---|---|---|---|---|---|---|
+| A (lp.rs's test generator, no rank skip) | 25,000 | 25,000 | 0 | 0 | 2.2·10⁻¹⁵ | 5.8·10⁻¹⁵ | 0 |
+| B (wider, infinite bounds, tenths) | 25,000 | 25,000 | 0 | 0 | 6.2·10⁻¹⁴ | 1.0·10⁻¹² | 0 |
+| C (B with FVA's extra row) | 25,000 | 24,995 | 5 | 0 | 2.1·10⁻¹³ | 1.7·10⁻¹² | 0 |
+| D (FBA-shaped networks) | 25,000 | 25,000 | 0 | 0 | 1.8·10⁻¹⁵ | 1.8·10⁻¹⁴ | 0 |
+| E (highly degenerate) | 1,250 | 1,250 | 0 | 0 | 7.1·10⁻¹³ | 1.6·10⁻¹¹ | 10 |
+| F (Chvátal's cycling example, variants) | 250 | 250 | 0 | 0 | 0 | 0 | 49 |
+
+The five within-tolerance cases are the spec's behaviour on data that is decimal-consistent but not binary-consistent:
+three exactly infeasible problems with a violation of 1.6–3.3·10⁻¹⁶ that phase I's 10⁻⁷·scale accepts; one exactly
+unbounded problem whose ray gains 9·10⁻¹⁷ per unit, below EPS; one exactly bounded problem whose only bound along an
+improving ray has slope −1.1·10⁻¹⁶ (`-3 + 2.5·1.2` is 0.0 in binary64), so the ratio test (`coef > EPS`) sees none and
+reports Unbounded while z* = 4.6·10¹⁷ at |v| ≈ 10¹⁷. The port transcribes these tolerances (P10); ADR 006 fixes the
+bounds (objective ≤ 10⁻¹¹ relative, feasibility ≤ 10⁻¹⁰). Chvátal's example cycles under lp.rs's rules until 50
+degenerate pivots, then Bland's rule reaches the exact optimum: M3's golden rows cover both sides of the switch.
+
+### Probe 4: callbacks (`p4_callbacks.cyr`, P12)
+
+The propensity closure as a function pointer and a context struct, writing into a caller buffer: 10⁶ birth–death SSA
+events through `callptr`, **0 bytes of heap growth**. A call costs 6.75 ns through `callptr` with a context against
+6.26 ns direct (lib/bench.cyr, x86_64).
+
+### Probe 5: trajectories into caller buffers (`p5_buffers.cyr`, P12)
+
+Forward-Euler SIR rows (t, s, i, r) for 10⁶ steps into one caller buffer, ten times: **0 bytes of heap growth** after
+the buffer's own allocation. A buffer one row short is refused before any write (its sentinel intact); steps =
+u64::MAX (steps + 1 wraps) and steps = 2⁶³ are refused by the unsigned check.
+
+### Probe 6: `[lib.kimiya]` against kimiya 1.2.0 (`p6_kimiya.cyr`, `probe_kimiya.py`, P7)
+
+Built with `--features chemistry` and including `dist/jivanu-kimiya.cyr`: **0 warnings** (no duplicate name between the
+bundles; the build is 2.68 MB, kimiya and hisab included, hence the separate profile). On 2,018 calls —
+`arrhenius_rate` over A × Ea × T, `ph_from_h_concentration` over m·10⁻ᵉ, `half_life_first_order` likewise, and every
+invalid input (0, −0, negative, NaN, ±∞ in each argument) — kimiya 2.0.1's results are **identical** to kimiya 1.2.0's
+formulas evaluated with MPFR, and its errors are 1.2.0's variants (InvalidTemperature 4, InvalidInput 5,
+InvalidConcentration 3; M7 maps them to `JVN_ERR_*`).
+
+### Probe 8: f64 hygiene (`p8_f64_hygiene.cyr`; ushma's and rasayan's probe 12)
+
+The same results as rasayan's at 6.7.18: 8 diagnostics on the flagged traps; at run time `if (x)` is true for −0.0,
+`0.0 - (+0)` is +0 where `-x` gives −0, a hex `const` keeps its bits in an f64; the exponent literal is a compile error.
+CLAUDE.md's f64 rules stand as written.
+
+### Probe 7: JSON — moved to M1's JSON part (the writers and the vendored printer it measures arrive there).

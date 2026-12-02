@@ -1,0 +1,55 @@
+# Probe 1 (port plan §4 step 9): u64 on i64 words, over long streams. jivanu's LCG (rng.rs: state = seed + 1, then
+# state · 6364136223846793005 + 1 wrapping, the uniform (state >> 33) / 2^31) run for n steps from five seeds (0, 1,
+# 42, 2^63, u64::MAX). Each line gives the final state and an FNV-1a hash over every step's high word and the bits of
+# its uniform, so one line pins all n steps. scripts/probes/probe_u64.py computes the same lines with exact integers;
+# scripts/probes/run.sh compares them on x86_64 ELF, aarch64 and PE. The math check (p0) covers the single-step edges.
+#
+#   cyrius build scripts/probes/p1_u64_stream.cyr build/p1 && ./build/p1 10000000
+
+# One step of the LCG.
+fn _step(state): i64 {
+    return state * 6364136223846793005 + 1;
+}
+
+# The stream from one seed: print `seed 0x.. n <n> state 0x.. hash 0x..`.
+fn stream(seed, n) {
+    var st = seed + 1;
+    var h = 0xCBF29CE484222325;
+    var i = 0;
+    while (i < n) {
+        st = _step(st);
+        var k = st >> 33;
+        var hi: f64 = f64_from(k);
+        var u: f64 = hi / 2147483648.0;
+        h = (h ^ k) * 0x100000001B3;
+        h = (h ^ load64(&u)) * 0x100000001B3;
+        i = i + 1;
+    }
+    print("seed 0x", 7);
+    fmt_hex(seed);
+    print(" n ", 3);
+    fmt_int(n);
+    print(" state 0x", 9);
+    fmt_hex(st);
+    print(" hash 0x", 8);
+    fmt_hex(h);
+    println("");
+    return 0;
+}
+
+# The five seeds, n steps each (argument 1; 10^7 when absent).
+fn main() {
+    alloc_init();
+    args_init();
+    var n = 10000000;
+    if (argc() > 1) { n = atoi(argv(1)); }
+    stream(0x0, n);
+    stream(0x1, n);
+    stream(0x2A, n);
+    stream(0x8000000000000000, n);
+    stream(0xFFFFFFFFFFFFFFFF, n);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

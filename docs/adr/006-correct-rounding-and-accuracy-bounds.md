@@ -37,8 +37,9 @@ bound the algorithm itself.
 
 | Area | Reference | Bound | Measured |
 |---|---|---|---|
-| FBA status | exact rational simplex / vertex enumeration (`exact_lp.py`) | identical | M0 probe 3 |
-| FBA objective, feasibility (Sv, bounds) | exact rational | pending | M0 probe 3 |
+| FBA status | exact rational two-phase simplex (`exact_lp.py`) | identical, except where lp.rs's own tolerances decide (an exact infeasibility within 10⁻⁷·scale, an improving ray gaining ≤ 10⁻⁹ per unit, a bound whose slope along a ray is ≤ 10⁻⁹): those are the spec's behaviour, which the port transcribes (P10) | M0 probe 3, 2026-12-02: 101,495 of 101,500 identical, 5 within the tolerances, 0 otherwise |
+| FBA objective | exact rational optimum z*; the float solution's objective evaluated exactly | relative error ≤ 10⁻¹¹ | M0 probe 3: worst 7.1·10⁻¹³ (the degenerate family) |
+| FBA feasibility | every row's residual and the extra constraint's shortfall, evaluated exactly | ≤ 10⁻¹⁰ (absolute, at the data's unit scale) | M0 probe 3: worst 1.6·10⁻¹¹ |
 | FVA endpoints | exact rational min/max under the exact optimum constraint | pending | M3 |
 | Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves) | mpmath, 60 digits, on the exact formula | pending, per function, in ulp | M2–M5 |
 | Euler / RK4 trajectories | mpmath ODE solutions (logistic, two-compartment, SIR final size) | observed order 1 / 4; global error per model | M2, M5 |

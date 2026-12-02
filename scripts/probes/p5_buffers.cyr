@@ -1,0 +1,105 @@
+# Probe 5 (port plan §4 step 9, P12): a trajectory into a caller-owned buffer. epidemiology.rs's trajectories return
+# `Vec<SirState>` (steps + 1 states). The port's form: the caller owns a flat buffer of rows (t, s, i, r), the function
+# checks the row count against the buffer's capacity first (the spec's trajectory_capacity guard, then
+# JVN_ERR_BUFFER_TOO_SMALL) and writes into it. Measured here:
+# - 10^6 forward-Euler SIR steps into one buffer, run ten times: after the buffer's own allocation, the global heap must
+#   not grow;
+# - a buffer one row short is refused before anything is written (its sentinel row stays untouched);
+# - steps at the u64 edge (steps + 1 overflowing) are refused by the unsigned check.
+# Exit status 1 if any claim fails.
+#
+#   cyrius build scripts/probes/p5_buffers.cyr build/p5 && ./build/p5
+
+# a < b as u64 (the math check's form).
+fn p5_ult(a, b): i64 {
+    return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000);
+}
+
+# Forward-Euler SIR rows (t, s, i, r) for steps steps into out (cap rows). Returns the row count, or -1 when steps + 1
+# rows do not fit (or steps + 1 overflows u64) — checked before the first write.
+fn p5_sir(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, out, cap): i64 {
+    var rows = steps + 1;
+    if (rows == 0 || p5_ult(cap, rows)) { return 0 - 1; }
+    var s: f64 = s0;
+    var i: f64 = i0;
+    var r: f64 = r0;
+    var t: f64 = 0.0;
+    var k = 0;
+    while (k <= steps) {
+        var p = out + k * 32;
+        store64(p, t);
+        store64(p + 8, s);
+        store64(p + 16, i);
+        store64(p + 24, r);
+        if (k == steps) { break; }
+        var inf: f64 = beta * s * i;
+        var rec: f64 = gamma * i;
+        var ns: f64 = s - inf * dt;
+        var ni: f64 = i + (inf - rec) * dt;
+        var nr: f64 = r + rec * dt;
+        if (ns < 0.0) { ns = 0.0; }
+        if (ni < 0.0) { ni = 0.0; }
+        if (nr < 0.0) { nr = 0.0; }
+        s = ns;
+        i = ni;
+        r = nr;
+        var kk: f64 = f64_from(k + 1);
+        t = dt * kk;
+        k = k + 1;
+    }
+    return rows;
+}
+
+# The probe's three claims.
+fn main() {
+    alloc_init();
+    var steps = 1000000;
+    var cap = steps + 1;
+    var buf = alloc(cap * 32 + 32);
+    var h0 = alloc_used();
+    var run = 0;
+    var last = 0;
+    while (run < 10) {
+        last = p5_sir(0.99, 0.01, 0.0, 0.3, 0.1, 0.001, steps, buf, cap);
+        run = run + 1;
+    }
+    var grew = alloc_used() - h0;
+    var tf: f64 = 0.0;
+    store64(&tf, load64(buf + steps * 32));
+    print("p5: 10 runs of ", 15);
+    fmt_int(steps);
+    print(" SIR steps into one caller buffer: ", 35);
+    fmt_int(last);
+    print(" rows, final t 0x", 17);
+    fmt_hex(load64(&tf));
+    print(", global heap growth ", 21);
+    fmt_int(grew);
+    println(" bytes");
+    # One row short: refused, and the sentinel just past the short capacity is untouched.
+    var small = alloc(11 * 32);
+    store64(small + 10 * 32, 0x5E1E5E1E5E1E5E1E);
+    var refused = p5_sir(0.99, 0.01, 0.0, 0.3, 0.1, 0.001, 10, small, 10);
+    var intact = load64(small + 10 * 32) == 0x5E1E5E1E5E1E5E1E;
+    print("p5: 11 rows into a 10-row buffer -> ", 36);
+    fmt_int(refused);
+    print(", sentinel intact ", 18);
+    fmt_int(intact);
+    println("");
+    # steps = u64::MAX: steps + 1 wraps to 0 and is refused; steps = 2^63 needs more rows than any buffer.
+    var wrap = p5_sir(0.99, 0.01, 0.0, 0.3, 0.1, 0.001, 0xFFFFFFFFFFFFFFFF, small, 10);
+    var huge = p5_sir(0.99, 0.01, 0.0, 0.3, 0.1, 0.001, 0x8000000000000000, small, 10);
+    print("p5: steps u64::MAX -> ", 22);
+    fmt_int(wrap);
+    print(", steps 2^63 -> ", 16);
+    fmt_int(huge);
+    println("");
+    if (grew != 0 || last != cap || refused != 0 - 1 || intact != 1 || wrap != 0 - 1 || huge != 0 - 1) {
+        println("p5: FAILED");
+        return 1;
+    }
+    println("p5: ok (zero heap growth, short and overflowing requests refused before any write)");
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

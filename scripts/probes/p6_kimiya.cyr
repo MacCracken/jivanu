@@ -1,0 +1,136 @@
+# Probe 6 (port plan §4 step 9, P7): the [lib.kimiya] bundle against kimiya 2.0.1. jivanu 1.1.0's four chemistry
+# bridges call kimiya 1.2.0's arrhenius_rate, ph_from_h_concentration and kinetics::half_life_first_order; the port
+# calls kimiya 2.0.1's Cyrius functions of the same names. Built with `--features chemistry` (kimiya and its own
+# dependencies prepended) and including dist/jivanu-kimiya.cyr, so the build itself shows the two bundles link without a
+# duplicate name (any duplicate warns, and the probe gate allows no warning). Each line is `<fn> <args> = <tag> 0x<v>`
+# (tag 0: Ok with v the f64's bits; else Err with v kimiya's code). scripts/probes/probe_kimiya.py computes the same
+# lines from 1.2.0's formulas evaluated with MPFR (rust-old/spec/kimiya-1.2.0, read as text) and its error variants
+# mapped to kimiya 2.0.1's codes.
+#
+#   cyrius build --features chemistry scripts/probes/p6_kimiya.cyr build/p6 && ./build/p6
+include "dist/jivanu-kimiya.cyr"
+
+# Print the result pair of one call.
+fn p6_out(t, v) {
+    print(" = ", 3);
+    fmt_int(t);
+    print(" 0x", 3);
+    fmt_hex(v);
+    println("");
+    return 0;
+}
+
+# One arrhenius_rate call.
+fn p6_arr(a: f64, ea: f64, tk: f64) {
+    print("arrhenius 0x", 12);
+    fmt_hex(load64(&a));
+    print(" 0x", 3);
+    fmt_hex(load64(&ea));
+    print(" 0x", 3);
+    fmt_hex(load64(&tk));
+    var t, v = arrhenius_rate(a, ea, tk);
+    p6_out(t, v);
+    return 0;
+}
+
+# One ph_from_h_concentration call.
+fn p6_ph(h: f64) {
+    print("ph 0x", 5);
+    fmt_hex(load64(&h));
+    var t, v = ph_from_h_concentration(h);
+    p6_out(t, v);
+    return 0;
+}
+
+# One half_life_first_order call.
+fn p6_hl(k: f64) {
+    print("half_life 0x", 12);
+    fmt_hex(load64(&k));
+    var t, v = half_life_first_order(k);
+    p6_out(t, v);
+    return 0;
+}
+
+# m / 10^e (10^e by repeated multiplication: exact to 10^22).
+fn p6_dec(m, e): f64 {
+    var p: f64 = 1.0;
+    var k = 0;
+    while (k < e) { p = p * 10.0; k = k + 1; }
+    var mf: f64 = f64_from(m);
+    var r: f64 = mf / p;
+    return r;
+}
+
+# The grid and the invalid inputs, in the order probe_kimiya.py writes them.
+fn main() {
+    alloc_init();
+    var zero: f64 = 0.0;
+    var nan: f64 = zero / zero;
+    var inf: f64 = 1.0 / zero;
+    var ninf: f64 = -inf;
+    var nzero: f64 = -zero;
+    var aa: f64[4];
+    aa[0] = 1.0;
+    aa[1] = 0.5;
+    aa[2] = 10000000000000.0;
+    aa[3] = -2.0;
+    var ia = 0;
+    while (ia < 4) {
+        var j = 0;
+        while (j <= 20) {
+            var ea: f64 = f64_from(j * 1000);
+            var i = 0;
+            while (i <= 20) {
+                var tk: f64 = f64_from(200 + 10 * i);
+                p6_arr(aa[ia], ea, tk);
+                i = i + 1;
+            }
+            j = j + 1;
+        }
+        ia = ia + 1;
+    }
+    p6_arr(1.0, 50000.0, zero);
+    p6_arr(1.0, 50000.0, nzero);
+    p6_arr(1.0, 50000.0, -1.0);
+    p6_arr(1.0, 50000.0, nan);
+    p6_arr(1.0, 50000.0, inf);
+    p6_arr(1.0, 50000.0, ninf);
+    p6_arr(nan, 50000.0, 300.0);
+    p6_arr(inf, 50000.0, 300.0);
+    p6_arr(1.0, nan, 300.0);
+    p6_arr(1.0, ninf, 300.0);
+    p6_arr(nan, nan, nan);
+    var m = 1;
+    while (m <= 9) {
+        var e = 0;
+        while (e <= 14) {
+            p6_ph(p6_dec(m, e));
+            e = e + 1;
+        }
+        m = m + 1;
+    }
+    p6_ph(zero);
+    p6_ph(nzero);
+    p6_ph(-1.0);
+    p6_ph(nan);
+    p6_ph(inf);
+    m = 1;
+    while (m <= 9) {
+        var e2 = 0;
+        while (e2 <= 9) {
+            p6_hl(p6_dec(m, e2));
+            e2 = e2 + 1;
+        }
+        var big: f64 = f64_from(m * 1000);
+        p6_hl(big);
+        m = m + 1;
+    }
+    p6_hl(zero);
+    p6_hl(-1.0);
+    p6_hl(nan);
+    p6_hl(inf);
+    return 0;
+}
+
+var r = main();
+sys_exit_group(r);

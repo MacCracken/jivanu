@@ -14,8 +14,9 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 
 | Milestone | Status |
 |---|---|
-| M0 Prep + scaffold | parts 1–3 done 2026-12-02 (steps 0–8); next: part 4 (step 9 the probes, step 10 the upstream drafts) |
-| M1–M8 | not started |
+| M0 Prep + scaffold | done 2026-12-02 (parts 1–4, steps 0–10) |
+| M1 Foundation | next: errors, the correctly rounded primitives, JSON (with probe 7), the RK4 transcription, the LCG and samplers, the ledgers |
+| M2–M8 | not started |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -52,6 +53,18 @@ M0 part 3 (2026-12-02):
   labels only changed) and the helpers test-side in `tests/parity_math.cyr`; `overflow` joined `[test] stdlib`.
 - Step 8: `scripts/gates.sh` — every gate, one target at a time, 12 s, all green; CI replays the corpus on ELF,
   `--bounds`, aarch64 and PE.
+
+M0 part 4 (2026-12-02), the probes (`scripts/probes/run.sh`, in `scripts/gates.sh` and CI; `port-parity.md` §3):
+- p1: the LCG, 10⁷ steps from five seeds, bit-identical to exact integers on x86_64, aarch64 and PE.
+- p2: Poisson branch flips, correctly rounded vs glibc 2.44 — 0 in 5·10⁷ PTRS draws; Knuth's e^−λ identical.
+- p3: `lp.rs` transcribed (`scripts/oracle/model_lp.py`) against an exact rational LP (`exact_lp.py`); the bound
+  is in ADR 006.
+- p4: callbacks as function pointer + context, 10⁶ SSA events, 0 bytes of heap growth; callptr +0.5 ns a call.
+- p5: trajectories into caller buffers, 10⁷ steps, 0 bytes of heap growth; short and overflowing requests refused.
+- p6: `[lib.kimiya]` — kimiya 2.0.1's three functions equal kimiya 1.2.0's formulas, correctly rounded, on 2,018
+  calls, error codes mapped; both bundles link with no duplicate name.
+- p8: f64 hygiene, rasayan's probe 12 again: the same 8 diagnostics; the exponent literal a compile error.
+- p7 (JSON) moved to M1's JSON part. Step 10: eight upstream drafts in `issues/` for the maintainer to file.
 
 ## Toolchain
 
@@ -95,5 +108,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M0 part 4: step 9 (the probes: u64 streams, Poisson branch flips, the simplex against exact rationals with
-`exact_lp.py`, callbacks, trajectory buffers, `[lib.kimiya]`, JSON) and step 10 (the upstream drafts). Then M1.
+M1 Foundation (port plan §6): `src/error.cyr` (`JVN_ERR_*`), the correctly rounded primitives (`src/mathx.cyr`,
+vendored; class C gated at 0 ulp), the helpers out of `tests/parity_math.cyr` into `src/`, the JSON writers and
+readers (with probe 7), the RK4 transcription, the LCG and samplers, `surface_parity.py` and `rust_test_ledger.py`.
