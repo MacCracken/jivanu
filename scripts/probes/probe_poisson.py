@@ -24,18 +24,29 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "oracle"))
 import mpfr  # noqa: E402
+import spec  # noqa: E402  (the spec's facts: what this probe reads from rust-old/)
 
 ROOT = HERE.parents[1]
-SRC = (ROOT / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-for expr in ("let l = (-lambda).exp();", "let b = 0.931 + 2.53 * slam;", "let a = -0.059 + 0.02483 * b;",
+_EXPRS = ("let l = (-lambda).exp();", "let b = 0.931 + 2.53 * slam;", "let a = -0.059 + 0.02483 * b;",
              "let ln_invalpha = (1.1239 + 1.1328 / (b - 3.4)).ln();", "let vr = 0.9277 - 3.6224 / (b - 2.0);",
              "let us = 0.5 - u.abs();", "let k = ((2.0 * a / us + b) * u + lambda + 0.43).floor();",
              "if us >= 0.07 && v <= vr {", "if k < 0.0 || (us < 0.013 && v > us) {",
              "let lhs = v.ln() + ln_invalpha - (a / (us * us) + b).ln();",
              "if lhs <= -lambda + k * loglam - ln_factorial(k) {", "if k < 20.0 {",
              "(x - 0.5) * x.ln() - x + 0.5 * (2.0 * core::f64::consts::PI).ln() + 1.0 / (12.0 * x)",
-             "- 1.0 / (360.0 * x * x2)", "+ 1.0 / (1260.0 * x * x2 * x2)", "const PTRS_THRESHOLD: f64 = 30.0;"):
-    assert expr in SRC, f"rng.rs changed: {expr}"
+             "- 1.0 / (360.0 * x * x2)", "+ 1.0 / (1260.0 * x * x2 * x2)", "const PTRS_THRESHOLD: f64 = 30.0;")
+
+
+@spec.fact("probe_poisson.rng_rs_holds_the_model")
+def _rng_rs_holds_the_model():
+    """The drift guard: the PTRS expressions this probe transcribes are in rng.rs's text (True once checked)."""
+    src = (spec.RUST / "src" / "rng.rs").read_text(encoding="utf-8")
+    for expr in _EXPRS:
+        assert expr in src, f"rng.rs changed: {expr}"
+    return True
+
+
+_rng_rs_holds_the_model()
 
 M64 = (1 << 64) - 1
 MULT = 6_364_136_223_846_793_005

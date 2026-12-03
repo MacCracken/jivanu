@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - Part 2b: `validate.py`'s own readings (its line scans of constants, enums, structs, tables, taxonomy's predicates,
     the LCG multiplier and kimiya's gas constant), 23 more facts. They are recorded apart from `gen.py`'s, so the two
     readings stay independent. On the copy without `rust-old/`, `validate.py`'s report is the same, byte for byte.
+  - Part 2c: the probes' references, surface parity and the Rust-test ledger, 48 more facts (126 in all; the ledger
+    keeps each test's name and the modules it calls, never its body). Surface parity and the ledger become frozen
+    checks: every public Rust item keeps its `jvn_` name (API stability), and every Rust test keeps its port.
+  - [ADR 008](docs/adr/008-the-reference-without-rust-old.md) records the decision. The maintainer can now delete
+    `rust-old/`.
 - **CI:** `actions/checkout` and `softprops/action-gh-release` are re-pinned, by commit, to releases that run on Node
   24: checkout v7.0.1 (from v4) and action-gh-release v3.0.4 (from v2). GitHub had warned that the Node 20 actions
   were being forced onto Node 24. The artifact actions already ran on Node 24.

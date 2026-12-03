@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(Path(__file__).resolve().parent / "oracle"))
+import spec  # noqa: E402  (the spec's facts: the Rust items read from rust-old/, recorded in spec_facts.txt)
 
 # The modules whose milestone has come.
 PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology", "pharmacokinetics",
@@ -94,11 +96,12 @@ def snake(camel):
 
 
 def rust_source(module):
-    src = (root / f"rust-old/src/{module}.rs").read_text()
+    src = (spec.RUST / "src" / f"{module}.rs").read_text()
     cut = src.find("#[cfg(test)]")
     return src if cut < 0 else src[:cut]
 
 
+@spec.fact("surface_parity.rust_items")
 def rust_items(module):
     """(label, kind, type, name) for each public item (`pub`, not `pub(crate)`)."""
     src = rust_source(module)
@@ -160,6 +163,7 @@ def rust_items(module):
 cyr = "\n".join(p.read_text() for p in sorted((root / "src").glob("*.cyr")))
 
 
+@spec.fact("surface_parity.feature_gated")
 def feature_gated(module):
     """{fn name: feature} of the `pub fn`s right after a `#[cfg(feature = "<feature>")]` (attributes between
     allowed)."""
@@ -292,8 +296,13 @@ for (module, feature), names in sorted(gated_seen.items()):
     print(f"{module:<20} {len(names)} behind feature `{feature}`, in {FEATURE_FILES[feature]} only: "
           + ", ".join(names))
 known = set(PORTED) | set(SCHEDULED) | set(WIRING)
-for path in sorted((root / "rust-old/src").rglob("*.rs")):
-    mod = str(path.relative_to(root / "rust-old/src"))[:-3]
+@spec.fact("surface_parity.rust_modules")
+def rust_modules():
+    """Every module of rust-old/src, by its path below src/ without `.rs`."""
+    return [str(p.relative_to(spec.RUST / "src"))[:-3] for p in sorted((spec.RUST / "src").rglob("*.rs"))]
+
+
+for mod in rust_modules():
     if mod not in known:
         missing += 1
         print(f"UNKNOWN  rust-old/src/{mod}.rs is not ported, scheduled or wiring")

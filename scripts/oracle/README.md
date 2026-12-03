@@ -31,13 +31,16 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
   - unset (the default) replays the record, and a call it does not hold raises;
   - `check` recomputes every fact from `rust-old/` and must equal the record;
   - `freeze` recomputes and records.
-- **Status (2.0.x parts 2a–2b):** every fact `gen.py` and `validate.py` need is recorded (78).
+- **Status (2.0.x parts 2a–2c; [ADR 008](../../docs/adr/008-the-reference-without-rust-old.md)):** every fact the
+  tooling needs is recorded (126): `gen.py`'s, `validate.py`'s, the probes', surface parity's and the ledger's.
   - `validate.py`'s readings stay its own: its line scans and text splits are separate facts (`validate.*`,
     `check_json.*`) from `rustsrc.py`'s (`rustsrc.*`). The two readings were compared when recorded and are kept
     apart.
   - On a copy of the tree without `rust-old/`, `gen.py --write` regenerates every golden file with every digest as
     recorded, and `validate.py` prints the same report as in the full tree.
-  - The probes, surface parity and the Rust-test ledger come next (part 2c).
+  - The probes' references and the full gates run on that copy too.
+  - Surface parity and the ledger now check the record: every public Rust item keeps its `jvn_` name, and every Rust
+    test keeps its port.
 
 ## Two independent models
 

@@ -14,18 +14,27 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "oracle"))
 import mpfr  # noqa: E402
+import spec  # noqa: E402  (the spec's facts: what this probe reads from rust-old/)
 
-SPEC = ROOT / "rust-old" / "spec" / "kimiya-1.2.0" / "src"
-kin = (SPEC / "kinetics.rs").read_text(encoding="utf-8")
-sol = (SPEC / "solution.rs").read_text(encoding="utf-8")
-val = (SPEC / "validate.rs").read_text(encoding="utf-8")
-ele = (SPEC / "element.rs").read_text(encoding="utf-8")
-for text, expr in ((kin, "Ok(pre_exponential * (-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp())"),
-                   (kin, "Ok(std::f64::consts::LN_2 / rate_constant)"), (sol, "Ok(-h_molar.log10())"),
-                   (val, "x > 0.0 && x.is_finite()"), (kin, 'require_finite(pre_exponential, "pre-exponential factor")?;'),
-                   (kin, 'require_finite(activation_energy_j, "activation energy")?;')):
-    assert expr in text, f"kimiya 1.2.0's source no longer has: {expr}"
-R = float(re.search(r"pub const GAS_CONSTANT: f64 = ([0-9.]+);", ele).group(1))
+
+@spec.fact("probe_kimiya.gas_constant")
+def _gas_constant():
+    """kimiya 1.2.0's GAS_CONSTANT, after the drift guard: the functions this probe transcribes read as modelled."""
+    km = spec.RUST / "spec" / "kimiya-1.2.0" / "src"
+    kin = (km / "kinetics.rs").read_text(encoding="utf-8")
+    sol = (km / "solution.rs").read_text(encoding="utf-8")
+    val = (km / "validate.rs").read_text(encoding="utf-8")
+    for text, expr in ((kin, "Ok(pre_exponential * (-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp())"),
+                       (kin, "Ok(std::f64::consts::LN_2 / rate_constant)"), (sol, "Ok(-h_molar.log10())"),
+                       (val, "x > 0.0 && x.is_finite()"),
+                       (kin, 'require_finite(pre_exponential, "pre-exponential factor")?;'),
+                       (kin, 'require_finite(activation_energy_j, "activation energy")?;')):
+        assert expr in text, f"kimiya 1.2.0's source no longer has: {expr}"
+    ele = (km / "element.rs").read_text(encoding="utf-8")
+    return float(re.search(r"pub const GAS_CONSTANT: f64 = ([0-9.]+);", ele).group(1))
+
+
+R = _gas_constant()
 LN_2 = math.log(2.0)   # the constant std::f64::consts::LN_2 (0x3FE62E42FEFA39EF), not a computed log
 assert struct.unpack("<Q", struct.pack("<d", LN_2))[0] == 0x3FE62E42FEFA39EF
 codes = dict(re.findall(r"(KM_ERR_[A-Z_]+) = (\d+);", (ROOT / "lib" / "kimiya.cyr").read_text(encoding="utf-8")))

@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-02; the maintainer accepted the port plan's decisions P1–P12: "Accept all")
+Accepted (2026-12-02; the maintainer accepted the port plan's decisions P1–P12: "Accept all"). Amended by
+[008](008-the-reference-without-rust-old.md) (2026-12-03): the spec is read as recorded facts, so the reference no
+longer needs `rust-old/`.
 
 ## Context
 

@@ -31,6 +31,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "scripts/oracle"))
 import golden as g  # noqa: E402  (the seeded generator)
 import model_json as J  # noqa: E402  (serde_json's text)
+import spec  # noqa: E402  (the spec's facts: what this probe reads from rust-old/)
 
 M64 = (1 << 64) - 1
 
@@ -43,11 +44,12 @@ def library_text(path):
     return text if cut < 0 else text[:cut]
 
 
+@spec.fact("probe_json.spec_types")
 def spec_types():
     """{name: ("struct", [(field, type)]) | ("enum", [variant]) | ("newtype", [variant])} of every pub type that
-    derives Serialize."""
+    derives Serialize (a spec fact: recorded, replayed once rust-old/ is gone)."""
     out = {}
-    for path in sorted((ROOT / "rust-old/src").glob("*.rs")):
+    for path in sorted((spec.RUST / "src").glob("*.rs")):
         lines = library_text(path).split("\n")
         for i, line in enumerate(lines):
             if not (line.startswith("#[derive(") and "Serialize" in line):

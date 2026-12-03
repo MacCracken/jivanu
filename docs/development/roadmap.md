@@ -29,8 +29,9 @@
     biofilm-stage tables; taxonomy's predicates; JivanuError's messages; kimiya 1.2.0's gas constant; the public API
     surface; the 393 test names; plus verbatim expressions asserted as drift guards.
 
-  Progress: steps 1–2 for `gen.py` and `validate.py` (parts 2a–2b): 78 facts in `scripts/oracle/spec_facts.txt`.
-  Both run on a copy of the tree without `rust-old/`: every digest as recorded, and validate's report unchanged.
+  Progress: steps 1–5 are done (parts 2a–2c; [ADR 008](../adr/008-the-reference-without-rust-old.md)). 126 facts are
+  in `scripts/oracle/spec_facts.txt`, and the full gates pass on a copy of the tree without `rust-old/`. Step 6, the
+  deletion, is the maintainer's.
 
   The plan:
   1. A spec snapshot. A freeze script writes what the tooling extracts, once, while `rust-old/` exists. Both

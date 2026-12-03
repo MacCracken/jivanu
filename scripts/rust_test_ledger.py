@@ -23,6 +23,8 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(Path(__file__).resolve().parent / "oracle"))
+import spec  # noqa: E402  (the spec's facts: the Rust tests read from rust-old/, in spec_facts.txt)
 check = "--check" in sys.argv[2:]
 out_path = root / "docs/development/rust-test-ledger.md"
 
@@ -41,17 +43,25 @@ TEST_FILES = ["tests/integration.rs", "tests/validation.rs"]
 MODULE_RE = re.compile(r"\b(" + "|".join(MILESTONE) + r")::")
 
 
+@spec.fact("rust_test_ledger.rust_tests")
 def rust_tests(rel):
-    """(name, body) of each #[test] in rust-old/<rel> (a `#[cfg(feature = …)]` between them is allowed)."""
-    src = (root / "rust-old" / rel).read_text()
+    """(name, [the jivanu modules its body calls, sorted]) of each #[test] in rust-old/<rel> (a `#[cfg(feature = …)]`
+    between them is allowed). A spec fact: the names and the modules are recorded, never the body."""
+    src = (spec.RUST / rel).read_text()
     out = []
     for m in re.finditer(r"#\[test\]\s*\n(?:\s*#\[[^\]]*\]\s*\n)*\s*fn (\w+)\(\)[^{]*\{", src):
         depth, i = 1, m.end()
         while depth and i < len(src):
             depth += {"{": 1, "}": -1}.get(src[i], 0)
             i += 1
-        out.append((m.group(1), src[m.end():i]))
+        out.append((m.group(1), sorted(set(MODULE_RE.findall(src[m.end():i])))))
     return out
+
+
+@spec.fact("rust_test_ledger.rust_files")
+def rust_files():
+    """rust-old/src/*.rs below rust-old/, sorted."""
+    return sorted(str(p.relative_to(spec.RUST)) for p in (spec.RUST / "src").glob("*.rs"))
 
 
 def markers():
@@ -76,8 +86,7 @@ def markers():
 
 
 ported, errors = markers()
-files = sorted(str(p.relative_to(root / "rust-old")) for p in (root / "rust-old/src").glob("*.rs"))
-files += TEST_FILES
+files = rust_files() + TEST_FILES
 rows, all_tests = [], set()
 for rel in files:
     tests = rust_tests(rel)
@@ -85,12 +94,12 @@ for rel in files:
         continue
     mod = rel[len("src/"):-3] if rel.startswith("src/") else None
     counts = {"ported": 0, "due": 0, "later": {}}
-    for name, body in tests:
+    for name, used_modules in tests:
         all_tests.add((rel, name))
         if mod is not None:
             due, ms = mod in PORTED, MILESTONE[mod]
         else:
-            used = set(MODULE_RE.findall(body))
+            used = set(used_modules)
             due = used <= set(PORTED)
             ms = max((MILESTONE[u] for u in used), default="M1")
         if (rel, name) in ported:

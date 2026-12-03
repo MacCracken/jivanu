@@ -11,11 +11,22 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "oracle"))
+import spec  # noqa: E402  (the spec's facts: what this probe reads from rust-old/)
+
 M64 = (1 << 64) - 1
-SRC = (ROOT / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-MULT = int(re.search(r"const LCG_MULTIPLIER: u64 = ([0-9_]+);", SRC).group(1).replace("_", ""))
-assert "state: seed.wrapping_add(1)" in SRC and "wrapping_mul(LCG_MULTIPLIER).wrapping_add(1)" in SRC
-assert "(self.state >> 33) as f64 / TWO_POW_31" in SRC
+
+
+@spec.fact("probe_u64.lcg_multiplier")
+def _lcg_multiplier():
+    """rng.rs's LCG_MULTIPLIER, after the drift guard: the seeding and step this probe transcribes are in its text."""
+    src = (spec.RUST / "src" / "rng.rs").read_text(encoding="utf-8")
+    assert "state: seed.wrapping_add(1)" in src and "wrapping_mul(LCG_MULTIPLIER).wrapping_add(1)" in src
+    assert "(self.state >> 33) as f64 / TWO_POW_31" in src
+    return int(re.search(r"const LCG_MULTIPLIER: u64 = ([0-9_]+);", src).group(1).replace("_", ""))
+
+
+MULT = _lcg_multiplier()
 
 
 def uniform_bits(k):
