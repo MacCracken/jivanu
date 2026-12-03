@@ -4141,17 +4141,37 @@ fn _jvn_rk4(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64): Result 
     return Ok(steps);
 }
 
-# Stores trajectory point k = (t, y[0 .. n)) at out + 8·k·(1 + n) when k < cap.
-fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n) {
+# Stores trajectory point k at out when k < cap: (t, y[0 .. n)) at out + 8·k·(1 + n) when with_t is 1, else y[0 .. n)
+# alone at out + 8·k·n.
+fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n, with_t): i64 {
     if (_jvn_u64_lt(k, cap) == 0) { return 0; }
-    var base = k * (1 + n);
-    out[base] = t;
+    var base = k * (with_t + n);
+    if (with_t == 1) { out[base] = t; }
     var i = 0;
     while (i < n) {
-        out[base + 1 + i] = y[i];
+        out[base + with_t + i] = y[i];
         i = i + 1;
     }
     return 0;
+}
+
+# The trajectory loop behind _jvn_rk4_trajectory and _jvn_rk4_trajectory_y (with_t 1 or 0).
+fn _jvn_rk4_run(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap, with_t): Result {
+    if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var sf: f64 = _jvn_u64_to_f64(steps);
+    var span: f64 = t_end - t0;
+    var h: f64 = span / sf;
+    _jvn_rk4_zero(work, n);
+    var t: f64 = t0;
+    _jvn_rk4_point(out, cap, 0, t, y, n, with_t);
+    var s = 0;
+    while (_jvn_u64_lt(s, steps) == 1) {
+        _jvn_rk4_step(f, ctx, t, h, y, work, work + n, work + 2 * n, work + 3 * n, work + 4 * n, work + 5 * n, n);
+        t = t + h;
+        s = s + 1;
+        _jvn_rk4_point(out, cap, s, t, y, n, with_t);
+    }
+    return Ok(steps + 1);
 }
 
 # hisab 1.4.0's `num::rk4_trajectory`: as _jvn_rk4, storing every point (t, y) — the initial one, then one after each
@@ -4159,21 +4179,14 @@ fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n) {
 # Err(JVN_ERR_SIMULATION_FAILED) for 0 steps.
 #must_use
 fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap): Result {
-    if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
-    var sf: f64 = _jvn_u64_to_f64(steps);
-    var span: f64 = t_end - t0;
-    var h: f64 = span / sf;
-    _jvn_rk4_zero(work, n);
-    var t: f64 = t0;
-    _jvn_rk4_point(out, cap, 0, t, y, n);
-    var s = 0;
-    while (_jvn_u64_lt(s, steps) == 1) {
-        _jvn_rk4_step(f, ctx, t, h, y, work, work + n, work + 2 * n, work + 3 * n, work + 4 * n, work + 5 * n, n);
-        t = t + h;
-        s = s + 1;
-        _jvn_rk4_point(out, cap, s, t, y, n);
-    }
-    return Ok(steps + 1);
+    return _jvn_rk4_run(f, ctx, t0, y, n, t_end, steps, work, out, cap, 1);
+}
+
+# _jvn_rk4_trajectory storing each point's y alone (n f64 a point, no t): straight into a caller's array of states whose
+# fields are the n components in order (M5: the SIR and SEIR trajectories).
+#must_use
+fn _jvn_rk4_trajectory_y(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap): Result {
+    return _jvn_rk4_run(f, ctx, t0, y, n, t_end, steps, work, out, cap, 0);
 }
 
 # --- lp.cyr ---
@@ -8323,4 +8336,715 @@ fn jvn_gene_transfer_mechanism_from_json_a(a, buf, n): Result {
 #must_use
 fn jvn_gene_transfer_mechanism_from_json(buf, n): Result {
     return jvn_gene_transfer_mechanism_from_json_a(default_alloc(), buf, n);
+}
+
+# --- epidemiology_data.cyr ---
+
+# jivanu — epidemiology data: epidemiology.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/epidemiology.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_epidemiology.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/epidemiology.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# epidemiology::SirState's field names, NUL-separated in declaration order: s, i, r.
+var _JVN_SIR_STATE_FIELDS: u8[6] = {
+    115, 0,  # s
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SeirState's field names, NUL-separated in declaration order: s, e, i, r.
+var _JVN_SEIR_STATE_FIELDS: u8[8] = {
+    115, 0,  # s
+    101, 0,  # e
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SeirParams's field names, NUL-separated in declaration order: beta, sigma, gamma, dt.
+var _JVN_SEIR_PARAMS_FIELDS: u8[20] = {
+    98, 101, 116, 97, 0,  # beta
+    115, 105, 103, 109, 97, 0,  # sigma
+    103, 97, 109, 109, 97, 0,  # gamma
+    100, 116, 0,  # dt
+};
+
+# epidemiology::SirsState's field names, NUL-separated in declaration order: s, i, r.
+var _JVN_SIRS_STATE_FIELDS: u8[6] = {
+    115, 0,  # s
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SirsParams's field names, NUL-separated in declaration order: beta, gamma, delta, nu, dt.
+var _JVN_SIRS_PARAMS_FIELDS: u8[23] = {
+    98, 101, 116, 97, 0,  # beta
+    103, 97, 109, 109, 97, 0,  # gamma
+    100, 101, 108, 116, 97, 0,  # delta
+    110, 117, 0,  # nu
+    100, 116, 0,  # dt
+};
+
+# --- epidemiology.cyr ---
+
+# epidemiology.cyr — SIR, SEIR and SIRS compartmental models, R₀, herd immunity, vaccination, case fatality
+# (port of rust-old/src/epidemiology.rs; M5 part 1).
+#
+# Each function is epidemiology.rs's in its operation order, one operation per typed local in Rust's grouping, `.max`
+# with Rust's NaN rule (src/f64.cyr: a NaN compartment becomes 0), validating in Rust's order (error.rs's validators:
+# JVN_ERR_COMPUTATION_ERROR). The model steps and trajectories come in two builds (P6, ADR 005 row 2): the `jvn_`
+# names are Rust's default forward Euler, the `_rk4` twins its `hisab` build, hisab 1.4.0's RK4 (src/numerics.cyr) on
+# the same right-hand sides — one RK4 step for a `*_step`, `rk4_trajectory` to t_end = dt·steps for a trajectory, which
+# integrates unclamped and clamps each output state. An Euler trajectory re-validates every step, as Rust's calls to
+# `sir_step(...)?` do, so a compartment that overflows to inf refuses the run. A state or parameter struct is passed by
+# pointer and a step's result fills the caller's `out` (which may be the input); a trajectory goes into the caller's
+# array of `cap` states (P12, ADR 005 rows 4 and 12), after error.rs's step limit. tests/golden/epidemiology.tsv holds
+# every function, both builds, against the reference (ADR 004), and validate.py measures each integrator's order.
+# epidemiology_data.cyr (generated) holds the structs' field names.
+
+# ── the closed forms ──
+
+# The basic reproduction number R₀ = β / γ. Ok(R₀), or Err(JVN_ERR_COMPUTATION_ERROR) for beta or gamma not positive.
+# Mirrors `epidemiology::r_naught`.
+#must_use
+fn jvn_r_naught(beta: f64, gamma: f64): Result {
+    var e = _jvn_validate_positive(beta);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(gamma);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var r0: f64 = beta / gamma;
+    return Ok(r0);
+}
+
+# The herd immunity threshold H = 1 − 1/R₀ (at or below 0 for R₀ <= 1). Ok(H), or Err(JVN_ERR_COMPUTATION_ERROR) for
+# r0 not positive. Mirrors `epidemiology::herd_immunity_threshold`.
+#must_use
+fn jvn_herd_immunity_threshold(r0: f64): Result {
+    var e = _jvn_validate_positive(r0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var inv: f64 = 1.0 / r0;
+    var h: f64 = 1.0 - inv;
+    return Ok(h);
+}
+
+# The case fatality rate deaths / cases, each a u64 (a word read unsigned). Ok(CFR), or Err(JVN_ERR_COMPUTATION_ERROR)
+# when cases is 0 or deaths exceeds cases. Mirrors `epidemiology::case_fatality_rate`.
+#must_use
+fn jvn_case_fatality_rate(deaths, cases): Result {
+    if (cases == 0 || _jvn_u64_lt(cases, deaths) == 1) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var d: f64 = _jvn_u64_to_f64(deaths);
+    var c: f64 = _jvn_u64_to_f64(cases);
+    var cfr: f64 = d / c;
+    return Ok(cfr);
+}
+
+# The effective reproduction number under vaccination, R_eff = R₀·(1 − coverage). Ok(R_eff), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for r0 not positive or a coverage outside [0, 1] (NaN included). Mirrors
+# `epidemiology::effective_r`.
+#must_use
+fn jvn_effective_r(r0: f64, vaccination_coverage: f64): Result {
+    var e = _jvn_validate_positive(r0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if ((vaccination_coverage >= 0.0 && vaccination_coverage <= 1.0) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var keep: f64 = 1.0 - vaccination_coverage;
+    var r_eff: f64 = r0 * keep;
+    return Ok(r_eff);
+}
+
+# The critical vaccination coverage V_c = max(1 − 1/R₀, 0). Ok(V_c), or Err(JVN_ERR_COMPUTATION_ERROR) for r0 not
+# positive. Mirrors `epidemiology::critical_vaccination_coverage`.
+#must_use
+fn jvn_critical_vaccination_coverage(r0: f64): Result {
+    var e = _jvn_validate_positive(r0);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var inv: f64 = 1.0 / r0;
+    var v: f64 = 1.0 - inv;
+    var vc: f64 = _jvn_max(v, 0.0);
+    return Ok(vc);
+}
+
+# ── the states and parameters ──
+
+# epidemiology::SirState: the susceptible, infected and recovered fractions.
+struct JvnSirState {
+    s: f64;
+    i: f64;
+    r: f64;
+}
+
+# epidemiology::SeirState: susceptible, exposed, infectious and recovered fractions.
+struct JvnSeirState {
+    s: f64;
+    e: f64;
+    i: f64;
+    r: f64;
+}
+
+# epidemiology::SeirParams: the transmission rate, the rate exposed become infectious (1/incubation), the recovery
+# rate, the time step.
+struct JvnSeirParams {
+    beta: f64;
+    sigma: f64;
+    gamma: f64;
+    dt: f64;
+}
+
+# epidemiology::SirsState: susceptible, infected and recovered fractions (SIR with waning immunity).
+struct JvnSirsState {
+    s: f64;
+    i: f64;
+    r: f64;
+}
+
+# epidemiology::SirsParams: the transmission and recovery rates, the waning rate (0: permanent immunity), the
+# vaccination rate of susceptibles (0: none), the time step.
+struct JvnSirsParams {
+    beta: f64;
+    gamma: f64;
+    delta: f64;
+    nu: f64;
+    dt: f64;
+}
+
+# A word (an array of states, whose fields are consecutive f64) as a typed f64 pointer.
+fn _jvn_epi_f64p(p): *f64 {
+    return p;
+}
+
+# ── the right-hand sides RK4 integrates (moved from tests/parity_systems.cyr) ──
+
+# SIR (ctx: β, γ): dS = −β·S·I, dI = β·S·I − γ·I, dR = γ·I.
+fn _jvn_epi_rhs_sir(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var gamma: f64 = ctx[1];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    dy[0] = a * y[1];
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[1];
+    var d: f64 = gamma * y[1];
+    dy[1] = c - d;
+    dy[2] = gamma * y[1];
+    return 0;
+}
+
+# SEIR (ctx: β, σ, γ — a JvnSeirParams): dS = −β·S·I, dE = β·S·I − σ·E, dI = σ·E − γ·I, dR = γ·I (I is y[2]).
+fn _jvn_epi_rhs_seir(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var sigma: f64 = ctx[1];
+    var gamma: f64 = ctx[2];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    dy[0] = a * y[2];
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[2];
+    var d: f64 = sigma * y[1];
+    dy[1] = c - d;
+    var e: f64 = sigma * y[1];
+    var f: f64 = gamma * y[2];
+    dy[2] = e - f;
+    dy[3] = gamma * y[2];
+    return 0;
+}
+
+# SIRS (ctx: β, γ, δ, ν — a JvnSirsParams): dS = −β·S·I + δ·R − ν·S, dI = β·S·I − γ·I, dR = γ·I − δ·R + ν·S.
+fn _jvn_epi_rhs_sirs(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var beta: f64 = ctx[0];
+    var gamma: f64 = ctx[1];
+    var delta: f64 = ctx[2];
+    var nu: f64 = ctx[3];
+    var nb: f64 = -beta;
+    var a: f64 = nb * y[0];
+    var a2: f64 = a * y[1];
+    var w: f64 = delta * y[2];
+    var a3: f64 = a2 + w;
+    var v: f64 = nu * y[0];
+    dy[0] = a3 - v;
+    var b: f64 = beta * y[0];
+    var c: f64 = b * y[1];
+    var d: f64 = gamma * y[1];
+    dy[1] = c - d;
+    var e: f64 = gamma * y[1];
+    var f: f64 = delta * y[2];
+    var g: f64 = e - f;
+    var h: f64 = nu * y[0];
+    dy[2] = g + h;
+    return 0;
+}
+
+# ── SIR ──
+
+# sir_step's validation, in Rust's order: JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_sir_check(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64): i64 {
+    var e = _jvn_validate_non_negative(s) | _jvn_validate_non_negative(i) | _jvn_validate_non_negative(r);
+    e = e | _jvn_validate_positive(beta) | _jvn_validate_positive(gamma) | _jvn_validate_positive(dt);
+    if (e != JVN_ERR_NONE) { return JVN_ERR_COMPUTATION_ERROR; }
+    return JVN_ERR_NONE;
+}
+
+# One forward-Euler step of the SIR model (dS = −β·S·I, dI = β·S·I − γ·I, dR = γ·I; each compartment then at least
+# 0) into *out: Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for a negative compartment or beta, gamma or dt not positive.
+# Mirrors `epidemiology::sir_step` (Rust's default build).
+#must_use
+fn jvn_sir_step(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *JvnSirState): Result {
+    var e = _jvn_sir_check(s, i, r, beta, gamma, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var gi: f64 = gamma * i;
+    var di: f64 = bsi - gi;
+    var dr: f64 = gamma * i;
+    var ss: f64 = ds * dt;
+    var si: f64 = di * dt;
+    var sr: f64 = dr * dt;
+    var s1: f64 = s + ss;
+    var i1: f64 = i + si;
+    var r1: f64 = r + sr;
+    out.s = _jvn_max(s1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return Ok(0);
+}
+
+# jvn_sir_step's `hisab` twin: one RK4 step (hisab 1.4.0's rk4 over [0, dt]), each compartment then at least 0.
+# Mirrors `epidemiology::sir_step` with the `hisab` feature.
+#must_use
+fn jvn_sir_step_rk4(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *JvnSirState): Result {
+    var e = _jvn_sir_check(s, i, r, beta, gamma, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ctx: f64[2];
+    var y: f64[3];
+    var work: f64[18];
+    ctx[0] = beta;
+    ctx[1] = gamma;
+    y[0] = s;
+    y[1] = i;
+    y[2] = r;
+    var t, v = _jvn_rk4(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, dt, 1, &work);
+    if (is_ok(t) == 0) { return Err(v); }
+    out.s = _jvn_max(y[0], 0.0);
+    out.i = _jvn_max(y[1], 0.0);
+    out.r = _jvn_max(y[2], 0.0);
+    return Ok(0);
+}
+
+# The trajectories' common checks after the validation: error.rs's step limit, then the caller's array (cap states,
+# steps + 1 needed). JVN_ERR_NONE, JVN_ERR_COMPUTATION_ERROR or JVN_ERR_BUFFER_TOO_SMALL.
+fn _jvn_epi_traj_check(steps, cap): i64 {
+    var t, n = _jvn_trajectory_capacity(steps);
+    if (is_ok(t) == 0) { return n; }
+    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    return JVN_ERR_NONE;
+}
+
+# A full SIR trajectory by forward Euler: steps + 1 states into `out` (cap states), the initial one first, then each
+# jvn_sir_step. Ok(steps + 1); Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument, a step count past error.rs's
+# limit, or a step that refuses (a compartment overflowed to inf); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < steps + 1.
+# On an error out holds no result. Mirrors `epidemiology::sir_trajectory` (Rust's default build).
+#must_use
+fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, out: *JvnSirState,
+    cap): Result {
+    var e = _jvn_sir_check(s0, i0, r0, beta, gamma, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_epi_traj_check(steps, cap);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    out.s = s0;
+    out.i = i0;
+    out.r = r0;
+    var k = 0;
+    while (k < steps) {
+        var cur: *JvnSirState = out + k;
+        var t, v = jvn_sir_step(cur.s, cur.i, cur.r, beta, gamma, dt, out + k + 1);
+        if (is_ok(t) == 0) { return Err(v); }
+        k = k + 1;
+    }
+    return Ok(steps + 1);
+}
+
+# Clamps each of the n f64 at p to at least 0 (Rust's `.max(0.0)` on each output state).
+fn _jvn_epi_clamp(p: *f64, n) {
+    var k = 0;
+    while (k < n) {
+        p[k] = _jvn_max(p[k], 0.0);
+        k = k + 1;
+    }
+    return 0;
+}
+
+# jvn_sir_trajectory's `hisab` twin: hisab 1.4.0's rk4_trajectory from 0 to t_end = dt·steps in `steps` steps (h =
+# t_end / steps, which can differ from dt in its last bit), integrated unclamped, each output state then clamped at 0;
+# 0 steps gives the initial state alone. Ok(steps + 1), or the errors of jvn_sir_trajectory but a refusing step.
+# Mirrors `epidemiology::sir_trajectory` with the `hisab` feature.
+#must_use
+fn jvn_sir_trajectory_rk4(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, out: *JvnSirState,
+    cap): Result {
+    var e = _jvn_sir_check(s0, i0, r0, beta, gamma, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_epi_traj_check(steps, cap);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (steps == 0) {
+        out.s = s0;
+        out.i = i0;
+        out.r = r0;
+        return Ok(1);
+    }
+    var ctx: f64[2];
+    var y: f64[3];
+    var work: f64[18];
+    ctx[0] = beta;
+    ctx[1] = gamma;
+    y[0] = s0;
+    y[1] = i0;
+    y[2] = r0;
+    var sf: f64 = _jvn_u64_to_f64(steps);
+    var t_end: f64 = dt * sf;
+    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_epi_f64p(out),
+        cap);
+    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_epi_clamp(_jvn_epi_f64p(out), 3 * v);
+    return Ok(v);
+}
+
+# ── SEIR ──
+
+# seir_step's validation, in Rust's order: JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_seir_check(st: *JvnSeirState, p: *JvnSeirParams): i64 {
+    var e = _jvn_validate_non_negative(st.s) | _jvn_validate_non_negative(st.e) | _jvn_validate_non_negative(st.i);
+    e = e | _jvn_validate_non_negative(st.r) | _jvn_validate_positive(p.beta) | _jvn_validate_positive(p.sigma);
+    e = e | _jvn_validate_positive(p.gamma) | _jvn_validate_positive(p.dt);
+    if (e != JVN_ERR_NONE) { return JVN_ERR_COMPUTATION_ERROR; }
+    return JVN_ERR_NONE;
+}
+
+# One forward-Euler step of the SEIR model (dS = −β·S·I, dE = β·S·I − σ·E, dI = σ·E − γ·I, dR = γ·I; each then at
+# least 0) into *out (which may be state): Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for a negative compartment or a
+# rate or dt not positive. Mirrors `epidemiology::seir_step` (Rust's default build).
+#must_use
+fn jvn_seir_step(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirState): Result {
+    var e = _jvn_seir_check(state, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var s: f64 = state.s;
+    var ex: f64 = state.e;
+    var i: f64 = state.i;
+    var r: f64 = state.r;
+    var beta: f64 = params.beta;
+    var sigma: f64 = params.sigma;
+    var gamma: f64 = params.gamma;
+    var dt: f64 = params.dt;
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var se: f64 = sigma * ex;
+    var de: f64 = bsi - se;
+    var gi: f64 = gamma * i;
+    var di: f64 = se - gi;
+    var dr: f64 = gamma * i;
+    var a1: f64 = ds * dt;
+    var a2: f64 = de * dt;
+    var a3: f64 = di * dt;
+    var a4: f64 = dr * dt;
+    var s1: f64 = s + a1;
+    var e1: f64 = ex + a2;
+    var i1: f64 = i + a3;
+    var r1: f64 = r + a4;
+    out.s = _jvn_max(s1, 0.0);
+    out.e = _jvn_max(e1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return Ok(0);
+}
+
+# jvn_seir_step's `hisab` twin: one RK4 step, each compartment then at least 0. Mirrors `epidemiology::seir_step` with
+# the `hisab` feature.
+#must_use
+fn jvn_seir_step_rk4(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirState): Result {
+    var e = _jvn_seir_check(state, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var y: f64[4];
+    var work: f64[24];
+    memcpy(&y, state, 32);
+    var t, v = _jvn_rk4(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, params.dt, 1, &work);
+    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_epi_clamp(&y, 4);
+    memcpy(out, &y, 32);
+    return Ok(0);
+}
+
+# A full SEIR trajectory by forward Euler: steps + 1 states into `out` (cap states), the initial one first. Ok(steps +
+# 1), or the errors of jvn_sir_trajectory. Mirrors `epidemiology::seir_trajectory` (Rust's default build).
+#must_use
+fn jvn_seir_trajectory(state0: *JvnSeirState, params: *JvnSeirParams, steps, out: *JvnSeirState, cap): Result {
+    var e = _jvn_seir_check(state0, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_epi_traj_check(steps, cap);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    memcpy(out, state0, 32);
+    var k = 0;
+    while (k < steps) {
+        var t, v = jvn_seir_step(out + k, params, out + k + 1);
+        if (is_ok(t) == 0) { return Err(v); }
+        k = k + 1;
+    }
+    return Ok(steps + 1);
+}
+
+# jvn_seir_trajectory's `hisab` twin: rk4_trajectory to t_end = dt·steps, each output state then clamped at 0.
+# Mirrors `epidemiology::seir_trajectory` with the `hisab` feature.
+#must_use
+fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps, out: *JvnSeirState, cap): Result {
+    var e = _jvn_seir_check(state0, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_epi_traj_check(steps, cap);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (steps == 0) {
+        memcpy(out, state0, 32);
+        return Ok(1);
+    }
+    var y: f64[4];
+    var work: f64[24];
+    memcpy(&y, state0, 32);
+    var sf: f64 = _jvn_u64_to_f64(steps);
+    var dt: f64 = params.dt;
+    var t_end: f64 = dt * sf;
+    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, t_end, steps, &work,
+        _jvn_epi_f64p(out), cap);
+    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_epi_clamp(_jvn_epi_f64p(out), 4 * v);
+    return Ok(v);
+}
+
+# ── SIRS ──
+
+# sirs_step's validation, in Rust's order: JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_sirs_check(st: *JvnSirsState, p: *JvnSirsParams): i64 {
+    var e = _jvn_validate_non_negative(st.s) | _jvn_validate_non_negative(st.i) | _jvn_validate_non_negative(st.r);
+    e = e | _jvn_validate_positive(p.beta) | _jvn_validate_positive(p.gamma) | _jvn_validate_non_negative(p.delta);
+    e = e | _jvn_validate_non_negative(p.nu) | _jvn_validate_positive(p.dt);
+    if (e != JVN_ERR_NONE) { return JVN_ERR_COMPUTATION_ERROR; }
+    return JVN_ERR_NONE;
+}
+
+# One forward-Euler step of the SIRS model with vaccination (dS = −β·S·I + δ·R − ν·S, dI = β·S·I − γ·I, dR = γ·I −
+# δ·R + ν·S; each then at least 0) into *out (which may be state): Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for a
+# negative compartment, beta, gamma or dt not positive, or a negative delta or nu. Mirrors `epidemiology::sirs_step`
+# (Rust's default build).
+#must_use
+fn jvn_sirs_step(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirsState): Result {
+    var e = _jvn_sirs_check(state, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var s: f64 = state.s;
+    var i: f64 = state.i;
+    var r: f64 = state.r;
+    var beta: f64 = params.beta;
+    var gamma: f64 = params.gamma;
+    var delta: f64 = params.delta;
+    var nu: f64 = params.nu;
+    var dt: f64 = params.dt;
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var nbsi: f64 = nbs * i;
+    var dr_w: f64 = delta * r;
+    var a: f64 = nbsi + dr_w;
+    var ns: f64 = nu * s;
+    var ds: f64 = a - ns;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var gi: f64 = gamma * i;
+    var di: f64 = bsi - gi;
+    var g2: f64 = gamma * i;
+    var b2: f64 = g2 - dr_w;
+    var dr: f64 = b2 + ns;
+    var a1: f64 = ds * dt;
+    var a2: f64 = di * dt;
+    var a3: f64 = dr * dt;
+    var s1: f64 = s + a1;
+    var i1: f64 = i + a2;
+    var r1: f64 = r + a3;
+    out.s = _jvn_max(s1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return Ok(0);
+}
+
+# jvn_sirs_step's `hisab` twin: one RK4 step, each compartment then at least 0. Mirrors `epidemiology::sirs_step` with
+# the `hisab` feature.
+#must_use
+fn jvn_sirs_step_rk4(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirsState): Result {
+    var e = _jvn_sirs_check(state, params);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var y: f64[3];
+    var work: f64[18];
+    memcpy(&y, state, 24);
+    var t, v = _jvn_rk4(&_jvn_epi_rhs_sirs, params, 0.0, &y, 3, params.dt, 1, &work);
+    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_epi_clamp(&y, 3);
+    memcpy(out, &y, 24);
+    return Ok(0);
+}
+
+# ── the JSON (ADR 007) ──
+
+# Appends SirState `x` as serde_json writes it, `{"s":…,"i":…,"r":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_sir_state_to_json_a(a, sb, x: *JvnSirState): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 3, &_JVN_SIR_STATE_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_sir_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_sir_state_to_json(sb, x: *JvnSirState): Result {
+    return jvn_sir_state_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a SirState from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which the caller
+# resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_sir_state_from_json_a(a, buf, n, out: *JvnSirState): Result {
+    var w: f64[3];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 3, &_JVN_SIR_STATE_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 24);
+    return Ok(0);
+}
+
+# jvn_sir_state_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_sir_state_from_json(buf, n, out: *JvnSirState): Result {
+    return jvn_sir_state_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends SeirState `x`, `{"s":…,"e":…,"i":…,"r":…}`, on allocator `a`: Ok(0), or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_seir_state_to_json_a(a, sb, x: *JvnSeirState): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 4, &_JVN_SEIR_STATE_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_seir_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_seir_state_to_json(sb, x: *JvnSeirState): Result {
+    return jvn_seir_state_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a SeirState by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_seir_state_from_json_a(a, buf, n, out: *JvnSeirState): Result {
+    var w: f64[4];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 4, &_JVN_SEIR_STATE_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 32);
+    return Ok(0);
+}
+
+# jvn_seir_state_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_seir_state_from_json(buf, n, out: *JvnSeirState): Result {
+    return jvn_seir_state_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends SeirParams `x`, `{"beta":…,"sigma":…,"gamma":…,"dt":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_seir_params_to_json_a(a, sb, x: *JvnSeirParams): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 4, &_JVN_SEIR_PARAMS_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_seir_params_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_seir_params_to_json(sb, x: *JvnSeirParams): Result {
+    return jvn_seir_params_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a SeirParams by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_seir_params_from_json_a(a, buf, n, out: *JvnSeirParams): Result {
+    var w: f64[4];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 4, &_JVN_SEIR_PARAMS_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 32);
+    return Ok(0);
+}
+
+# jvn_seir_params_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_seir_params_from_json(buf, n, out: *JvnSeirParams): Result {
+    return jvn_seir_params_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends SirsState `x`, `{"s":…,"i":…,"r":…}`, on allocator `a`: Ok(0), or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_sirs_state_to_json_a(a, sb, x: *JvnSirsState): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 3, &_JVN_SIRS_STATE_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_sirs_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_sirs_state_to_json(sb, x: *JvnSirsState): Result {
+    return jvn_sirs_state_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a SirsState by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_sirs_state_from_json_a(a, buf, n, out: *JvnSirsState): Result {
+    var w: f64[3];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 3, &_JVN_SIRS_STATE_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 24);
+    return Ok(0);
+}
+
+# jvn_sirs_state_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_sirs_state_from_json(buf, n, out: *JvnSirsState): Result {
+    return jvn_sirs_state_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends SirsParams `x`, `{"beta":…,"gamma":…,"delta":…,"nu":…,"dt":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_sirs_params_to_json_a(a, sb, x: *JvnSirsParams): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 5, &_JVN_SIRS_PARAMS_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_sirs_params_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_sirs_params_to_json(sb, x: *JvnSirsParams): Result {
+    return jvn_sirs_params_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a SirsParams by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_sirs_params_from_json_a(a, buf, n, out: *JvnSirsParams): Result {
+    var w: f64[5];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 5, &_JVN_SIRS_PARAMS_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 40);
+    return Ok(0);
+}
+
+# jvn_sirs_params_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_sirs_params_from_json(buf, n, out: *JvnSirsParams): Result {
+    return jvn_sirs_params_from_json_a(default_alloc(), buf, n, out);
 }

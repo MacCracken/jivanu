@@ -17,6 +17,8 @@ include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "src/epidemiology_data.cyr"
+include "src/epidemiology.cyr"
 include "tests/parity_systems.cyr"
 
 # A sentinel word.
@@ -75,7 +77,7 @@ fn test_stays_inside_its_tables() {
     y[1] = 0.01;
     y[2] = 0.01;
     y[3] = 0.0;
-    var t, v = _jvn_rk4_trajectory(&_par_rhs_seir, &ctx, 0.0, &y, n, 10.0, steps, wbuf + 32, obuf + 32, steps + 1);
+    var t, v = _jvn_rk4_trajectory(&_jvn_epi_rhs_seir, &ctx, 0.0, &y, n, 10.0, steps, wbuf + 32, obuf + 32, steps + 1);
     assert_eq(is_ok(t), 1, "the trajectory is Ok");
     assert_eq(v, steps + 1, "steps + 1 points");
     assert_eq(guards_intact(wbuf, wwords), 1, "the work table's sentinels are intact after the trajectory");
@@ -85,7 +87,7 @@ fn test_stays_inside_its_tables() {
     z[1] = 0.01;
     z[2] = 0.01;
     z[3] = 0.0;
-    var t2, v2 = _jvn_rk4(&_par_rhs_seir, &ctx, 0.0, &z, n, 10.0, steps, wbuf + 32);
+    var t2, v2 = _jvn_rk4(&_jvn_epi_rhs_seir, &ctx, 0.0, &z, n, 10.0, steps, wbuf + 32);
     assert_eq(is_ok(t2), 1, "the final-state integration is Ok");
     assert_eq(guards_intact(wbuf, wwords), 1, "the work table's sentinels are intact after rk4");
     var same = 1;
@@ -106,7 +108,7 @@ fn test_zero_steps() {
     ctx[1] = 0.1;
     var y: f64[3];
     var work: f64[18];
-    var t, v = _jvn_rk4(&_par_rhs_sir, &ctx, 0.0, &y, 3, 1.0, 0, &work);
+    var t, v = _jvn_rk4(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, 1.0, 0, &work);
     assert_eq(is_ok(t), 0, "rk4 with 0 steps is an error");
     assert_eq(v, JVN_ERR_SIMULATION_FAILED, "SimulationFailed");
     return 0;

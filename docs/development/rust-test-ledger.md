@@ -7,13 +7,13 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 243 ported; 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 281 ported; 57 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
 | `src/biofilm.rs` | 8 | 8 | 0 | — |
 | `src/bridge.rs` | 37 | 0 | 0 | 37 (M7) |
-| `src/epidemiology.rs` | 31 | 0 | 0 | 31 (M5) |
+| `src/epidemiology.rs` | 31 | 31 | 0 | — |
 | `src/error.rs` | 7 | 7 | 0 | — |
 | `src/genetics.rs` | 59 | 59 | 0 | — |
 | `src/growth.rs` | 64 | 64 | 0 | — |
@@ -24,9 +24,9 @@
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
-| `tests/integration.rs` | 22 | 15 | 0 | 7 (M5) |
-| `tests/validation.rs` | 18 | 10 | 0 | 7 (M5), 1 (M7) |
-| **Total** | **393** | **243** | **0** | |
+| `tests/integration.rs` | 22 | 18 | 0 | 4 (M5) |
+| `tests/validation.rs` | 18 | 14 | 0 | 3 (M5), 1 (M7) |
+| **Total** | **393** | **281** | **0** | |
 
 ## Where each is ported
 
@@ -40,6 +40,37 @@
 | `src/biofilm.rs` `test_quorum_sensing_above` | `tests/biofilm.tcyr` `test_quorum_sensing_above` |
 | `src/biofilm.rs` `test_quorum_sensing_at_threshold` | `tests/biofilm.tcyr` `test_quorum_sensing_at_threshold` |
 | `src/biofilm.rs` `test_quorum_sensing_below` | `tests/biofilm.tcyr` `test_quorum_sensing_below` |
+| `src/epidemiology.rs` `test_case_fatality_rate` | `tests/epidemiology.tcyr` `test_case_fatality_rate` |
+| `src/epidemiology.rs` `test_case_fatality_rate_deaths_exceed_cases` | `tests/epidemiology.tcyr` `test_case_fatality_rate_deaths_exceed_cases` |
+| `src/epidemiology.rs` `test_case_fatality_rate_zero_cases` | `tests/epidemiology.tcyr` `test_case_fatality_rate_zero_cases` |
+| `src/epidemiology.rs` `test_critical_vaccination_coverage` | `tests/epidemiology.tcyr` `test_critical_vaccination_coverage` |
+| `src/epidemiology.rs` `test_critical_vaccination_r0_lt_1` | `tests/epidemiology.tcyr` `test_critical_vaccination_r0_lt_1` |
+| `src/epidemiology.rs` `test_effective_r` | `tests/epidemiology.tcyr` `test_effective_r` |
+| `src/epidemiology.rs` `test_effective_r_full_coverage` | `tests/epidemiology.tcyr` `test_effective_r_full_coverage` |
+| `src/epidemiology.rs` `test_effective_r_invalid_coverage` | `tests/epidemiology.tcyr` `test_effective_r_invalid_coverage` |
+| `src/epidemiology.rs` `test_herd_immunity_r0_2_5` | `tests/epidemiology.tcyr` `test_herd_immunity_r0_2_5` |
+| `src/epidemiology.rs` `test_herd_immunity_r0_3` | `tests/epidemiology.tcyr` `test_herd_immunity_r0_3` |
+| `src/epidemiology.rs` `test_r_naught` | `tests/epidemiology.tcyr` `test_r_naught` |
+| `src/epidemiology.rs` `test_seir_params_serde_roundtrip` | `tests/epidemiology.tcyr` `test_seir_params_serde_roundtrip` |
+| `src/epidemiology.rs` `test_seir_state_serde_roundtrip` | `tests/epidemiology.tcyr` `test_seir_state_serde_roundtrip` |
+| `src/epidemiology.rs` `test_seir_step` | `tests/epidemiology.tcyr` `test_seir_step` |
+| `src/epidemiology.rs` `test_seir_trajectory_conservation` | `tests/epidemiology.tcyr` `test_seir_trajectory_conservation` |
+| `src/epidemiology.rs` `test_seir_trajectory_length` | `tests/epidemiology.tcyr` `test_seir_trajectory_length` |
+| `src/epidemiology.rs` `test_seir_trajectory_starts_at_initial` | `tests/epidemiology.tcyr` `test_seir_trajectory_starts_at_initial` |
+| `src/epidemiology.rs` `test_sir_conservation` | `tests/epidemiology.tcyr` `test_sir_conservation` |
+| `src/epidemiology.rs` `test_sir_declining_r0_lt_1` | `tests/epidemiology.tcyr` `test_sir_declining_r0_lt_1` |
+| `src/epidemiology.rs` `test_sir_final_size_relation` | `tests/epidemiology.tcyr` `test_sir_final_size_relation` |
+| `src/epidemiology.rs` `test_sir_state_serde_roundtrip` | `tests/epidemiology.tcyr` `test_sir_state_serde_roundtrip` |
+| `src/epidemiology.rs` `test_sir_trajectory` | `tests/epidemiology.tcyr` `test_sir_trajectory` |
+| `src/epidemiology.rs` `test_sir_trajectory_conservation_tight` | `tests/epidemiology.tcyr` `test_sir_trajectory_conservation_tight` |
+| `src/epidemiology.rs` `test_sirs_conservation` | `tests/epidemiology.tcyr` `test_sirs_conservation` |
+| `src/epidemiology.rs` `test_sirs_delta_zero_is_sir` | `tests/epidemiology.tcyr` `test_sirs_delta_zero_is_sir` |
+| `src/epidemiology.rs` `test_sirs_params_serde_roundtrip` | `tests/epidemiology.tcyr` `test_sirs_params_serde_roundtrip` |
+| `src/epidemiology.rs` `test_sirs_state_serde_roundtrip` | `tests/epidemiology.tcyr` `test_sirs_state_serde_roundtrip` |
+| `src/epidemiology.rs` `test_sirs_vaccination` | `tests/epidemiology.tcyr` `test_sirs_vaccination` |
+| `src/epidemiology.rs` `test_sirs_waning_immunity` | `tests/epidemiology.tcyr` `test_sirs_waning_immunity` |
+| `src/epidemiology.rs` `test_trajectories_zero_steps_return_initial_state` | `tests/epidemiology.tcyr` `test_trajectories_zero_steps_return_initial_state` |
+| `src/epidemiology.rs` `test_trajectory_absurd_steps_is_error` | `tests/epidemiology.tcyr` `test_trajectory_absurd_steps_is_error` |
 | `src/error.rs` `test_all_variants_serde_roundtrip` | `tests/error.tcyr` `test_all_variants_serde_roundtrip` |
 | `src/error.rs` `test_error_display` | `tests/error.tcyr` `test_error_display` |
 | `src/error.rs` `test_error_serde_roundtrip` | `tests/error.tcyr` `test_error_serde_roundtrip` |
@@ -258,20 +289,27 @@
 | `tests/integration.rs` `test_gc_content_50_percent` | `tests/genetics.tcyr` `test_integration_gc_content_50_percent` |
 | `tests/integration.rs` `test_glycolysis_2_atp` | `tests/metabolism.tcyr` `test_integration_glycolysis_2_atp` |
 | `tests/integration.rs` `test_hardy_weinberg_p06` | `tests/genetics.tcyr` `test_integration_hardy_weinberg_p06` |
+| `tests/integration.rs` `test_herd_immunity_60_percent` | `tests/epidemiology.tcyr` `test_integration_herd_immunity_60_percent` |
 | `tests/integration.rs` `test_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_integration_inhibition_reduces_rate` |
 | `tests/integration.rs` `test_metabolic_network_steady_state` | `tests/metabolism.tcyr` `test_integration_metabolic_network_steady_state` |
 | `tests/integration.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_integration_michaelis_menten_at_km` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
 | `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
+| `tests/integration.rs` `test_r_naught_2_5` | `tests/epidemiology.tcyr` `test_integration_r_naught_2_5` |
 | `tests/integration.rs` `test_reverse_complement_involution` | `tests/genetics.tcyr` `test_integration_reverse_complement_involution` |
 | `tests/integration.rs` `test_taxonomy_serde_roundtrip` | `tests/taxonomy.tcyr` `integration_taxonomy_serde_roundtrip` |
+| `tests/integration.rs` `test_vaccination_suppresses_r_eff` | `tests/epidemiology.tcyr` `test_integration_vaccination_suppresses_r_eff` |
 | `tests/validation.rs` `validate_aerobic_atp_yield` | `tests/metabolism.tcyr` `test_validate_aerobic_atp_yield` |
 | `tests/validation.rs` `validate_amino_acid_mw_extremes` | `tests/genetics.tcyr` `test_validate_amino_acid_mw_extremes` |
 | `tests/validation.rs` `validate_competitive_inhibition_vmax_unchanged` | `tests/metabolism.tcyr` `test_validate_competitive_inhibition_vmax_unchanged` |
+| `tests/validation.rs` `validate_covid_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_covid_herd_immunity` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
 | `tests/validation.rs` `validate_ecoli_gc_range` | `tests/genetics.tcyr` `test_validate_ecoli_gc_range` |
 | `tests/validation.rs` `validate_kyte_doolittle_extremes` | `tests/genetics.tcyr` `test_validate_kyte_doolittle_extremes` |
+| `tests/validation.rs` `validate_measles_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_measles_herd_immunity` |
 | `tests/validation.rs` `validate_michaelis_menten_identity` | `tests/metabolism.tcyr` `test_validate_michaelis_menten_identity` |
 | `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |
 | `tests/validation.rs` `validate_noncompetitive_reduces_vmax` | `tests/metabolism.tcyr` `test_validate_noncompetitive_reduces_vmax` |
+| `tests/validation.rs` `validate_sir_population_conservation` | `tests/epidemiology.tcyr` `test_validate_sir_population_conservation` |
 | `tests/validation.rs` `validate_standard_genetic_code` | `tests/genetics.tcyr` `test_validate_standard_genetic_code` |
+| `tests/validation.rs` `validate_vaccination_suppresses_transmission` | `tests/epidemiology.tcyr` `test_validate_vaccination_suppresses_transmission` |

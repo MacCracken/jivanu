@@ -84,6 +84,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   AminoAcid's out-of-range values). `src/genetics_data.cyr` writes its enums as `enum` blocks and adds the generated
   codon-degeneracy and base-index tables. 2,628 golden rows checked by two models and replayed on three targets;
   genetics.rs's 59 tests, integration.rs's 4 and validation.rs's 4.
+- M5 part 1: epidemiology.rs (`src/epidemiology.cyr`) — R₀, herd immunity, case fatality, effective R and critical
+  vaccination coverage; the SIR, SEIR and SIRS steps and the SIR and SEIR trajectories in Rust's default Euler with
+  `_rk4` twins for its `hisab` build ([ADR 005](docs/adr/005-port-api-divergences.md) row 2); the JSON codecs of
+  SirState, SeirState, SeirParams, SirsState and SirsParams. Trajectories go into caller arrays. 2,918 golden rows
+  checked by two models and replayed on three targets; the first ODE accuracy reference
+  ([ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)): Euler's observed order 0.93–0.99 and RK4's
+  3.88–3.98 against a 50-digit solution. epidemiology.rs's 31 tests (each on both integrators), integration.rs's 3
+  and validation.rs's 4.
 
 ### Fixed
 

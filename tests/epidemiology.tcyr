@@ -1,0 +1,716 @@
+# epidemiology.tcyr — epidemiology.rs's tests, ported (M5 part 1; scripts/rust_test_ledger.py tracks each).
+#
+# All 31 of epidemiology.rs's tests, integration.rs's 3 and validation.rs's 4 epidemiology tests, with the same inputs
+# and tolerances. Rust's CI ran its tests in both builds (Euler by default, RK4 with `hisab`), so every test of a step
+# or trajectory runs on both twins here, with the build's own tolerance where the Rust test has two. Then the port's
+# contracts (ADR 005 rows 2, 4 and 12: the twins, the trajectory buffers, out aliasing the input, the step limit).
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/numerics.cyr"
+include "src/epidemiology_data.cyr"
+include "src/epidemiology.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# sir_step on the twin `rk4` picks.
+fn sir_step(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *JvnSirState, rk4): Result {
+    if (rk4 == 1) { return jvn_sir_step_rk4(s, i, r, beta, gamma, dt, out); }
+    return jvn_sir_step(s, i, r, beta, gamma, dt, out);
+}
+
+# seir_step on the twin `rk4` picks.
+fn seir_step(st: *JvnSeirState, p: *JvnSeirParams, out: *JvnSeirState, rk4): Result {
+    if (rk4 == 1) { return jvn_seir_step_rk4(st, p, out); }
+    return jvn_seir_step(st, p, out);
+}
+
+# sirs_step on the twin `rk4` picks.
+fn sirs_step(st: *JvnSirsState, p: *JvnSirsParams, out: *JvnSirsState, rk4): Result {
+    if (rk4 == 1) { return jvn_sirs_step_rk4(st, p, out); }
+    return jvn_sirs_step(st, p, out);
+}
+
+# The error code of the last sir_traj that failed.
+var _err = 0;
+
+# sir_trajectory on the twin `rk4` picks, into a fresh buffer of steps + 1 states (at most 10⁶): its pointer, or 0 on
+# an error (its code in _err).
+fn sir_traj(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, rk4): *JvnSirState {
+    var cap = steps + 1;
+    if (steps < 0 || steps > 1000000) { cap = 1; }
+    var buf = alloc(cap * sizeof(JvnSirState) + 8);
+    var t = 0;
+    var v = 0;
+    if (rk4 == 1) {
+        var t1, v1 = jvn_sir_trajectory_rk4(s0, i0, r0, beta, gamma, dt, steps, buf, cap);
+        t = t1;
+        v = v1;
+    } else {
+        var t2, v2 = jvn_sir_trajectory(s0, i0, r0, beta, gamma, dt, steps, buf, cap);
+        t = t2;
+        v = v2;
+    }
+    if (is_ok(t) == 0) {
+        _err = v;
+        return 0;
+    }
+    return buf;
+}
+
+# seir_trajectory on the twin `rk4` picks, into a fresh buffer: its pointer, or 0 on an error.
+fn seir_traj(st: *JvnSeirState, p: *JvnSeirParams, steps, rk4): *JvnSeirState {
+    var buf = alloc((steps + 1) * sizeof(JvnSeirState) + 8);
+    var t = 0;
+    var v = 0;
+    if (rk4 == 1) {
+        var t1, v1 = jvn_seir_trajectory_rk4(st, p, steps, buf, steps + 1);
+        t = t1;
+        v = v1;
+    } else {
+        var t2, v2 = jvn_seir_trajectory(st, p, steps, buf, steps + 1);
+        t = t2;
+        v = v2;
+    }
+    if (is_ok(t) == 0) { return 0; }
+    return buf;
+}
+
+# The twin's name, for the group lines.
+fn twin(rk4): i64 {
+    if (rk4 == 1) { return " (RK4)"; }
+    return " (Euler)";
+}
+
+# Sets a SeirState.
+fn set_seir(x: *JvnSeirState, s: f64, e: f64, i: f64, r: f64) {
+    x.s = s;
+    x.e = e;
+    x.i = i;
+    x.r = r;
+}
+
+# Sets a SeirParams.
+fn set_seir_params(p: *JvnSeirParams, beta: f64, sigma: f64, gamma: f64, dt: f64) {
+    p.beta = beta;
+    p.sigma = sigma;
+    p.gamma = gamma;
+    p.dt = dt;
+}
+
+# Sets a SirsState.
+fn set_sirs(x: *JvnSirsState, s: f64, i: f64, r: f64) {
+    x.s = s;
+    x.i = i;
+    x.r = r;
+}
+
+# Sets a SirsParams.
+fn set_sirs_params(p: *JvnSirsParams, beta: f64, gamma: f64, delta: f64, nu: f64, dt: f64) {
+    p.beta = beta;
+    p.gamma = gamma;
+    p.delta = delta;
+    p.nu = nu;
+    p.dt = dt;
+}
+
+# ── epidemiology.rs ──
+
+# rust src/epidemiology.rs: test_r_naught
+fn test_r_naught() {
+    test_group("epidemiology: R0 = β/γ");
+    var t, v = jvn_r_naught(0.5, 0.2);
+    assert_eq(ok_near(t, v, 2.5, 0.0000000001), 1, "2.5");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_herd_immunity_r0_2_5
+fn test_herd_immunity_r0_2_5() {
+    test_group("epidemiology: herd immunity at R0 2.5");
+    var t, v = jvn_herd_immunity_threshold(2.5);
+    assert_eq(ok_near(t, v, 0.6, 0.0000000001), 1, "0.6");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_herd_immunity_r0_3
+fn test_herd_immunity_r0_3() {
+    test_group("epidemiology: herd immunity at R0 3");
+    var t, v = jvn_herd_immunity_threshold(3.0);
+    var two_thirds: f64 = 2.0 / 3.0;
+    assert_eq(ok_near(t, v, two_thirds, 0.0000000001), 1, "2/3");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_conservation
+fn test_sir_conservation(rk4) {
+    test_group("epidemiology: one SIR step conserves S + I + R");
+    var st: JvnSirState;
+    var t, v = sir_step(0.99, 0.01, 0.0, 0.5, 0.1, 0.01, &st, rk4);
+    var tot: f64 = st.s + st.i;
+    var total: f64 = tot + st.r;
+    assert(is_ok(t) == 1 && near(total, 1.0, 0.01) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_declining_r0_lt_1
+fn test_sir_declining_r0_lt_1(rk4) {
+    test_group("epidemiology: infection declines at R0 < 1");
+    var st: JvnSirState;
+    var t, v = sir_step(0.99, 0.01, 0.0, 0.1, 0.5, 0.1, &st, rk4);
+    assert(is_ok(t) == 1 && st.i < 0.01, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_step
+fn test_seir_step(rk4) {
+    test_group("epidemiology: one SEIR step conserves the population");
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.98, 0.01, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.01);
+    var nx: JvnSeirState;
+    var t, v = seir_step(&st, &p, &nx, rk4);
+    var a: f64 = nx.s + nx.e;
+    var b: f64 = a + nx.i;
+    var total: f64 = b + nx.r;
+    assert(is_ok(t) == 1 && near(total, 1.0, 0.01) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_case_fatality_rate
+fn test_case_fatality_rate() {
+    test_group("epidemiology: case fatality rate");
+    var t, v = jvn_case_fatality_rate(10, 1000);
+    assert_eq(ok_near(t, v, 0.01, 0.0000000001), 1, "0.01");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_case_fatality_rate_zero_cases
+fn test_case_fatality_rate_zero_cases() {
+    test_group("epidemiology: no case fatality rate without cases");
+    var t, v = jvn_case_fatality_rate(0, 0);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR, "refused");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_trajectory
+fn test_sir_trajectory(rk4) {
+    test_group("epidemiology: 10 SIR steps make 11 states");
+    var buf = alloc(11 * sizeof(JvnSirState));
+    var t = 0;
+    var n = 0;
+    if (rk4 == 1) {
+        var t1, n1 = jvn_sir_trajectory_rk4(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 11);
+        t = t1;
+        n = n1;
+    } else {
+        var t2, n2 = jvn_sir_trajectory(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 11);
+        t = t2;
+        n = n2;
+    }
+    assert(is_ok(t) == 1 && n == 11, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_state_serde_roundtrip
+fn test_sir_state_serde_roundtrip() {
+    test_group("epidemiology: SirState through JSON");
+    var st: JvnSirState;
+    st.s = 0.9;
+    st.i = 0.05;
+    st.r = 0.05;
+    var sb = str_builder_new();
+    var tw, vw = jvn_sir_state_to_json(sb, &st);
+    var back: JvnSirState;
+    var tr, vr = jvn_sir_state_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.s, 0.9, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_state_serde_roundtrip
+fn test_seir_state_serde_roundtrip() {
+    test_group("epidemiology: SeirState through JSON");
+    var st: JvnSeirState;
+    set_seir(&st, 0.9, 0.03, 0.05, 0.02);
+    var sb = str_builder_new();
+    var tw, vw = jvn_seir_state_to_json(sb, &st);
+    var back: JvnSeirState;
+    var tr, vr = jvn_seir_state_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.e, 0.03, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_params_serde_roundtrip
+fn test_seir_params_serde_roundtrip() {
+    test_group("epidemiology: SeirParams through JSON");
+    var p: JvnSeirParams;
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.01);
+    var sb = str_builder_new();
+    var tw, vw = jvn_seir_params_to_json(sb, &p);
+    var back: JvnSeirParams;
+    var tr, vr = jvn_seir_params_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.sigma, 0.2, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_trajectory_conservation_tight
+fn test_sir_trajectory_conservation_tight(rk4) {
+    test_group("epidemiology: a 100-step SIR trajectory conserves S + I + R (RK4 1e-10, Euler 1e-3)");
+    var tol: f64 = 0.001;
+    if (rk4 == 1) { tol = 0.0000000001; }
+    var tr: *JvnSirState = sir_traj(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 100, rk4);
+    assert(tr != 0, "ok");
+    var k = 0;
+    var worst: f64 = 0.0;
+    while (k < 101) {
+        var st: *JvnSirState = tr + k;
+        var a: f64 = st.s + st.i;
+        var total: f64 = a + st.r;
+        var d: f64 = total - 1.0;
+        worst = _jvn_max(worst, f64_abs(d));
+        k = k + 1;
+    }
+    assert(worst < tol, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_trajectory_conservation
+fn test_seir_trajectory_conservation(rk4) {
+    test_group("epidemiology: 100 SEIR steps conserve the population (RK4 1e-10, Euler 1e-3)");
+    var tol: f64 = 0.001;
+    if (rk4 == 1) { tol = 0.0000000001; }
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.97, 0.02, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var ok = 1;
+    var step = 0;
+    while (step < 100) {
+        var t, v = seir_step(&st, &p, &st, rk4);
+        var a: f64 = st.s + st.e;
+        var b: f64 = a + st.i;
+        var total: f64 = b + st.r;
+        if (is_ok(t) == 0 || near(total, 1.0, tol) == 0) { ok = 0; }
+        step = step + 1;
+    }
+    assert_eq(ok, 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_waning_immunity
+fn test_sirs_waning_immunity(rk4) {
+    test_group("epidemiology: waning immunity returns recovered to susceptible");
+    var st: JvnSirsState;
+    var p: JvnSirsParams;
+    set_sirs(&st, 0.1, 0.0, 0.9);
+    set_sirs_params(&p, 0.5, 0.1, 0.05, 0.0, 1.0);
+    var nx: JvnSirsState;
+    var t, v = sirs_step(&st, &p, &nx, rk4);
+    assert(is_ok(t) == 1 && nx.s > st.s && nx.r < st.r, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_vaccination
+fn test_sirs_vaccination(rk4) {
+    test_group("epidemiology: vaccination moves susceptibles to recovered");
+    var st: JvnSirsState;
+    var p: JvnSirsParams;
+    set_sirs(&st, 0.9, 0.0, 0.1);
+    set_sirs_params(&p, 0.5, 0.1, 0.0, 0.1, 0.1);
+    var nx: JvnSirsState;
+    var t, v = sirs_step(&st, &p, &nx, rk4);
+    assert(is_ok(t) == 1 && nx.s < st.s && nx.r > st.r, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_conservation
+fn test_sirs_conservation(rk4) {
+    test_group("epidemiology: one SIRS step conserves S + I + R");
+    var st: JvnSirsState;
+    var p: JvnSirsParams;
+    set_sirs(&st, 0.8, 0.1, 0.1);
+    set_sirs_params(&p, 0.5, 0.1, 0.05, 0.02, 0.01);
+    var nx: JvnSirsState;
+    var t, v = sirs_step(&st, &p, &nx, rk4);
+    var a: f64 = nx.s + nx.i;
+    var total: f64 = a + nx.r;
+    assert(is_ok(t) == 1 && near(total, 1.0, 0.01) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_delta_zero_is_sir
+fn test_sirs_delta_zero_is_sir(rk4) {
+    test_group("epidemiology: SIRS with δ = ν = 0 is SIR");
+    var st: JvnSirsState;
+    var p: JvnSirsParams;
+    set_sirs(&st, 0.99, 0.01, 0.0);
+    set_sirs_params(&p, 0.5, 0.1, 0.0, 0.0, 0.01);
+    var a: JvnSirState;
+    var b: JvnSirsState;
+    var t1, v1 = sir_step(0.99, 0.01, 0.0, 0.5, 0.1, 0.01, &a, rk4);
+    var t2, v2 = sirs_step(&st, &p, &b, rk4);
+    assert(near(a.s, b.s, 0.000001) == 1 && near(a.i, b.i, 0.000001) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_effective_r
+fn test_effective_r() {
+    test_group("epidemiology: R_eff at 60 % coverage");
+    var t, v = jvn_effective_r(3.0, 0.6);
+    assert_eq(ok_near(t, v, 1.2, 0.0000000001), 1, "1.2");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_effective_r_full_coverage
+fn test_effective_r_full_coverage() {
+    test_group("epidemiology: R_eff at full coverage");
+    var t, v = jvn_effective_r(3.0, 1.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_effective_r_invalid_coverage
+fn test_effective_r_invalid_coverage() {
+    test_group("epidemiology: R_eff refuses a coverage outside [0, 1]");
+    var t1, v1 = jvn_effective_r(3.0, 1.5);
+    var t2, v2 = jvn_effective_r(3.0, -0.1);
+    assert(is_err_result(t1) == 1 && is_err_result(t2) == 1, "1.5 and −0.1");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_critical_vaccination_coverage
+fn test_critical_vaccination_coverage() {
+    test_group("epidemiology: critical vaccination coverage at R0 3");
+    var t, v = jvn_critical_vaccination_coverage(3.0);
+    var two_thirds: f64 = 2.0 / 3.0;
+    assert_eq(ok_near(t, v, two_thirds, 0.0000000001), 1, "2/3");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_critical_vaccination_r0_lt_1
+fn test_critical_vaccination_r0_lt_1() {
+    test_group("epidemiology: no vaccination needed at R0 < 1");
+    var t, v = jvn_critical_vaccination_coverage(0.5);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_trajectory_length
+fn test_seir_trajectory_length(rk4) {
+    test_group("epidemiology: 10 SEIR steps make 11 states");
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.97, 0.02, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var buf = alloc(11 * sizeof(JvnSeirState));
+    var t = 0;
+    var n = 0;
+    if (rk4 == 1) {
+        var t1, n1 = jvn_seir_trajectory_rk4(&st, &p, 10, buf, 11);
+        t = t1;
+        n = n1;
+    } else {
+        var t2, n2 = jvn_seir_trajectory(&st, &p, 10, buf, 11);
+        t = t2;
+        n = n2;
+    }
+    assert(is_ok(t) == 1 && n == 11, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_seir_trajectory_starts_at_initial
+fn test_seir_trajectory_starts_at_initial(rk4) {
+    test_group("epidemiology: a SEIR trajectory starts at its initial state");
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.97, 0.02, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var tr: *JvnSeirState = seir_traj(&st, &p, 5, rk4);
+    assert(tr != 0 && near(tr.s, 0.97, 0.0000000001) == 1 && near(tr.e, 0.02, 0.0000000001) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_state_serde_roundtrip
+fn test_sirs_state_serde_roundtrip() {
+    test_group("epidemiology: SirsState through JSON");
+    var st: JvnSirsState;
+    set_sirs(&st, 0.8, 0.1, 0.1);
+    var sb = str_builder_new();
+    var tw, vw = jvn_sirs_state_to_json(sb, &st);
+    var back: JvnSirsState;
+    var tr, vr = jvn_sirs_state_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.s, 0.8, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sirs_params_serde_roundtrip
+fn test_sirs_params_serde_roundtrip() {
+    test_group("epidemiology: SirsParams through JSON");
+    var p: JvnSirsParams;
+    set_sirs_params(&p, 0.5, 0.1, 0.05, 0.02, 0.01);
+    var sb = str_builder_new();
+    var tw, vw = jvn_sirs_params_to_json(sb, &p);
+    var back: JvnSirsParams;
+    var tr, vr = jvn_sirs_params_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.delta, 0.05, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_trajectories_zero_steps_return_initial_state
+fn test_trajectories_zero_steps_return_initial_state(rk4) {
+    test_group("epidemiology: zero steps give the initial state alone");
+    var tr: *JvnSirState = sir_traj(0.99, 0.01, 0.0, 0.3, 0.1, 0.1, 0, rk4);
+    assert(tr != 0 && tr.s == 0.99 && tr.i == 0.01 && tr.r == 0.0, twin(rk4));
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.9, 0.05, 0.05, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var ts: *JvnSeirState = seir_traj(&st, &p, 0, rk4);
+    assert(ts != 0 && memeq(ts, &st, 32) == 1, "SEIR too");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_trajectory_absurd_steps_is_error
+fn test_trajectory_absurd_steps_is_error(rk4) {
+    test_group("epidemiology: usize::MAX steps is an error, not an allocation");
+    var tr = sir_traj(0.99, 0.01, 0.0, 0.3, 0.1, 0.1, 0 - 1, rk4);
+    assert(tr == 0 && _err == JVN_ERR_COMPUTATION_ERROR, twin(rk4));
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_case_fatality_rate_deaths_exceed_cases
+fn test_case_fatality_rate_deaths_exceed_cases() {
+    test_group("epidemiology: deaths cannot exceed cases");
+    var t1, v1 = jvn_case_fatality_rate(11, 10);
+    assert(is_err_result(t1) == 1, "11 of 10 refused");
+    var t2, v2 = jvn_case_fatality_rate(10, 10);
+    assert_eq(ok_near(t2, v2, 1.0, 0.000000000001), 1, "10 of 10 is 1");
+    return 0;
+}
+
+# rust src/epidemiology.rs: test_sir_final_size_relation
+fn test_sir_final_size_relation(rk4) {
+    test_group("epidemiology: the Kermack–McKendrick final size, ln s∞ = R0·(s∞ − 1)");
+    var tr: *JvnSirState = sir_traj(0.999999, 0.000001, 0.0, 0.25, 0.1, 0.05, 40000, rk4);
+    assert(tr != 0, "ok");
+    var last: *JvnSirState = tr + 40000;
+    var s_inf: f64 = last.s;
+    var ln_s: f64 = _jvn_km_cr_ln(s_inf);
+    var gap: f64 = s_inf - 1.0;
+    var rhs: f64 = 2.5 * gap;
+    var residual: f64 = ln_s - rhs;
+    assert(f64_abs(residual) < 0.005, twin(rk4));
+    return 0;
+}
+
+# ── integration.rs ──
+
+# rust tests/integration.rs: test_r_naught_2_5
+fn test_integration_r_naught_2_5() {
+    test_group("integration: R0 2.5");
+    var t, v = jvn_r_naught(0.5, 0.2);
+    assert_eq(ok_near(t, v, 2.5, 0.0000000001), 1, "2.5");
+    return 0;
+}
+
+# rust tests/integration.rs: test_herd_immunity_60_percent
+fn test_integration_herd_immunity_60_percent() {
+    test_group("integration: 60 % herd immunity");
+    var t, v = jvn_herd_immunity_threshold(2.5);
+    assert_eq(ok_near(t, v, 0.6, 0.0000000001), 1, "0.6");
+    return 0;
+}
+
+# rust tests/integration.rs: test_vaccination_suppresses_r_eff
+fn test_integration_vaccination_suppresses_r_eff() {
+    test_group("integration: 70 % coverage suppresses R0 3");
+    var t, v = jvn_effective_r(3.0, 0.7);
+    var r: f64 = okf(t, v);
+    assert(r < 1.0, "below 1");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_measles_herd_immunity
+fn test_validate_measles_herd_immunity() {
+    test_group("validation: measles herd immunity 90–97 % (Fine, Eames & Heymann 2011)");
+    var t, v = jvn_herd_immunity_threshold(15.0);
+    var h: f64 = okf(t, v);
+    assert(h > 0.90 && h < 0.97, "in range");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_covid_herd_immunity
+fn test_validate_covid_herd_immunity() {
+    test_group("validation: COVID-19 herd immunity 60 % (Liu et al. 2020)");
+    var t, v = jvn_herd_immunity_threshold(2.5);
+    assert_eq(ok_near(t, v, 0.6, 0.0000000001), 1, "0.6");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_sir_population_conservation
+fn test_validate_sir_population_conservation(rk4) {
+    test_group("validation: S + I + R stays 1 over 1,000 steps");
+    var tr: *JvnSirState = sir_traj(0.999, 0.001, 0.0, 0.5, 0.1, 0.01, 1000, rk4);
+    var ok = tr != 0;
+    var k = 0;
+    while (ok == 1 && k < 1001) {
+        var st: *JvnSirState = tr + k;
+        var a: f64 = st.s + st.i;
+        var total: f64 = a + st.r;
+        if (near(total, 1.0, 0.01) == 0) { ok = 0; }
+        k = k + 1;
+    }
+    assert_eq(ok, 1, twin(rk4));
+    return 0;
+}
+
+# rust tests/validation.rs: validate_vaccination_suppresses_transmission
+fn test_validate_vaccination_suppresses_transmission() {
+    test_group("validation: R_eff < 1 above the critical coverage (Anderson & May 1991)");
+    var tc, vc = jvn_critical_vaccination_coverage(5.0);
+    var c: f64 = okf(tc, vc);
+    var above: f64 = c + 0.01;
+    var t, v = jvn_effective_r(5.0, above);
+    var r: f64 = okf(t, v);
+    assert(r < 1.0, "below 1");
+    return 0;
+}
+
+# ── the port's contracts (ADR 005 rows 2, 4 and 12) ──
+
+# The trajectory buffer and the step limit; an Euler run refused mid-way; out aliasing the input.
+fn test_port_buffers_and_aliasing(rk4) {
+    test_group("port: trajectory buffers, a refused Euler run, a step in place");
+    var buf = alloc(11 * sizeof(JvnSirState));
+    var t = 0;
+    var e = 0;
+    if (rk4 == 1) {
+        var t1, e1 = jvn_sir_trajectory_rk4(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 10);
+        t = t1;
+        e = e1;
+    } else {
+        var t2, e2 = jvn_sir_trajectory(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 10);
+        t = t2;
+        e = e2;
+    }
+    assert(is_err_result(t) == 1 && e == JVN_ERR_BUFFER_TOO_SMALL, "11 states into 10: BufferTooSmall");
+    var big: f64 = 0x7FE1CCF385EBC8A0;
+    var tr = sir_traj(1.0, 1.0, 0.0, big, 0.1, 10.0, 3, rk4);
+    if (rk4 == 1) {
+        assert(tr != 0, "RK4 integrates unclamped and clamps the outputs: no refusal");
+    } else {
+        assert(tr == 0 && _err == JVN_ERR_COMPUTATION_ERROR, "Euler: I = 1 + 1e308·10 = inf refuses the next step");
+    }
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    var copy: JvnSeirState;
+    set_seir(&st, 0.97, 0.02, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var ta, va = seir_step(&st, &p, &copy, rk4);
+    var tb, vb = seir_step(&st, &p, &st, rk4);
+    assert(memeq(&st, &copy, 32) == 1, "out = state gives the same step");
+    return 0;
+}
+
+# The twins agree to the RK4 accuracy on a smooth problem, and a NaN compartment never comes out (max's NaN rule).
+fn test_port_twins_agree() {
+    test_group("port: Euler and RK4 converge to one another; no NaN out");
+    var e: *JvnSirState = sir_traj(0.99, 0.01, 0.0, 0.5, 0.2, 0.001, 8000, 0);
+    var r: *JvnSirState = sir_traj(0.99, 0.01, 0.0, 0.5, 0.2, 0.001, 8000, 1);
+    var le: *JvnSirState = e + 8000;
+    var lr: *JvnSirState = r + 8000;
+    assert_eq(near(le.i, lr.i, 0.001), 1, "at dt 0.001 the two final I agree to 1e-3");
+    var st: JvnSirState;
+    var t, v = jvn_sir_step_rk4(0.5, 0.5, 0.0, f1e300(), f1e300(), f1e300(), &st);
+    assert(is_ok(t) == 1 && st.s == st.s && st.i == st.i && st.r == st.r, "inf − inf inside RK4: clamped to 0");
+    return 0;
+}
+
+# 1e300 as an f64 (no exponent literals: its bits).
+fn f1e300(): f64 {
+    var x: f64 = 0x7E37E43C8800759C;
+    return x;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_r_naught();
+    test_herd_immunity_r0_2_5();
+    test_herd_immunity_r0_3();
+    test_case_fatality_rate();
+    test_case_fatality_rate_zero_cases();
+    test_sir_state_serde_roundtrip();
+    test_seir_state_serde_roundtrip();
+    test_seir_params_serde_roundtrip();
+    test_effective_r();
+    test_effective_r_full_coverage();
+    test_effective_r_invalid_coverage();
+    test_critical_vaccination_coverage();
+    test_critical_vaccination_r0_lt_1();
+    test_sirs_state_serde_roundtrip();
+    test_sirs_params_serde_roundtrip();
+    test_case_fatality_rate_deaths_exceed_cases();
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_sir_conservation(rk4);
+        test_sir_declining_r0_lt_1(rk4);
+        test_seir_step(rk4);
+        test_sir_trajectory(rk4);
+        test_sir_trajectory_conservation_tight(rk4);
+        test_seir_trajectory_conservation(rk4);
+        test_sirs_waning_immunity(rk4);
+        test_sirs_vaccination(rk4);
+        test_sirs_conservation(rk4);
+        test_sirs_delta_zero_is_sir(rk4);
+        test_seir_trajectory_length(rk4);
+        test_seir_trajectory_starts_at_initial(rk4);
+        test_trajectories_zero_steps_return_initial_state(rk4);
+        test_trajectory_absurd_steps_is_error(rk4);
+        test_sir_final_size_relation(rk4);
+        test_validate_sir_population_conservation(rk4);
+        test_port_buffers_and_aliasing(rk4);
+        rk4 = rk4 + 1;
+    }
+    test_integration_r_naught_2_5();
+    test_integration_herd_immunity_60_percent();
+    test_integration_vaccination_suppresses_r_eff();
+    test_validate_measles_herd_immunity();
+    test_validate_covid_herd_immunity();
+    test_validate_vaccination_suppresses_transmission();
+    test_port_twins_agree();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

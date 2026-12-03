@@ -43,7 +43,8 @@ chemistry = ["kimiya"]
 # biofilm.rs's (src/biofilm_data.cyr, src/biofilm.cyr); since part 3, taxonomy.rs's (src/taxonomy_data.cyr,
 # src/taxonomy.cyr). Since M3 part 1: lp.rs's simplex (src/lp.cyr, crate-private); since part 2a, metabolism.rs's
 # kinetics, enums and network (src/metabolism_data.cyr, src/metabolism.cyr). Since M4: genetics.rs's functions
-# (src/genetics.cyr, on the M0 data file).
+# (src/genetics.cyr, on the M0 data file). Since M5 part 1: epidemiology.rs's (src/epidemiology_data.cyr,
+# src/epidemiology.cyr).
 [lib]
 modules = [
     "src/constants.cyr",
@@ -67,6 +68,8 @@ modules = [
     "src/metabolism_data.cyr",
     "src/metabolism.cyr",
     "src/genetics.cyr",
+    "src/epidemiology_data.cyr",
+    "src/epidemiology.cyr",
 ]
 
 # The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
@@ -95,6 +98,8 @@ modules = [
     "src/metabolism_data.cyr",
     "src/metabolism.cyr",
     "src/genetics.cyr",
+    "src/epidemiology_data.cyr",
+    "src/epidemiology.cyr",
 ]
 
 [test]

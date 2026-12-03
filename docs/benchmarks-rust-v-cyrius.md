@@ -28,6 +28,9 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | genetics/translate_codon_to_aa | 3.81 ns | 11 ns | 2.9× | M4 |
 | genetics/reverse_complement_32bp | 62.78 ns | 155 ns | 2.5× | M4 |
 | genetics/translate_orf_324bp | 364.6 ns | 1.69 µs | 4.6× | M4 |
+| epidemiology/sir_step (RK4) | 95.20 ns | 300 ns | 3.2× | M5 part 1 |
+| epidemiology/sirs_step (RK4) | 104.49 ns | 457 ns | 4.4× | M5 part 1 |
+| epidemiology/sir_trajectory_1000 (RK4) | 52.35 µs | 233 µs | 4.5× | M5 part 1 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
@@ -104,3 +107,14 @@ Three runs each, within 2 ns (1.684–1.686 µs for the ORF).
 - **What remains** is the loop itself (a load, a table load, a compare and an add per base, the loop's locals in
   memory) and the Result; Rust's is vectorised or unrolled. reverse_complement and translate_orf write into reused
   caller buffers where Rust allocates a `String` per call; translate_orf reads its codons twice (count, then write).
+
+## M5 part 1 (2026-12-02): epidemiology
+
+Three runs alone (the table's median; within 20 ns, 8 µs for the trajectory). Rust's record is the `hisab` build, so
+the rows compare the `_rk4` twins; the Euler builds (Rust's default) measure **sir_step 55 ns, sirs_step 67 ns,
+sir_trajectory_1000 57 µs**.
+- **The RK4 steps** cost what growth's competition step did (part 1b): four calls through `callptr` to a right-hand
+  side whose every operation is a typed local in memory, then hisab's Neumaier-compensated update. SIRS's right-hand
+  side has twice SIR's operations, hence 457 ns against 300.
+- **The trajectory** runs 233 ns a step against the single step's 300: the work buffer is zeroed and the context set
+  once per run, not per step. Its 1,001 states go into one reused caller buffer where Rust allocates a Vec per call.

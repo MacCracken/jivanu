@@ -14,7 +14,8 @@
 # competition_step and n_strain_step_5 are the `hisab` build's RK4: the `_rk4` twins are their counterparts, and the
 # Euler functions (Rust's default build) run beside them. M3 part 2a: metabolism/michaelis_menten,
 # metabolism/hill_equation and metabolism/net_production; part 2b: metabolism/fba_core_17rxn and fva_core_17rxn.
-# M4: genetics/gc_content_32bp, translate_codon_to_aa, reverse_complement_32bp and translate_orf_324bp.
+# M4: genetics/gc_content_32bp, translate_codon_to_aa, reverse_complement_32bp and translate_orf_324bp. M5 part 1:
+# epidemiology/sir_step, sirs_step and sir_trajectory_1000, the RK4 twins as Rust's measured build, Euler beside.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -33,6 +34,8 @@ include "src/metabolism_data.cyr"
 include "src/metabolism.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics.cyr"
+include "src/epidemiology_data.cyr"
+include "src/epidemiology.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -491,6 +494,98 @@ fn bench_translate_orf(n) {
     return 0;
 }
 
+# epidemiology/sir_step: sir_step(0.99, 0.01, 0, 0.5, 0.1, 0.01), as Rust's bench_sir_step; `rk4` picks the twin.
+fn bench_sir_step(n, rk4) {
+    var name = "epidemiology/sir_step (Euler)";
+    if (rk4 == 1) { name = "epidemiology/sir_step (RK4, Rust's measured build)"; }
+    var b = bench_new(name);
+    var nx: JvnSirState;
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_sir_step_rk4(0.99, 0.01, 0.0, 0.5, 0.1, 0.01, &nx);
+        } else {
+            var t2, v2 = jvn_sir_step(0.99, 0.01, 0.0, 0.5, 0.1, 0.01, &nx);
+        }
+        var x: f64 = nx.i;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# epidemiology/sirs_step: state (0.8, 0.1, 0.1), β 0.5, γ 0.1, δ 0.05, ν 0.02, dt 0.01, as Rust's bench_sirs_step.
+fn bench_sirs_step(n, rk4) {
+    var name = "epidemiology/sirs_step (Euler)";
+    if (rk4 == 1) { name = "epidemiology/sirs_step (RK4, Rust's measured build)"; }
+    var b = bench_new(name);
+    var st: JvnSirsState;
+    var pr: JvnSirsParams;
+    var nx: JvnSirsState;
+    st.s = 0.8;
+    st.i = 0.1;
+    st.r = 0.1;
+    pr.beta = 0.5;
+    pr.gamma = 0.1;
+    pr.delta = 0.05;
+    pr.nu = 0.02;
+    pr.dt = 0.01;
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_sirs_step_rk4(&st, &pr, &nx);
+        } else {
+            var t2, v2 = jvn_sirs_step(&st, &pr, &nx);
+        }
+        var x: f64 = nx.i;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# epidemiology/sir_trajectory_1000: 1,000 steps from (0.99, 0.01, 0), β 0.3, γ 0.1, dt 0.1, as Rust's
+# bench_sir_trajectory; the 1,001 states into one reused caller buffer (Rust allocates a Vec per call).
+fn bench_sir_trajectory(n, rk4) {
+    var name = "epidemiology/sir_trajectory_1000 (Euler)";
+    if (rk4 == 1) { name = "epidemiology/sir_trajectory_1000 (RK4, Rust's measured build)"; }
+    var buf: *JvnSirState = _jvn_epi_sirp(alloc(1001 * sizeof(JvnSirState)));
+    var b = bench_new(name);
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_sir_trajectory_rk4(0.99, 0.01, 0.0, 0.3, 0.1, 0.1, 1000, buf, 1001);
+        } else {
+            var t2, v2 = jvn_sir_trajectory(0.99, 0.01, 0.0, 0.3, 0.1, 0.1, 1000, buf, 1001);
+        }
+        var last: *JvnSirState = buf + 1000;
+        var x: f64 = last.r;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# A word as a typed pointer to SirState records.
+fn _jvn_epi_sirp(p): *JvnSirState {
+    return p;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -519,6 +614,12 @@ fn main(): i64 {
     bench_translate_codon(1000000);
     bench_reverse_complement(1000000);
     bench_translate_orf(100000);
+    bench_sir_step(1000000, 1);
+    bench_sir_step(1000000, 0);
+    bench_sirs_step(1000000, 1);
+    bench_sirs_step(1000000, 0);
+    bench_sir_trajectory(2000, 1);
+    bench_sir_trajectory(2000, 0);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

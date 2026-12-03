@@ -89,6 +89,12 @@ CLASS.update({f"genetics::{fn}": "A" for fn in ("invalid_dna_char", "translate_c
                                                 "codon_degeneracy", "reverse_complement", "translate_orf")})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("AminoAcid", "ChargeClass", "GeneTransferMechanism")})
+CLASS.update({f"epidemiology::{fn}{sfx}": "B" for fn in ("sir_step", "seir_step", "sirs_step", "sir_trajectory",
+                                                          "seir_trajectory") for sfx in ("", "[hisab]")})
+CLASS.update({f"epidemiology::{fn}": "B" for fn in ("r_naught", "herd_immunity_threshold", "case_fatality_rate",
+                                                     "effective_r", "critical_vaccination_coverage")})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("SirState", "SeirState", "SeirParams", "SirsState", "SirsParams")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -1262,21 +1268,27 @@ def check_biofilm(root, rows):
 
 
 
-def growth_structs(root):
-    """{struct: [(field, type)]} of growth.rs's pub structs, by a line scan of the source."""
+def module_structs(root, module):
+    """{struct: [(field, type text)]} of <module>.rs's pub structs, by a line scan of the source (extracted at its third
+    user, epidemiology, from growth's and metabolism's readers)."""
     out, cur = {}, None
-    for l in (root / "rust-old" / "src" / "growth.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n"):
+    src = (root / "rust-old" / "src" / f"{module}.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+    for l in src.split("\n"):
         s = l.strip()
-        if l.startswith("pub struct ") and s.endswith("{"):
-            cur = s.split()[2]
+        if s.startswith("pub struct ") and s.endswith("{"):
+            cur = s[len("pub struct "):-1].strip()
             out[cur] = []
         elif cur is not None:
-            if l.startswith("}"):
+            if s == "}":
                 cur = None
-            elif s.startswith("pub ") and ": " in s:
-                f, ty = s[4:].rstrip(",").split(": ", 1)
-                out[cur].append((f, ty))
+            elif s.startswith("pub ") and ":" in s:
+                f, ty = s[4:].rstrip(",").split(":", 1)
+                out[cur].append((f.strip(), ty.strip()))
     return out
+
+
+def growth_structs(root):
+    return module_structs(root, "growth")
 
 
 _GR_JSON_STRUCTS = {f"serde_json::{op}<{s}>" for op in ("to_string", "from_slice")
@@ -1778,20 +1790,7 @@ def metabolism_source(root):
 
 
 def metabolism_structs(root):
-    """{struct: [(field, type text)]} of metabolism.rs's pub structs, by a line scan."""
-    out, cur = {}, None
-    for l in metabolism_source(root).split("\n"):
-        s = l.strip()
-        if s.startswith("pub struct ") and s.endswith("{"):
-            cur = s[len("pub struct "):-1].strip()
-            out[cur] = []
-        elif cur is not None:
-            if s == "}":
-                cur = None
-            elif s.startswith("pub ") and ":" in s:
-                f, ty = s[4:].rstrip(",").split(":", 1)
-                out[cur].append((f.strip(), ty.strip()))
-    return out
+    return module_structs(root, "metabolism")
 
 
 def metabolism_const_fns(root):
@@ -2225,6 +2224,223 @@ def check_genetics(root, rows):
     return bad
 
 
+# ── epidemiology (M5 part 1): epidemiology.rs a second time, and the integrators' observed order ──
+#
+# The closed forms and the Euler steps written again with exact rationals (x_add …) and the bit-level max; the RK4
+# twins on this file's own RK4 (_rk4_points, _deriv); the trajectories as their loops (Euler re-validating each step).
+# Then the convergence families: one SIR and one SEIR problem at steps 8 … 128 over the same span, each final state
+# against a reference solution — classical RK4 in the decimal module at 50 digits with a step 2^-12 of the span (and
+# 2^-13, whose difference bounds the reference's own error) — giving the observed order of each integrator, which must
+# be 1 (Euler) and 4 (RK4) within ADR 006's bounds.
+
+def _ep_max0(x):
+    return fbits(max_rust(tobits(x), 0))
+
+
+def _ep_closed(fn, a):
+    if fn == "r_naught":
+        _pos(a[0], a[1])
+        return x_div(a[0], a[1])
+    if fn == "herd_immunity_threshold":
+        _pos(a[0])
+        return x_sub(1.0, x_div(1.0, a[0]))
+    if fn == "effective_r":
+        _pos(a[0])
+        if not (a[1] >= 0.0 and a[1] <= 1.0):
+            raise _Refused("ComputationError")
+        return x_mul(a[0], x_sub(1.0, a[1]))
+    if fn == "critical_vaccination_coverage":
+        _pos(a[0])
+        return _ep_max0(x_sub(1.0, x_div(1.0, a[0])))
+    raise KeyError(fn)
+
+
+def _ep_sir(a, rk4):
+    s, i, r, b, g_, dt = a
+    _nonneg(s, i, r)
+    _pos(b, g_, dt)
+    if rk4:
+        return [_ep_max0(x) for x in _rk4_points(1, (b, g_), 0.0, [s, i, r], dt, 1)[-1][1]]
+    bsi = x_mul(x_mul(b, s), i)
+    ds = x_mul(x_mul(x_neg(b), s), i)
+    di = x_sub(bsi, x_mul(g_, i))
+    dr = x_mul(g_, i)
+    return [_ep_max0(x_add(s, x_mul(ds, dt))), _ep_max0(x_add(i, x_mul(di, dt))), _ep_max0(x_add(r, x_mul(dr, dt)))]
+
+
+def _ep_seir(a, rk4):
+    s, e, i, r, b, sg, g_, dt = a
+    _nonneg(s, e, i, r)
+    _pos(b, sg, g_, dt)
+    if rk4:
+        return [_ep_max0(x) for x in _rk4_points(2, (b, sg, g_), 0.0, [s, e, i, r], dt, 1)[-1][1]]
+    bsi = x_mul(x_mul(b, s), i)
+    ds = x_mul(x_mul(x_neg(b), s), i)
+    de = x_sub(bsi, x_mul(sg, e))
+    di = x_sub(x_mul(sg, e), x_mul(g_, i))
+    dr = x_mul(g_, i)
+    return [_ep_max0(x_add(v, x_mul(d, dt))) for v, d in ((s, ds), (e, de), (i, di), (r, dr))]
+
+
+def _ep_sirs(a, rk4):
+    s, i, r, b, g_, d, nu, dt = a
+    _nonneg(s, i, r)
+    _pos(b, g_)
+    _nonneg(d, nu)
+    _pos(dt)
+    if rk4:
+        return [_ep_max0(x) for x in _rk4_points(3, (b, g_, d, nu), 0.0, [s, i, r], dt, 1)[-1][1]]
+    ds = x_sub(x_add(x_mul(x_mul(x_neg(b), s), i), x_mul(d, r)), x_mul(nu, s))
+    di = x_sub(x_mul(x_mul(b, s), i), x_mul(g_, i))
+    dr = x_add(x_sub(x_mul(g_, i), x_mul(d, r)), x_mul(nu, s))
+    return [_ep_max0(x_add(v, x_mul(dv, dt))) for v, dv in ((s, ds), (i, di), (r, dr))]
+
+
+_EP_CAP = ((1 << 63) - 1) // 64
+
+
+def _ep_traj(kind, a, steps, rk4):
+    """A trajectory as a list of states, or raises _Refused."""
+    step = _ep_sir if kind == "sir" else _ep_seir
+    n = 3 if kind == "sir" else 4
+    y0, dt = list(a[:n]), a[-1]
+    step(a, False) if steps == 0 else None            # the validation (an Euler step is pure: its value is unused)
+    if steps + 1 > _EP_CAP:
+        raise _Refused("ComputationError")
+    if steps == 0:
+        return [y0]
+    if rk4:
+        system, p = (1, a[3:5]) if kind == "sir" else (2, a[4:7])
+        _ep_sir(a, False) if kind == "sir" else _ep_seir(a, False)
+        return [[_ep_max0(x) for x in y] for _, y in _rk4_points(system, p, 0.0, y0, x_mul(dt, float(steps)), steps)]
+    out, st = [y0], y0
+    for _ in range(steps):
+        st = step(tuple(st) + tuple(a[n:]), False)
+        out.append(st)
+    return out
+
+
+def _ep_ref(kind, y0, p, span, n):
+    """The reference solution at `span`: classical RK4 in decimal at 50 digits, n steps."""
+    with localcontext() as c:
+        c.prec = 50
+        y = [Decimal(x) for x in y0]
+        pp = [Decimal(x) for x in p]
+        h = Decimal(span) / n
+
+        def f(v):
+            if kind == "sir":
+                b, g_ = pp
+                return [-b * v[0] * v[1], b * v[0] * v[1] - g_ * v[1], g_ * v[1]]
+            b, sg, g_ = pp
+            return [-b * v[0] * v[2], b * v[0] * v[2] - sg * v[1], sg * v[1] - g_ * v[2], g_ * v[2]]
+        for _ in range(n):
+            k1 = f(y)
+            k2 = f([a + h / 2 * k for a, k in zip(y, k1)])
+            k3 = f([a + h / 2 * k for a, k in zip(y, k2)])
+            k4 = f([a + h * k for a, k in zip(y, k3)])
+            y = [a + h / 6 * (q1 + 2 * q2 + 2 * q3 + q4) for a, q1, q2, q3, q4 in zip(y, k1, k2, k3, k4)]
+        return y
+
+
+EP_ORDER = {"Euler": (0.9, 1.1), "RK4": (3.8, 4.2)}
+
+
+def _ep_orders(finals, problems):
+    """finals: {(kind, integrator): {steps: final state}}; problems: {kind: (y0, params, span)}, read from the tagged rows.
+    The observed orders against the decimal reference; returns the disagreement count and prints the record."""
+    bad = 0 if set(problems) == {"sir", "seir"} else 1
+    for kind, (y0, p, span) in sorted(problems.items()):
+        ref = _ep_ref(kind, y0, p, span, 4096)
+        ref2 = _ep_ref(kind, y0, p, span, 8192)
+        ref_err = max(abs(a - b) for a, b in zip(ref, ref2))
+        for integ in ("Euler", "RK4"):
+            got = finals.get((kind, integ), {})
+            steps = sorted(got)
+            errs = [max(abs(Decimal(x) - r) for x, r in zip(got[s], ref2)) for s in steps]
+            orders = [math.log2(float(a / b)) for a, b in zip(errs, errs[1:])]
+            lo, hi = EP_ORDER[integ]
+            ok = len(steps) == 5 and all(lo <= o <= hi for o in orders[1:]) and errs[-1] > 1000 * ref_err
+            if not ok:
+                bad += 1
+            print(f"  epidemiology: {kind.upper()} {integ}: errors at {steps[0]}…{steps[-1]} steps "
+                  f"{float(errs[0]):.2e} … {float(errs[-1]):.2e}, observed orders "
+                  f"{', '.join(f'{o:.3f}' for o in orders)} (bound {lo}–{hi} past the first; reference error "
+                  f"{float(ref_err):.1e}){'' if ok else ' — FAILED'}")
+    return bad
+
+
+def check_epidemiology(root, rows):
+    structs = module_structs(root, "epidemiology")
+    notes = {}
+    for line in (root / "tests" / "golden" / "epidemiology.tsv").read_text(encoding="utf-8").split("\n"):
+        c = line.split("\t")
+        if len(c) == 5:
+            notes[(c[0], c[2])] = c[4]
+    finals, problems = {}, {}
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        name = fn.split("::", 1)[1] if fn.startswith("epidemiology::") else None
+        try:
+            if fn.startswith("serde_json::"):
+                ty = fn[fn.index("<") + 1:-1]
+                fields = [(f, "f64") for f, _ in structs[ty]]
+                if fn.startswith("serde_json::to_string"):
+                    parts = [check_json.text_str(f.encode()) + b":" + check_json.text_f64(tok_f(x)).encode()
+                             for (f, _), x in zip(fields, ins)]
+                    ok = len(ins) == len(fields) and outs == ["s:" + g.pct_bytes(b"{" + b",".join(parts) + b"}")]
+                else:
+                    doc = check_json.unpct(ins[0][2:])
+                    serde = check_json.read_struct(fields, doc, False)
+                    port = check_json.read_struct(fields, doc, True)
+                    m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
+                    ok = outs == serde and ((m is None) if port == serde else (
+                        m is not None and m.group(1) == "ADR 007 reader limit" and m.group(2).split(" ") == port))
+            elif name == "case_fatality_rate":
+                d, c_ = tok_i(ins[0]), tok_i(ins[1])
+                if c_ == 0 or d > c_:
+                    raise _Refused("ComputationError")
+                ok = len(outs) == 1 and same_f(outs[0], x_div(u64_as_f64(d), u64_as_f64(c_)))
+            elif name in ("r_naught", "herd_immunity_threshold", "effective_r", "critical_vaccination_coverage"):
+                ok = len(outs) == 1 and same_f(outs[0], _ep_closed(name, [fbits(tok_f(x)) for x in ins]))
+            else:
+                rk4 = name.endswith("[hisab]")
+                base = name.removesuffix("[hisab]")
+                if base.endswith("_step"):
+                    a = [fbits(tok_f(x)) for x in ins]
+                    want = {"sir_step": _ep_sir, "seir_step": _ep_seir, "sirs_step": _ep_sirs}[base](a, rk4)
+                    ok = len(outs) == len(want) and all(same_f(o, w) for o, w in zip(outs, want))
+                else:
+                    kind = base.split("_")[0]
+                    a = [fbits(tok_f(x)) for x in ins[:-1]]
+                    steps = tok_i(ins[-1])
+                    traj = _ep_traj(kind, a, steps, rk4)
+                    flat = [x for st in traj for x in st]
+                    ok = outs[0] == f"v:{len(traj)}" and len(outs) == len(flat) + 1 and all(
+                        same_f(o, w) for o, w in zip(outs[1:], flat))
+                    if ok and "convergence" in notes.get((fn, " ".join(ins)), ""):
+                        finals.setdefault((kind, "RK4" if rk4 else "Euler"), {})[steps] = traj[-1]
+                        n_y = 3 if kind == "sir" else 4
+                        problem = (tuple(a[:n_y]), tuple(a[n_y:-1]), x_mul(a[-1], float(steps)))
+                        if problems.setdefault(kind, problem) != problem:
+                            ok = False
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED epidemiology: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    d = cyr_items(root / "src" / "epidemiology_data.cyr")
+    for struct, fields in structs.items():
+        var = "_JVN_" + "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(struct)) + \
+            "_FIELDS"
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in fields]:
+            bad += 1
+            print(f"  epidemiology_data.cyr: {var}")
+    return bad + _ep_orders(finals, problems)
+
+
 def check_metabolism(root, rows):
     fx = _FluxExact()
     structs = metabolism_structs(root)
@@ -2364,6 +2580,8 @@ def main(argv):
             bad += check_metabolism(root, rows)
         if name == "genetics":
             bad += check_genetics(root, rows)
+        if name == "epidemiology":
+            bad += check_epidemiology(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

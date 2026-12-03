@@ -27,6 +27,7 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
 | JSON (serde_json's text and decisions) | `model_json.py`: Python's `repr` digits, `json.dumps`, the `json` module with serde's rules (rasayan's model) | `check_json.py`: shortest digits by exact-fraction search, a byte-level escaper, a hand-written RFC 8259 parser, decimal → binary64 by fractions; the reader-limit notes re-derived |
 | growth's closed forms | `model_growth.py`: Python's binary64 operators, exp and ln from MPFR | each + − × ÷ an exact rational rounded once (IEEE's zero, infinity and NaN rules written out), the decimal exp and ln, growth.rs's formulas transcribed again |
 | the simplex (lp.rs) | `model_lp.py`, lp.rs in binary64 | a second transcription (row lists, its own loops), and `exact_lp.py` for the status and ADR 006's bounds |
+| epidemiology's models | `emit/m_epidemiology.py`: Python's binary64 operators for the closed forms and Euler, `model_rk4.py` for the twins | exact rationals and the bit-level max, its own RK4 (`_rk4_points`, `_deriv`), and a 50-digit `decimal` RK4 reference for the observed order |
 | genetics' behaviour | `emit/m_genetics.py`: Python's binary64 operators and int-to-float, byte loops, `bytes.decode` for the offending character, rustsrc.py's tables | genetics_spec's line-scan tables, exact rationals, `u64_as_f64`, its own byte loops and UTF-8 lead-byte decoder |
 | metabolism's kinetics, network, FBA and FVA | `emit/m_metabolism.py`: Python's binary64 operators, `pow` from MPFR, `from_reactions` on a dict index, FBA and FVA on `model_lp.py`; the nested JSON through `model_json.py`'s kinds | exact rationals and the decimal `pow`; `from_reactions` by a list scan, each cell folded per metabolite; FBA and FVA on its own lp.rs transcription, then against `exact_lp.py` (every FVA endpoint as its own exact LP); the struct fields, `const fn` literals and enums by its own line scans; the JSON by `check_json.py`'s reader of the fields' Rust type text |
 | classes | as emitted | fixed per function: a row's class may not be widened |
@@ -37,7 +38,7 @@ from C to D) fails `validate.py` on every one; so do nine JSON mutations (a digi
 a read value, a refusal flipped, a reader-limit note dropped or wrong, an error message), and twelve metabolism ones (an
 ulp in five kinetics and three network functions, a steady-state answer, a written flag, a read flag, an ATP yield, an
 ADR 005 row 14 note relabelled) and eight FBA/FVA ones (a flux, an objective, a feasibility flag, each end of an FVA
-range, an error variant, FbaResult's text and a read flag).
+range, an error variant, FbaResult's text and a read flag), eleven genetics ones and eleven epidemiology ones.
 
 ## The golden format (format 1, `golden.py`)
 
@@ -58,6 +59,7 @@ or an incorrect library.
 | `tests/golden/math.tsv` | 15,553 | every std operation the library calls (port plan §7.1), over special values and each call site's range (`emit/m_math.py`): C — `exp` 2,374, `ln` 2,452, `exp_m1` 1,575, `ln_1p` 1,618, `powf` 2,624 (`log10` is kimiya's: probe 6); B — `sqrt` 822, `powi(x, 2)` 326; A — `floor` 724, `max`/`min` 876 each, `clamp` 225, `abs`/`neg` 22 each, `is_nan`/`is_finite` 25 each, `f64 as u64` 148, `u64 as f64` 217, u64 `saturating_add`/`_sub`/`_mul` 181 each, `i64::unsigned_abs` 8, `.sum()` 51 |
 | `tests/golden/error.tsv` | 62 | M1 part 1: error.rs — the four variants by code, the three validators over the special values, `trajectory_capacity` around `isize::MAX / 64` and the u64 edges (`emit/m_error.py`) |
 | `tests/golden/genetics_tables.tsv` | 303 | M0 step 6: every cell of genetics.rs's tables through the Rust API's names — the seven `AminoAcid` methods × 21 variants, `translate_codon_to_aa` × 64, `from_one_letter` over both cases, `*`, invalid and (M4) non-ASCII characters, the three enums' variants by value (`emit/m_genetics_tables.py`); from M4 the harness answers each through the ported function |
+| `tests/golden/epidemiology.tsv` | 2,918 | M5 part 1: epidemiology.rs (`emit/m_epidemiology.py`) — the closed forms, every step and the SIR/SEIR trajectories on both integrators (`[hisab]` rows the RK4 twins, on `model_rk4.py`), the convergence families validate.py checks for each integrator's observed order against a 50-digit `decimal` RK4 reference (ADR 006), the five structs' JSON; B 2,814, A 104 |
 | `tests/golden/genetics.tsv` | 2,628 | M4: genetics.rs's behaviour (`emit/m_genetics.py`) — the closed forms (B), GC content, the offending character, reverse complement, codon translation in every case pattern, ORFs, protein weights (B) over every kind of invalid byte and 10⁵-base inputs, codon degeneracy, the enums' JSON; `validate.py` checks each on its own line-scan tables and exact rationals |
 | `tests/golden/rng.tsv` | 324 | M1 part 2: rng.rs on `model_rng.py` — the LCG's state and uniform after n steps (42, A), 75 Poisson sequences of 50 or 1,000 draws across λ (C), ln k! (207, C) |
 | `tests/golden/numerics.tsv` | 1,245 | M1 part 2: hisab 1.4.0's `rk4` (1,200) and `rk4_trajectory` (45) on jivanu's five right-hand sides (`model_rk4.py`), class B |
@@ -72,6 +74,7 @@ or an incorrect library.
 | `src/growth_data.cyr` (committed) | 2 enums, 3 field lists | growth.rs's GrowthPhase and CompetitionOutcome as `enum` blocks with their serde names, and the three structs' field names |
 | `src/biofilm_data.cyr` (committed) | 1 enum | biofilm.rs's BiofilmStage with its serde names (the data files' form: `datafile.py`) |
 | `src/taxonomy_data.cyr` (committed) | 4 enums, 1 field list | taxonomy.rs's Domain, GramStain, CellShape and OxygenRequirement with their serde names, and MicrobialProfile's field names |
+| `src/epidemiology_data.cyr` (committed) | 5 field lists | epidemiology.rs's SirState, SeirState, SeirParams, SirsState and SirsParams field names |
 | `src/metabolism_data.cyr` (committed) | 2 enums, 4 yields, 3 field lists | metabolism.rs's InhibitionType and FermentationType with their serde names, the ATP yields of its four `const fn`s, Reaction's, MetabolicNetwork's and FbaResult's field names |
 | `tests/golden/modules.txt` | — | the modules the harness replays |
 

@@ -443,3 +443,28 @@ CLAUDE.md's f64 rules stand as written.
   ORF's letters are codes.
 - **Benchmarks:** the generated base table made the four genetics benches 2.4–3.3× faster
   (`docs/benchmarks-rust-v-cyrius.md`).
+
+## 8. M5 Epidemiology, pharmacokinetics, resistance
+
+### 8a. Part 1: epidemiology (2026-12-02)
+
+- `src/epidemiology.cyr`: R₀, herd immunity, case fatality (u64 counts), effective R and critical coverage; the SIR,
+  SEIR and SIRS steps and the SIR and SEIR trajectories, each in Rust's default Euler and with its `_rk4` twin
+  (hisab's rk4 / rk4_trajectory, ADR 005 row 2); the five structs and their codecs. The right-hand sides moved from
+  `tests/parity_systems.cyr` into `src/` (the numerics rows unchanged), and `src/numerics.cyr` gained
+  `_jvn_rk4_trajectory_y` (states without t, straight into the caller's array: one loop shared with
+  `_jvn_rk4_trajectory`). An Euler trajectory re-validates each step as Rust's does, so an overflow refuses the run;
+  RK4 integrates unclamped and clamps each output.
+- **Golden rows:** `epidemiology.tsv`, 2,918 (B 2,814, A 104): the closed forms over seeded points, specials and
+  edges; every step on both integrators (overflow, NaN derivatives clamped by `max`, zero compartments); 154
+  trajectories each way, steps 0 to 300, at and past the step limit, a dt whose t_end·1/steps differs from dt, and
+  the convergence families; the structs' JSON.
+- **Model 2:** exact rationals for the closed forms and Euler, validate.py's own RK4 for the twins; 11 of 11 planted
+  mutations caught. **Replay: every row on the first run**, at 0 ulp.
+- **Accuracy (ADR 006):** the first ODE reference, done here for SIR and SEIR (M2 had none): against classical RK4 in
+  `decimal` at 50 digits, Euler converges at order 0.93–0.99 and RK4 at 3.88–3.98 over the halvings past the first,
+  within the fixed bounds [0.9, 1.1] and [3.8, 4.2]; at 256 steps SEIR's RK4 error is rounding, so the families stop
+  at 128. The Kermack–McKendrick final size holds on both twins (unit test).
+- **Tests:** all 31 of epidemiology.rs's tests (each step and trajectory test on both twins, with the build's own
+  tolerance where Rust has two), integration.rs's 3, validation.rs's 4, and the contracts; 69 assertions. The ledger:
+  281 of 393; epidemiology PORTED, surface parity 25 of 25. The fuzz harness reads the five structs.

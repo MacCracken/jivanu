@@ -1,0 +1,48 @@
+# jivanu — epidemiology data: epidemiology.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/epidemiology.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_epidemiology.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/epidemiology.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# epidemiology::SirState's field names, NUL-separated in declaration order: s, i, r.
+var _JVN_SIR_STATE_FIELDS: u8[6] = {
+    115, 0,  # s
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SeirState's field names, NUL-separated in declaration order: s, e, i, r.
+var _JVN_SEIR_STATE_FIELDS: u8[8] = {
+    115, 0,  # s
+    101, 0,  # e
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SeirParams's field names, NUL-separated in declaration order: beta, sigma, gamma, dt.
+var _JVN_SEIR_PARAMS_FIELDS: u8[20] = {
+    98, 101, 116, 97, 0,  # beta
+    115, 105, 103, 109, 97, 0,  # sigma
+    103, 97, 109, 109, 97, 0,  # gamma
+    100, 116, 0,  # dt
+};
+
+# epidemiology::SirsState's field names, NUL-separated in declaration order: s, i, r.
+var _JVN_SIRS_STATE_FIELDS: u8[6] = {
+    115, 0,  # s
+    105, 0,  # i
+    114, 0,  # r
+};
+
+# epidemiology::SirsParams's field names, NUL-separated in declaration order: beta, gamma, delta, nu, dt.
+var _JVN_SIRS_PARAMS_FIELDS: u8[23] = {
+    98, 101, 116, 97, 0,  # beta
+    103, 97, 109, 109, 97, 0,  # gamma
+    100, 101, 108, 116, 97, 0,  # delta
+    110, 117, 0,  # nu
+    100, 116, 0,  # dt
+};
