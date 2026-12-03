@@ -111,6 +111,7 @@ or an incorrect library.
 | `src/bridge_data.cyr` (committed) | 2 tables, 2 field lists | bridge.rs's stage tables (each `match` arm's literal, indexed by BiofilmStage) and TimeKillPoint's and OralTimeKillParams' field names |
 | `src/metabolism_data.cyr` (committed) | 2 enums, 4 yields, 3 field lists | metabolism.rs's InhibitionType and FermentationType with their serde names, the ATP yields of its four `const fn`s, Reaction's, MetabolicNetwork's and FbaResult's field names |
 | `tests/golden/modules.txt` | — | the modules the harness replays |
+| `docs/examples/basic.expected` (committed) | 6 lines | M8 part 1: `rust-old/examples/basic.rs`'s output from the golden models (`emit/x_example.py`, an extra: basic.rs's lines asserted in its text, each value as Rust's `{:.p}`); `scripts/gates.sh` builds `docs/examples/basic.cyr` on `dist/jivanu.cyr` and compares its output byte for byte on x86_64 ELF, aarch64 and PE |
 
 Each module from M1 on adds an emitter (`emit/m_<module>.py`): a Python transcription of the module's source in its
 operation order, every primitive through `mpfr.py`, plus its data file when it has tables (`src/<module>_data.cyr`,

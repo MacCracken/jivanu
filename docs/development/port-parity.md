@@ -738,3 +738,37 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   overflows); 15 assertions. **The ledger: 393 of 393.** Surface parity 25 of 25 for bridge, and a feature's functions
   must live only in its profile's file (`FEATURE_FILES`: a planted copy in [lib] fails it). bridge.rs has no benchmark
   for these four.
+
+## 11. M8 Release 2.0.0
+
+### 11a. Part 1: the example (2026-12-02)
+
+- `docs/examples/basic.cyr` is `rust-old/examples/basic.rs` on `dist/jivanu.cyr`, built as a consumer builds it. Rust's
+  `?` in a `main` returning `Result` is `need`: an Err prints `Error: <Variant>` on stderr and exits 1 (checked with a
+  negated rate: `Error: ComputationError`, status 1). Rust's `{:.p}` is `fixed`: the double's exact value rounded half
+  to even at p decimals, from its significand and exponent on the bundle's bignums (rasayan's form, on jivanu's copy of
+  the printer, `_jvn_im_*`).
+- `docs/examples/basic.expected` (6 lines) comes from `gen.py`'s first extra, `emit/x_example.py`: basic.rs's 13 lines
+  asserted in its text, each value from the golden models, formatted by Python's `f` (which rounds the exact value half
+  to even too); `gen.py --check` and the gates' generated-file check hold it to the commit.
+- The gates build the example and compare its output on x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time,
+  with no warning line: identical on all three on the first run. CI's test jobs do the same on their targets.
+- The first gates run with the example caught a truncated PE replay: `tests/parity.tcyr` under wine stopped after the
+  biofilm module while `cyrius test --win` still counted every file passed — the hazard the per-harness summary check
+  exists for. Two reruns were complete. The example's PE run now waits for wine's server to exit (`wineserver -w`) so
+  no wine session overlaps the next; the gates then passed in 215 s with both summaries identical on every target.
+
+### 11b. Part 2: the documents (2026-12-02)
+
+- `docs/guides/migration-2.0.md` is written from ADR 005's 18 rows, in rasayan's form. Its setup was checked on a
+  scratch consumer (outside the repository) of each profile: `[deps.jivanu]` with `modules = ["dist/jivanu.cyr"]` is
+  vendored as `lib/jivanu.cyr`; `cyrius deps` reads the bundle's sidecar (`dist/jivanu.deps`) and pulls the stdlib
+  modules it needs even when the consumer lists only five; `cyrius build` prepends the bundle, so no include is needed.
+  `dist/jivanu-kimiya.cyr` with kimiya 2.0.1 builds and runs (`lib/jivanu-kimiya.cyr`, `lib/kimiya.cyr`), and prints
+  the static-data advisory at 138,848 bytes — the guide says to expect it.
+- The README's quick start was compiled and run as that consumer's program. Its first draft said every function is
+  reentrant and none allocates behind the caller; neither is verified or exact (the vendored printer counts non-finite
+  values in a global; FBA, FVA, networks and the readers allocate on the default allocator outside their `_a` forms),
+  so the README says what holds instead, and SECURITY states the one global.
+- `docs/architecture/001-the-static-data-advisory-and-kimiya.md` records why the kimiya rows have their own harness.
+  The benchmark record's summary: 27 of 27, Cyrius / Rust median 5.7×, geometric mean 5.3×.

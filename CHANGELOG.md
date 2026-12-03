@@ -144,6 +144,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   (`tests/parity_kimiya.tcyr`: a program holding both bundles in full passes the compiler's static-data advisory);
   bridge.rs's 6 kimiya tests, so every one of the spec's 393 tests is ported. ADR 006 adds the four closed forms and
   records that the Arrhenius ratio of two exponentials gives 0 or NaN where its exponents leave binary64's range.
+- M8 part 1: the example, `docs/examples/basic.cyr` — `examples/basic.rs` in Cyrius on the `[lib]` bundle — with its
+  output `docs/examples/basic.expected` written by `gen.py` from the golden models; the gates and CI compare the two
+  byte for byte on x86_64 ELF, aarch64 and PE.
+- M8 part 2: the documents for Cyrius — the [migration guide](docs/guides/migration-2.0.md) from ADR 005's rows (the
+  consumer's `[deps.jivanu]`, checked on a scratch consumer of each profile), the README, the getting-started guide,
+  CONTRIBUTING and SECURITY; the first architecture note (the compiler's static-data advisory with kimiya); the
+  benchmark record's summary (27 of 27, median 5.7× Rust's time).
 
 ### Fixed
 

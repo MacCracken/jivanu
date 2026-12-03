@@ -32,10 +32,10 @@ cd "$ROOT" || exit 2
 KNOWN='^warning:lib/'
 # The parity harnesses: [lib]'s and [lib.kimiya]'s (M7 part 2); each prints one summary line.
 HARNESSES=2
-# The generated sources gen.py writes (committed; the corpus beside them is not).
+# The generated sources gen.py writes (committed; the corpus beside them is not), and the example's expected output.
 GENERATED='src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr src/taxonomy_data.cyr
            src/metabolism_data.cyr src/epidemiology_data.cyr src/pharmacokinetics_data.cyr
-           src/resistance_data.cyr src/stochastic_data.cyr src/bridge_data.cyr'
+           src/resistance_data.cyr src/stochastic_data.cyr src/bridge_data.cyr docs/examples/basic.expected'
 
 FAILED=()
 TIMES=()
@@ -86,7 +86,37 @@ echo "jivanu warning lines (build): $bw"
 # Every bundle: [lib] (dist/jivanu.cyr) and [lib.kimiya] (dist/jivanu-kimiya.cyr). --check is read-only: dist/ is
 # committed and must be current.
 PAT='current|stale|differ|error|checked' TAILN=4 run cyrius distlib --check
-skip "docs/examples/basic.cyr against basic.expected (M8)"
+# The example (M8 part 1): docs/examples/basic.cyr (rust-old/examples/basic.rs) on dist/jivanu.cyr, as a consumer
+# builds it, with no warning line, its output byte-identical to docs/examples/basic.expected (gen.py writes it from
+# the same calls on the golden models) on x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time.
+mkdir -p build/examples
+example() {
+    local t exe flag rc=0
+    for t in elf aarch64 win; do
+        case $t in
+            elf) flag=(); exe=(build/examples/basic.elf) ;;
+            aarch64) flag=(--aarch64); exe=(qemu-aarch64 build/examples/basic.aarch64) ;;
+            win) flag=(--win); exe=(wine build/examples/basic.win) ;;
+        esac
+        cyrius build "${flag[@]}" docs/examples/basic.cyr "build/examples/basic.$t" > "build/examples/build.$t" 2>&1 \
+            || return 1
+        cat "build/examples/build.$t"
+        WINEDEBUG=-all "${exe[@]}" > "build/examples/basic.$t.out" 2> /dev/null || return 1
+        # Wine's server outlives the program by a few seconds; wait it out, so no wine session overlaps the next.
+        [ "$t" = win ] && wineserver -w
+        if cmp -s "build/examples/basic.$t.out" docs/examples/basic.expected; then
+            echo "basic.expected: identical on $t"
+        else
+            echo "basic.expected: differs on $t"
+            rc=1
+        fi
+    done
+    return $rc
+}
+PAT='identical|differs|warn|error' TAILN=6 run example
+ew=$(grep -i warning "$OUT/step.out" | grep -viE "$KNOWN" | wc -l)
+echo "jivanu warning lines (example): $ew"
+[ "$ew" -eq 0 ] || FAILED+=("docs/examples/basic.cyr ($ew warning lines)")
 
 # ── 3. The parity corpus on every target, one at a time: ELF, ELF --bounds, PE (wine), aarch64 (qemu) ─────────────
 for t in '' --bounds --win --aarch64; do
@@ -112,8 +142,10 @@ done
 # The same corpus result on every target: one summary line, and the same per-function lines apart from the ungated
 # f64_exp / f64_ln builtin shadow lines (x87 on x86_64, the polyfills on aarch64: port-parity.md §2).
 echo "=== three targets: parity summaries and per-function lines"
-sums=$(for t in _elf --bounds --win --aarch64; do grep -E 'parity summary' "$OUT/test$t.log" | sort | tr '\n' ' '; echo; done |
-       sort -u | wc -l)
+sums=$(for t in _elf --bounds --win --aarch64; do
+           grep -E 'parity summary' "$OUT/test$t.log" | sort | tr '\n' ' '
+           echo
+       done | sort -u | wc -l)
 echo "distinct sets of parity summary lines across ELF, --bounds, PE, aarch64: $sums"
 [ "$sums" -eq 1 ] || FAILED+=("parity summaries differ across targets ($sums distinct)")
 gated() { grep -vE '^note:|^ +note: CYRIUS_TARGET_WIN|^warning:lib/|~ f64_(exp|ln) builtin|\([0-9.]+ ?m?s\)' "$1"; }

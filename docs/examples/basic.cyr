@@ -1,0 +1,179 @@
+# Basic examples of jivanu microbiology formulas (rust-old/examples/basic.rs, as Cyrius).
+#
+#   cyrius build docs/examples/basic.cyr build/examples/basic && ./build/examples/basic
+#
+# The output is docs/examples/basic.expected (written by scripts/oracle/gen.py from the same calls on the golden
+# models), which scripts/gates.sh compares byte for byte. The program uses the [lib] bundle, dist/jivanu.cyr, as a
+# consumer would. Each jivanu function returns a value-form Result: `var t, v = jvn_f(..)`, Ok's value in v, or an
+# Err whose v is a JVN_ERR_* code, which `need` reports and exits on, as Rust's `?` returns the error from main.
+# Rust's `{:.p}` (the value rounded half to even at p decimals) is `fixed` below: the decimal is exact, from the
+# double's integer significand and exponent, on the bundle's shortest-digit printer's bignums (src/fmtf.cyr).
+
+include "dist/jivanu.cyr"
+
+# ── Rust's `{:.p}` ──
+
+# 1 when x · 10^p (x = m · 2^e, the double's exact value) is above c + h / 2, 0 at it, -1 below (h = ±1): the exact
+# comparison of 2 · m · 10^p · 2^e with 2c + h, in bignums.
+fn _ex_side(m, e, p, c, h): i64 {
+    var lhs[328];
+    var rhs[328];
+    _jvn_im_bn_set(&lhs, m);
+    _jvn_im_bn_mul_small(&lhs, 2);
+    _jvn_im_bn_mul_pow10(&lhs, p);
+    _jvn_im_bn_set(&rhs, 2 * c + h);
+    if (e >= 0) {
+        _jvn_im_bn_shl(&lhs, e);
+    } else {
+        _jvn_im_bn_shl(&rhs, 0 - e);
+    }
+    return _jvn_im_bn_cmp(&lhs, &rhs);
+}
+
+# |x| · 10^p rounded half to even, as an integer (|x| · 10^p below 2^52).
+fn _ex_scaled(x: f64, p): i64 {
+    var ax: f64 = f64_abs(x);
+    var bits = _jvn_im_bits(ax);
+    var m = bits & 0x000FFFFFFFFFFFFF;
+    var be = (bits >> 52) & 0x7FF;
+    var e = 0 - 1074;
+    if (be != 0) {
+        m = m | 0x0010000000000000;
+        e = be - 1075;
+    }
+    if (m == 0) { return 0; }
+    var scale: f64 = 1.0;
+    var k = 0;
+    while (k < p) {
+        scale = scale * 10.0;
+        k = k + 1;
+    }
+    var guess: f64 = ax * scale;
+    var fl: f64 = f64_floor(guess);
+    var c = f64_to(fl) - 1;
+    if (c < 0) { c = 0; }
+    # The first c whose upper half-point is at or above x · 10^p; on an exact tie, the even one.
+    while (_ex_side(m, e, p, c, 1) > 0) { c = c + 1; }
+    if (_ex_side(m, e, p, c, 1) == 0 && (c & 1) == 1) { c = c + 1; }
+    if (c > 0 && _ex_side(m, e, p, c, 0 - 1) == 0 && (c & 1) == 1) { c = c - 1; }
+    return c;
+}
+
+# Prints x as Rust's `{:.p}`: rounded half to even at p decimals, a `-` for a negative x.
+fn fixed(x: f64, p): i64 {
+    var n = _ex_scaled(x, p);
+    var unit = 1;
+    var k = 0;
+    while (k < p) {
+        unit = unit * 10;
+        k = k + 1;
+    }
+    var buf[64];
+    var at = 63;
+    var frac = n % unit;
+    k = 0;
+    while (k < p) {
+        at = at - 1;
+        store8(&buf + at, 48 + frac % 10);
+        frac = frac / 10;
+        k = k + 1;
+    }
+    if (p > 0) {
+        at = at - 1;
+        store8(&buf + at, 46);
+    }
+    var whole = n / unit;
+    at = at - 1;
+    store8(&buf + at, 48 + whole % 10);
+    whole = whole / 10;
+    while (whole > 0) {
+        at = at - 1;
+        store8(&buf + at, 48 + whole % 10);
+        whole = whole / 10;
+    }
+    if ((_jvn_im_bits(x) >> 63) & 1 == 1) {
+        at = at - 1;
+        store8(&buf + at, 45);
+    }
+    print(&buf + at, 63 - at);
+    return 0;
+}
+
+# Prints the C string s.
+fn say(s): i64 {
+    print(s, strlen(s));
+    return 0;
+}
+
+# Rust's `?` in a main returning Result: an Err prints `Error: <Variant>` on stderr and ends the program with status 1.
+fn need(t, v): i64 {
+    if (is_ok(t) == 1) { return 0; }
+    var name = jvn_error_name(v);
+    syscall(SYS_WRITE, 2, "Error: ", 7);
+    syscall(SYS_WRITE, 2, name, strlen(name));
+    syscall(SYS_WRITE, 2, "\n", 1);
+    sys_exit_group(1);
+    return 1;
+}
+
+# The program: basic.rs's six results, in its order.
+fn main(): i64 {
+    alloc_init();
+    # Growth: Monod kinetics
+    var t1, v1 = jvn_monod_kinetics(5.0, 0.5, 1.0);
+    need(t1, v1);
+    var mu: f64 = v1;
+    say("Monod growth rate (S=5, mu_max=0.5, K_s=1): ");
+    fixed(mu, 3);
+    println(" /hr");
+    # Growth: doubling time
+    var t2, v2 = jvn_doubling_time(mu);
+    need(t2, v2);
+    var td: f64 = v2;
+    say("Doubling time: ");
+    fixed(td, 2);
+    println(" hr");
+    # Metabolism: Michaelis-Menten
+    var t3, v3 = jvn_michaelis_menten(2.0, 10.0, 1.0);
+    need(t3, v3);
+    var v: f64 = v3;
+    say("Michaelis-Menten rate (S=2, Vmax=10, Km=1): ");
+    fixed(v, 2);
+    println("");
+    # Genetics: GC content
+    var t4, v4 = jvn_gc_content("ATGCATGCATGC", 12);
+    need(t4, v4);
+    var gc: f64 = v4;
+    var gc_pct: f64 = gc * 100.0;
+    say("GC content of ATGCATGCATGC: ");
+    fixed(gc_pct, 1);
+    println("%");
+    # Epidemiology: R0 and herd immunity
+    var t5, v5 = jvn_r_naught(0.5, 0.2);
+    need(t5, v5);
+    var r0: f64 = v5;
+    var t6, v6 = jvn_herd_immunity_threshold(r0);
+    need(t6, v6);
+    var h: f64 = v6;
+    var h_pct: f64 = h * 100.0;
+    say("R0 = ");
+    fixed(r0, 1);
+    say(", herd immunity = ");
+    fixed(h_pct, 1);
+    println("%");
+    # Hardy-Weinberg
+    var hw: f64[3];
+    var t7, v7 = jvn_hardy_weinberg(0.6, &hw);
+    need(t7, v7);
+    say("Hardy-Weinberg (p=0.6): AA=");
+    fixed(hw[0], 2);
+    say(", Aa=");
+    fixed(hw[1], 2);
+    say(", aa=");
+    fixed(hw[2], 2);
+    println("");
+    return 0;
+}
+
+var rc = main();
+sys_exit_group(rc);

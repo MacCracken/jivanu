@@ -22,7 +22,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
 | M6 Stochastic | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
 | M7 Bridges | done 2026-12-02 (parts 1–2: bridge.rs's base bridges; the kimiya bridges in `[lib.kimiya]`) |
-| M8 | not started |
+| M8 Release 2.0.0 | parts 1–2 done 2026-12-02 (the example; the documents); part 3 (`VERSION`, the CHANGELOG's 2.0.0 section, the release workflow) next |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -250,6 +250,24 @@ M7 part 2 (2026-12-02; M7 done):
 - bridge.rs 37 of 37 — the ledger 393 of 393; surface parity checks a feature's functions live only in its profile's
   file (`FEATURE_FILES`).
 
+M8 part 1 (2026-12-02):
+- `docs/examples/basic.cyr`: `rust-old/examples/basic.rs` in Cyrius on the [lib] bundle, `dist/jivanu.cyr`, as a
+  consumer builds it — Monod, the doubling time, Michaelis–Menten, GC content, R₀ and herd immunity, Hardy–Weinberg —
+  Rust's `?` as `need` (an error prints `Error: <Variant>` and exits 1), Rust's `{:.p}` exact (the double's value
+  rounded half to even, on the bundle's bignums).
+- `docs/examples/basic.expected`, written by `gen.py` (its first extra, `emit/x_example.py`: basic.rs's lines asserted
+  in its text, the values from the golden models) and checked by `--check`; the gates build the example and compare
+  its output byte for byte on x86_64 ELF, aarch64 and PE (identical on the first run), and CI's test jobs do too.
+
+M8 part 2 (2026-12-02):
+- `docs/guides/migration-2.0.md`, from ADR 005's 18 rows: the profiles and the consumer's `[deps.jivanu]` (checked on a
+  scratch consumer of each profile: `cyrius deps` vendors `lib/jivanu.cyr`, pulls the stdlib modules the bundle's
+  sidecar names, and `cyrius build` prepends it; `[lib.kimiya]` with kimiya 2.0.1 prints the static-data advisory),
+  names, results and errors, shapes, the integrators, callbacks, networks, enums, randomness, JSON, accuracy, features.
+- The README, the getting-started guide, CONTRIBUTING and SECURITY rewritten for Cyrius (the README's quick start
+  compiled and run as a consumer); `docs/architecture/001-the-static-data-advisory-and-kimiya.md`; the benchmark
+  record's summary (27 of 27; Cyrius / Rust median 5.7×, geometric mean 5.3×, 1.9× to 14.0×).
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -320,7 +338,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M7 is done: every public function of jivanu 1.1.0 is ported (`[lib]` and `[lib.kimiya]`), and every one of its 393
-tests. Next: M8, the 2.0.0 release — the example as `docs/examples/basic.cyr` with its expected output, the migration
-guide (`docs/guides/migration-2.0.md`, from ADR 005's rows), the README, the benchmark record's close, `VERSION` 2.0.0
-(port plan §6).
+M8 parts 1–2 are done: the example, and the documents a consumer reads. Next: M8 part 3, the release — `VERSION`
+2.0.0, the CHANGELOG's 2.0.0 section, the release workflow (`cyrius deps --locked`, both bundles) checked by running its
+steps under the pinned toolchain (port plan §6). Tagging is the maintainer's.

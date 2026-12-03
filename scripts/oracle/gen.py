@@ -8,7 +8,8 @@ spec's operation order in binary64, every primitive correctly rounded (MPFR, mpf
     python3 -I -B scripts/oracle/gen.py --write-digests .       # record them (after --write and validate.py)
 
 The corpus is generated, never committed (tests/golden/ is in .gitignore); its digests are (P3). One emitter per
-golden module, scripts/oracle/emit/m_<module>.py, each returning a golden.Module."""
+golden module, scripts/oracle/emit/m_<module>.py, each returning a golden.Module. The extras, emit/x_<name>.py, write
+committed files outside the corpus (the example's expected output, M8), checked byte for byte as the data files are."""
 import hashlib
 import importlib
 import sys
@@ -25,6 +26,9 @@ import mpfr  # noqa: E402  (after the path set-up)
 MODULES = ["biofilm", "bridge", "bridge_kimiya", "constants", "epidemiology", "error", "genetics", "genetics_tables",
            "growth", "json", "lp", "math",
            "metabolism", "numerics", "pharmacokinetics", "resistance", "rng", "stochastic", "taxonomy"]
+
+# Committed files from the same models, outside the corpus: emit/x_<name>.py's files() -> {path: text}.
+EXTRAS = ["example"]
 
 DIGEST_HEAD = ("# sha256 of every file gen.py writes to tests/golden/ (ADR 004, P3). The corpus is never committed;\n"
                "# these digests are. Its values are correctly rounded, so they do not depend on the host's libm or\n"
@@ -82,7 +86,7 @@ def main(argv):
     out = root / "tests" / "golden"
     out.mkdir(parents=True, exist_ok=True)
     files = {}
-    for name in only:
+    for name in [n for n in only if n in MODULES]:
         t0 = time.time()
         m = emit(name)
         if isinstance(m, tuple):              # (rows, {committed data file: text})
@@ -91,6 +95,10 @@ def main(argv):
                 files[root / rel] = text if text.endswith("\n") else text + "\n"
         files[out / f"{name}.tsv"] = m.render()
         print(f"{name}: {len(m)} rows ({time.time() - t0:.1f} s)")
+    for name in EXTRAS:
+        if "--only" not in argv or name in only:
+            for rel, text in importlib.import_module(f"x_{name}").files().items():
+                files[root / rel] = text
     # Always the full list (with --only too): the harness and validate.py replay exactly these modules.
     files[out / "modules.txt"] = modules_txt()
     bad = 0

@@ -10,7 +10,25 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
   criterion's inlined, black-boxed loop doesn't have (the `noop` row, 3 ns).
 - **Machine:** AMD Ryzen 7 5800H, Linux 7.3, both columns.
 
-## Ported so far
+## Summary (2.0.0)
+
+All 27 of Rust's benchmarks have their twins. Cyrius / Rust: median **5.7×**, geometric mean 5.3×, from 1.9×
+(biofilm_kill_curve) to 14.0× (fva_core_17rxn). Speed is measured, not gated (CLAUDE.md); where the time goes:
+
+- **Correctly rounded transcendentals** (ADR 006). Net of the loop, `exp` costs 43 ns and `ln` 54 ns (M7 part 1),
+  where Rust's glibc calls take a few: the rows built on them sit at 5.7–10× (exponential_growth, iv_bolus, oral, Tmax,
+  hill_equation, the Gillespie runs, iv_time_kill_100, multi_dose). It is the price of the same bits on every target.
+- **The dense simplex.** FBA and FVA (13.7×, 14.0×) are lp.rs's tableau loops, transcribed pivot for pivot (P10); the
+  pivot's loops were rewritten bit-identically at M3 part 2b (98 → 71 µs).
+- **Arithmetic-only functions** (monod_kinetics, michaelis_menten, fic_index, net_production: 3.1–4.1×): the
+  validations, the value-form `Result` and a call, which criterion's inlined loop doesn't have (the `noop` row is 3 ns
+  of every Cyrius number). The validators are branch-free so they inline (M2 part 1a).
+- **Sequence work** (genetics, 2.3–4.6×): byte loops on a generated base-index table (M4).
+
+Candidates for 2.0.x (no API change): a shared correctly rounded module with faster kernels, hisab's system
+integrators, sparse or revised simplex for genome-scale FBA (2.1.x).
+
+## All 27
 
 | Benchmark | Rust 1.1.0 | Cyrius | Cyrius / Rust | Since |
 |---|---|---|---|---|

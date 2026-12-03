@@ -6,82 +6,71 @@ Thank you for your interest in contributing to Jivanu.
 
 1. Fork and clone the repository
 2. Create a feature branch from `main`
-3. Make your changes
-4. Run `make check` to validate
+3. Make your changes (Cyrius sources in `src/`; `rust-old/` is the frozen functional spec — never edit it)
+4. Run the cleanliness check below
 5. Open a pull request
 
 ## Prerequisites
 
-- Rust stable (MSRV 1.100)
-- Components: `rustfmt`, `clippy`
-- Optional: `cargo-audit`, `cargo-deny`, `cargo-llvm-cov`, `cargo-tarpaulin`
+- The Cyrius toolchain at the version pinned in `cyrius.cyml` (`[package].cyrius`)
+- Python 3 with MPFR (`libmpfr.so.6`) — the golden-row generator, its independent check and the probe references
+  (`scripts/oracle/`, `scripts/probes/probe_*.py`). No Rust toolchain is needed or used (ADR 004)
+- For the cross-target gates: `qemu-aarch64` and `wine`
 
-## Makefile Targets
+## Cleanliness check
 
-| Command | Description |
-|---------|-------------|
-| `make check` | fmt + clippy + test + audit |
-| `make fmt` | Check formatting |
-| `make clippy` | Lint with `-D warnings` |
-| `make test` | Run test suite (all features + no-default) |
-| `make audit` | Security audit |
-| `make deny` | Supply chain checks |
-| `make bench` | Run benchmarks with history tracking |
-| `make coverage` | Generate HTML coverage report |
-| `make coverage-check` | Verify coverage >= 70% threshold |
-| `make doc` | Build documentation (strict) |
+```sh
+python3 -I -B scripts/oracle/gen.py --write .   # the golden corpus (generated, never committed) and the data files
+python3 -I -B scripts/oracle/validate.py .      # every golden row against the second, independent model
+cyrius deps --locked
+cyrius build src/main.cyr build/jivanu
+cyrius test                 # warning-free, not just passing
+cyrius test --bounds
+cyrius bench
+cyrius coverage --exec      # target ≥ 80 %
+cyrius distlib --all && cyrius distlib --check   # dist/ is committed: it must be current
+cyrius audit                # check its exit status: never pipe it through tail
+bash scripts/gates.sh       # all of the above, and the corpus and the example on x86_64 ELF, PE and aarch64
+```
 
-## Adding a Module
+Every golden value is the accurate one: the Rust source's algorithm in binary64 with correctly rounded primitives
+(ADR 004, ADR 006). The port must match each row within its class (A and C bit-identical, B within 2 ulp, expected 0),
+on every target.
 
-1. Create `src/module_name.rs` with module doc comment
-2. Add `pub mod module_name;` to `src/lib.rs` (alphabetical order)
-3. Add unit tests in the module (`#[cfg(test)] mod tests`)
-4. Add serde roundtrip tests for all Serialize+Deserialize types
-5. Add integration tests in `tests/integration.rs`
-6. Add benchmarks in `benches/benchmarks.rs` for hot-path functions
-7. Update README feature list
-8. Update `docs/architecture/overview.md` module map
+## Changing a module
 
-If the module requires an external dependency, gate it behind a feature flag
-in `Cargo.toml` and use `#[cfg(feature = "...")]` on the module and its tests.
-
-## Feature Flags
-
-| Feature | Description |
-|---------|-------------|
-| `std` | Standard library support (default) |
-| `hisab` | RK4 ODE integration for epidemiology, competition, PK models |
-| `kimiya` | Chemistry bridges (Arrhenius, pH, temperature-adjusted kinetics) |
-| `pramana`, `logging` | Deprecated no-ops, kept for backward compatibility |
-| `full` | Enables all optional features |
+1. A value is never typed into a golden file or a generated source: change the model in `scripts/oracle/emit/` (and
+   the independent one in `validate.py`), regenerate, and both must agree with the port. Constants and tables come
+   from `rust-old/`'s text.
+2. Keep each function's operation order: iterative and stochastic code is transcribed exactly (P10), and the seeded
+   streams are part of the contract (P11).
+3. A change in behaviour — a value, an error, a shape — gets an [ADR 005](docs/adr/005-port-api-divergences.md) row and
+   a note in the [migration guide](docs/guides/migration-2.0.md); an accuracy fix records its measurement in
+   [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md), whose bounds may only tighten.
+4. Add tests (`tests/<module>.tcyr`), golden rows, and a `.bcyr` benchmark for a hot path; record the change in the
+   CHANGELOG and `docs/development/state.md`.
 
 ## Code Style
 
-- `cargo fmt` — mandatory
-- `cargo clippy -- -D warnings` — zero warnings
-- Doc comments on all public items with `# Errors` section for fallible functions
-- `#[non_exhaustive]` on public enums
-- `#[must_use]` on all pure functions
-- `#[inline]` on hot-path functions
-- No `unwrap()` or `panic!()` in library code
-- Every Serialize+Deserialize type must have a serde roundtrip test
-- Real microbiology formulas with known-good reference values
+- `cyrius fmt` and `cyrius lint` clean; `cyrius doc --check` — every public fn documented
+- Public names carry `jvn_` / `Jvn` / `JVN_`, private helpers `_jvn_`; enums are append-only with explicit values
+- `#must_use` on pure functions; no aborts in library code (`+?`, `-?`, `*?`, `panic`, `unwrap`, `assert_fatal`,
+  `vec_push`): errors are value-form `Result`s with `JVN_ERR_*` codes
+- Rust's NaN rules through `_jvn_min` / `_jvn_max` / `_jvn_clamp`; u64 values through the `_jvn_u64_*` helpers
+- See `CLAUDE.md` for the f64 hygiene rules and the toolchain workarounds
 
 ## Testing
 
-- Unit tests colocated in modules (`#[cfg(test)] mod tests`)
-- Integration tests in `tests/integration.rs`
-- Validation tests against published literature in `tests/validation.rs`
-- Feature-gated tests with `#[cfg(feature = "...")]`
-- Target: 80%+ line coverage (CI gate at 70%)
-- Use `< 1e-10` epsilon for float comparisons
+- `.tcyr` tests in `tests/`, run by `cyrius test`, warning-free; `cyrius test --bounds`
+- The golden corpus replayed by `tests/parity.tcyr` (`[lib]`) and `tests/parity_kimiya.tcyr` (the kimiya bridges)
+- The readers fuzzed by `cyrius fuzz --poison --bounds` (`tests/jivanu.fcyr`)
+- Target: 80 %+ coverage (`cyrius coverage --exec`)
 
 ## Benchmarks
 
-- All benchmarks use Criterion in `benches/benchmarks.rs`
-- Run `make bench` to record results to `bench-history.csv` and generate `benchmarks.md`
-- Performance claims in CHANGELOG must include benchmark numbers
-- Never skip benchmarks before claiming improvements
+- `tests/jivanu.bcyr`, run by `cyrius bench`; each Rust criterion benchmark has its twin
+- Performance claims in the CHANGELOG must include benchmark numbers
+  ([`docs/benchmarks-rust-v-cyrius.md`](docs/benchmarks-rust-v-cyrius.md))
 
 ## Commits
 

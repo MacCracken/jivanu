@@ -1,0 +1,6 @@
+Monod growth rate (S=5, mu_max=0.5, K_s=1): 0.417 /hr
+Doubling time: 1.66 hr
+Michaelis-Menten rate (S=2, Vmax=10, Km=1): 6.67
+GC content of ATGCATGCATGC: 50.0%
+R0 = 2.5, herd immunity = 60.0%
+Hardy-Weinberg (p=0.6): AA=0.36, Aa=0.48, aa=0.16

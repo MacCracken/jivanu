@@ -110,7 +110,7 @@ jobs:
         run: >-
           git diff --exit-code -- src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr
           src/taxonomy_data.cyr src/metabolism_data.cyr src/epidemiology_data.cyr src/pharmacokinetics_data.cyr
-          src/resistance_data.cyr src/stochastic_data.cyr src/bridge_data.cyr
+          src/resistance_data.cyr src/stochastic_data.cyr src/bridge_data.cyr docs/examples/basic.expected
 
       - name: Validate every row against the independent model
         run: python3 -I -B scripts/oracle/validate.py .
@@ -188,6 +188,22 @@ jobs:
           n=$(grep -cE 'parity summary' "$RUNNER_TEMP/test.log")
           bad=$(grep -E 'parity summary' "$RUNNER_TEMP/test.log" | grep -vcE ' 0 failing')
           [ "$n" -eq 2 ] && [ "$bad" -eq 0 ] || { echo "::error::not two clean parity summaries"; exit 1; }
+
+      - name: The example (rust-old/examples/basic.rs) on dist/jivanu.cyr, its output basic.expected byte for byte
+        if: matrix.flags != '--bounds'
+        run: |
+          mkdir -p build
+          cyrius build ${{ matrix.flags }} docs/examples/basic.cyr build/basic 2>&1 | tee "$RUNNER_TEMP/example.log"
+          if grep -n 'warning:' "$RUNNER_TEMP/example.log"; then
+            echo "::error::the example printed the warnings above"
+            exit 1
+          fi
+          case "${{ matrix.flags }}" in
+            --aarch64) qemu-aarch64 build/basic > build/basic.out ;;
+            --win) wine build/basic > build/basic.out ;;
+            *) ./build/basic > build/basic.out ;;
+          esac
+          cmp build/basic.out docs/examples/basic.expected
 
   probes:
     # The M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on three targets, the simplex against exact

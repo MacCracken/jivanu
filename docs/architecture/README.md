@@ -6,4 +6,8 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
 
 ## Items
 
-_Empty. Add a numbered entry (`001-kebab-case-title.md`) the first time the code has a non-obvious invariant a reader can't derive. Do not write entries for decisions — those are ADRs._
+- [001 — The compiler's static-data advisory, and why the kimiya rows have their own
+  harness](001-the-static-data-advisory-and-kimiya.md)
+
+The module map is `src/`'s file list in `cyrius.cyml`'s `[lib]` (dependency order) and the module table of
+[`../../README.md`](../../README.md); the Rust crate's own overview is `rust-old/docs/architecture/overview.md`.
