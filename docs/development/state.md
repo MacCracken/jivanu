@@ -350,6 +350,9 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-The port is complete: jivanu 2.0.0 is ready to tag (the maintainer's step: `git tag 2.0.0` and push, which runs the CI
-gate and then `release.yml`). After the tag: 2.0.x (no API change) — retire `rust-old/`, file the upstream drafts in
-`issues/`, bhava and kiran move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.
+jivanu 2.0.0 is released (tag `2.0.0` on `60c8740`, 2026-12-03; CI and the release workflow green on GitHub). Next:
+2.0.1, the P(-1) audit of 2.0.0 — [`audit-2.0.1.md`](audit-2.0.1.md): no divergence from Rust found; one out-of-bounds
+write on absurd input (S1), robustness and documentation fixes, six measured bit-identical speed-ups, and holes in the
+verification itself (T1–T11) to close first. Repairs in five parts: the verification, the code, the documents,
+performance, the release. Later in 2.0.x: retire `rust-old/`, file the upstream drafts in `issues/`, bhava and kiran
+move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.
