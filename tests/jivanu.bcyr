@@ -17,6 +17,7 @@
 # M4: genetics/gc_content_32bp, translate_codon_to_aa, reverse_complement_32bp and translate_orf_324bp. M5 part 1:
 # epidemiology/sir_step, sirs_step and sir_trajectory_1000, the RK4 twins as Rust's measured build, Euler beside.
 # Part 2: pharmacokinetics/iv_bolus, oral_concentration and oral_tmax. Part 3: resistance/fic_index and kill_curve.
+# M6 part 1: stochastic/gillespie_ssa_100 and tau_leaping_1e6_pop, Rust's closure (a Vec per event) as a callback.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -41,6 +42,8 @@ include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
 include "src/resistance_data.cyr"
 include "src/resistance.cyr"
+include "src/stochastic_data.cyr"
+include "src/stochastic.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -682,6 +685,95 @@ fn bench_kill_curve(n) {
     return 0;
 }
 
+# The benchmarks' birth-death propensity: [b·x0, d·x0], the two rates at ctx.
+fn bn_prop_bd(ctx: *f64, state, n_species, props: *f64, n_reactions): i64 {
+    var x: f64 = _jvn_u64_to_f64(load64(state));
+    var b: f64 = ctx[0];
+    var d: f64 = ctx[1];
+    props[0] = b * x;
+    props[1] = d * x;
+    return 2;
+}
+
+# A word as a typed reaction pointer.
+fn bn_rxp(p): *JvnStochasticReaction {
+    return p;
+}
+
+# The benchmarks' birth_death(): "birth" (0, +1) and "death" (0, −1), on the heap.
+fn bn_birth_death(): i64 {
+    var ch = alloc(32);
+    store64(ch, 0);
+    store64(ch + 8, 1);
+    store64(ch + 16, 0);
+    store64(ch + 24, 0 - 1);
+    var rp = alloc(2 * sizeof(JvnStochasticReaction));
+    var r: *JvnStochasticReaction = bn_rxp(rp);
+    r.id = "birth";
+    r.id_len = 5;
+    r.state_change = _jvn_sto_changep(ch);
+    r.n_changes = 1;
+    var r1: *JvnStochasticReaction = r + 1;
+    r1.id = "death";
+    r1.id_len = 5;
+    r1.state_change = _jvn_sto_changep(ch + 16);
+    r1.n_changes = 1;
+    return rp;
+}
+
+# stochastic/gillespie_ssa_100: gillespie_ssa(&[100], birth_death, [0.5·x, 0.1·x], 1.0, 100_000, 42), as Rust's.
+fn bench_gillespie_ssa(n) {
+    var b = bench_new("stochastic/gillespie_ssa_100");
+    var rx = bn_birth_death();
+    var init: i64[1];
+    init[0] = 100;
+    var rates: f64[2];
+    rates[0] = 0.5;
+    rates[1] = 0.1;
+    var work = alloc(64);
+    var out = alloc(1024 * 16);
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_gillespie_ssa(&init, 1, rx, 2, &bn_prop_bd, &rates, 1.0, 100000, 42, work, 8, out, 1024);
+        c = c + v;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
+# stochastic/tau_leaping_1e6_pop: tau_leaping(&[1_000_000], birth_death, [0.6·x, 0.5·x], 0.1, 1.0, 7), as Rust's
+# (λ ≈ 6·10⁴ per leap: the PTRS sampler).
+fn bench_tau_leaping(n) {
+    var b = bench_new("stochastic/tau_leaping_1e6_pop");
+    var rx = bn_birth_death();
+    var init: i64[1];
+    init[0] = 1000000;
+    var rates: f64[2];
+    rates[0] = 0.6;
+    rates[1] = 0.5;
+    var work = alloc(64);
+    var out = alloc(64 * 16);
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_tau_leaping(&init, 1, rx, 2, &bn_prop_bd, &rates, 0.1, 1.0, 7, work, 8, out, 64);
+        c = c + v + load64(out + (v - 1) * 16 + 8);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -721,6 +813,8 @@ fn main(): i64 {
     bench_oral_tmax(1000000);
     bench_fic_index(1000000);
     bench_kill_curve(1000000);
+    bench_gillespie_ssa(100000);
+    bench_tau_leaping(100000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

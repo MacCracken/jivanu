@@ -31,10 +31,9 @@ root = Path(sys.argv[1]).resolve()
 
 # The modules whose milestone has come.
 PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology", "pharmacokinetics",
-          "resistance"]
+          "resistance", "stochastic"]
 # The rest, with their milestone (port plan §3.1).
 SCHEDULED = {
-    "stochastic": "M6",
     "bridge": "M7",
 }
 WIRING = {
@@ -72,6 +71,8 @@ TYPES = {
     "AntibioticClass": ("JvnAntibioticClass", "antibiotic_class"),
     "DrugInteraction": ("JvnDrugInteraction", "drug_interaction"),
     "CheckerboardResult": ("JvnCheckerboardResult", "checkerboard_result"),
+    "StochasticReaction": ("JvnStochasticReaction", "stochastic_reaction"),
+    "StochasticState": ("JvnStochasticState", "stochastic_state"),
 }
 # Rust item -> the Cyrius names that carry it, where the rules give none.
 MAPPED = {

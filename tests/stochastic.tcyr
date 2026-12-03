@@ -1,0 +1,532 @@
+# stochastic.tcyr — stochastic.rs's tests, ported (M6 part 1; scripts/rust_test_ledger.py tracks each).
+#
+# All 17 of stochastic.rs's tests (it has none in integration.rs or validation.rs), with the same inputs, seeds and
+# tolerances; Rust's propensity closures are callbacks with a context (ADR 005 row 3) and its trajectories rows in a
+# caller buffer (rows 4 and 17). Then the port's contracts: the buffers, the counts, the unsigned species compare, one
+# callback call per event with no heap growth, saturation, and the JSON codecs' refusals.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+include "src/stochastic_data.cyr"
+include "src/stochastic.cyr"
+
+var CAP = 4096;               # trajectory rows the shared buffers hold
+var OUT = 0;                  # CAP rows of up to 3 words
+var OUT2 = 0;
+var WORK = 0;                 # 64 words of scratch
+
+# 1 if Result (t, v) is Err(JVN_ERR_COMPUTATION_ERROR).
+fn refused(t, v): i64 {
+    return is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR;
+}
+
+# A word as a typed reaction pointer.
+fn rxp(p): *JvnStochasticReaction {
+    return p;
+}
+
+# Fills reaction `r`: the C-string id and `n` state changes at `changes` (pairs of words).
+fn mk_rx(r: *JvnStochasticReaction, id, changes, n) {
+    r.id = id;
+    r.id_len = strlen(id);
+    r.state_change = _jvn_sto_changep(changes);
+    r.n_changes = n;
+    return 0;
+}
+
+var BD_CHANGES = 0;           # (0, +1), (0, −1)
+var BD = 0;                   # birth_death_reactions(): "birth", "death"
+
+# stochastic.rs's birth_death_reactions(), built once.
+fn birth_death() {
+    BD_CHANGES = alloc(32);
+    store64(BD_CHANGES, 0);
+    store64(BD_CHANGES + 8, 1);
+    store64(BD_CHANGES + 16, 0);
+    store64(BD_CHANGES + 24, 0 - 1);
+    BD = alloc(2 * sizeof(JvnStochasticReaction));
+    var r: *JvnStochasticReaction = rxp(BD);
+    mk_rx(r, "birth", BD_CHANGES, 1);
+    mk_rx(r + 1, "death", BD_CHANGES + 16, 1);
+    return 0;
+}
+
+# birth_death_propensity(b, d): [b·x0, d·x0], the rates at ctx (two f64).
+fn prop_bd(ctx: *f64, state, n_species, props: *f64, n_reactions): i64 {
+    var x: f64 = _jvn_u64_to_f64(load64(state));
+    var b: f64 = ctx[0];
+    var d: f64 = ctx[1];
+    if (n_reactions >= 2) {
+        props[0] = b * x;
+        props[1] = d * x;
+    }
+    return 2;
+}
+
+# prop_bd, counting its calls in ctx's third word (ctx untyped: its offsets are bytes).
+fn prop_bd_counted(ctx, state, n_species, props: *f64, n_reactions): i64 {
+    store64(ctx + 16, load64(ctx + 16) + 1);
+    return prop_bd(ctx, state, n_species, props, n_reactions);
+}
+
+# The predator-prey test's closure: [0.5·prey, 0.01·prey·predators, 0.3·predators].
+fn prop_pp(ctx, state, n_species, props: *f64, n_reactions): i64 {
+    var x0: f64 = _jvn_u64_to_f64(load64(state));
+    var x1: f64 = _jvn_u64_to_f64(load64(state + 8));
+    if (n_reactions >= 3) {
+        props[0] = 0.5 * x0;
+        var a: f64 = 0.01 * x0;
+        props[1] = a * x1;
+        props[2] = 0.3 * x1;
+    }
+    return 3;
+}
+
+# A constant vector: its count at ctx, then its values (f64 bits); writes at most n_reactions, returns its count.
+fn prop_const(ctx, state, n_species, props, n_reactions): i64 {
+    var n = load64(ctx);
+    var j = 0;
+    while (j < n && j < n_reactions) {
+        store64(props + j * 8, load64(ctx + 8 + j * 8));
+        j = j + 1;
+    }
+    return n;
+}
+
+# The zero-propensity test's closure: [0.0, x0].
+fn prop_zero_birth(ctx, state, n_species, props: *f64, n_reactions): i64 {
+    var x: f64 = _jvn_u64_to_f64(load64(state));
+    if (n_reactions >= 2) {
+        props[0] = 0.0;
+        props[1] = x;
+    }
+    return 2;
+}
+
+# Birth-death SSA from one population n0 into OUT: the Result.
+fn ssa_bd(n0, b: f64, d: f64, t_end: f64, max_events, seed): Result {
+    var init: i64[1];
+    init[0] = n0;
+    var rates: f64[2];
+    rates[0] = b;
+    rates[1] = d;
+    return jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, t_end, max_events, seed, WORK, 64, OUT, CAP);
+}
+
+# Birth-death tau-leaping from one population n0 into `out`: the Result.
+fn tau_bd(n0, b: f64, d: f64, tau: f64, t_end: f64, seed, out): Result {
+    var init: i64[1];
+    init[0] = n0;
+    var rates: f64[2];
+    rates[0] = b;
+    rates[1] = d;
+    return jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, tau, t_end, seed, WORK, 64, out, CAP);
+}
+
+# The last row's first population of a one-species trajectory of `rows` rows at `out`.
+fn last_pop(out, rows): i64 {
+    return load64(out + (rows - 1) * 16 + 8);
+}
+
+# ── stochastic.rs ──
+
+# rust src/stochastic.rs: test_gillespie_ssa_pure_birth
+fn test_gillespie_ssa_pure_birth() {
+    test_group("stochastic: SSA pure birth grows");
+    var t, v = ssa_bd(10, 1.0, 0.0, 1.0, 10000, 42);
+    assert(is_ok(t) == 1 && last_pop(OUT, v) > 10, "N > 10");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_gillespie_ssa_pure_death
+fn test_gillespie_ssa_pure_death() {
+    test_group("stochastic: SSA pure death declines");
+    var t, v = ssa_bd(100, 0.0, 1.0, 10.0, 100000, 42);
+    assert(is_ok(t) == 1 && last_pop(OUT, v) < 100, "N < 100");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_gillespie_ssa_reproducible
+fn test_gillespie_ssa_reproducible() {
+    test_group("stochastic: SSA is reproducible from its seed");
+    var ta, a = ssa_bd(50, 0.5, 0.1, 2.0, 10000, 123);
+    memcpy(OUT2, OUT, a * 16);
+    var tb, b = ssa_bd(50, 0.5, 0.1, 2.0, 10000, 123);
+    assert(is_ok(ta) == 1 && is_ok(tb) == 1 && a == b, "the same length");
+    assert_eq(memeq(OUT, OUT2, a * 16), 1, "the same rows");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_gillespie_ssa_two_species
+fn test_gillespie_ssa_two_species() {
+    test_group("stochastic: SSA predator-prey");
+    var ch: i64[8];
+    ch[0] = 0;
+    ch[1] = 1;
+    ch[2] = 0;
+    ch[3] = 0 - 1;
+    ch[4] = 1;
+    ch[5] = 1;
+    ch[6] = 1;
+    ch[7] = 0 - 1;
+    var rx: i64[12];
+    var r: *JvnStochasticReaction = rxp(&rx);
+    mk_rx(r, "prey_birth", &ch, 1);
+    mk_rx(r + 1, "predation", &ch + 16, 2);
+    mk_rx(r + 2, "predator_death", &ch + 48, 1);
+    var init: i64[2];
+    init[0] = 100;
+    init[1] = 20;
+    var t, v = jvn_gillespie_ssa(&init, 2, r, 3, &prop_pp, 0, 5.0, 100000, 42, WORK, 64, OUT, CAP);
+    assert(is_ok(t) == 1 && v > 1, "more than the initial row");
+    assert(load64(OUT + 8) == 100 && load64(OUT + 16) == 20, "rows of two populations");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_gillespie_ssa_empty_reactions
+fn test_gillespie_ssa_empty_reactions() {
+    test_group("stochastic: SSA with no reaction is refused");
+    var init: i64[1];
+    init[0] = 10;
+    var c: i64[1];
+    c[0] = 0;
+    var t, v = jvn_gillespie_ssa(&init, 1, rxp(BD), 0, &prop_const, &c, 1.0, 100, 42, WORK, 64, OUT, CAP);
+    assert_eq(refused(t, v), 1, "no reaction");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_tau_leaping_growth
+fn test_tau_leaping_growth() {
+    test_group("stochastic: tau-leaping growth");
+    var t, v = tau_bd(100, 0.5, 0.1, 0.01, 1.0, 42, OUT);
+    assert(is_ok(t) == 1 && last_pop(OUT, v) > 100, "N > 100");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_tau_leaping_decline
+fn test_tau_leaping_decline() {
+    test_group("stochastic: tau-leaping decline");
+    var t, v = tau_bd(100, 0.0, 1.0, 0.01, 1.0, 42, OUT);
+    assert(is_ok(t) == 1 && last_pop(OUT, v) < 100, "N < 100");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_tau_leaping_trajectory_length
+fn test_tau_leaping_trajectory_length() {
+    test_group("stochastic: tau-leaping's trajectory length");
+    var t, v = tau_bd(100, 0.5, 0.1, 0.1, 1.0, 42, OUT);
+    assert(is_ok(t) == 1 && v >= 10 && v <= 12, "about 11 rows");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_stochastic_state_serde_roundtrip
+fn test_stochastic_state_serde_roundtrip() {
+    test_group("stochastic: StochasticState round-trips through JSON");
+    var pops: i64[2];
+    pops[0] = 42;
+    pops[1] = 17;
+    var st: JvnStochasticState;
+    st.time = 1.5;
+    st.populations = &pops;
+    st.n_populations = 2;
+    var sb = str_builder_new();
+    var tw, vw = jvn_stochastic_state_to_json(sb, &st);
+    var back: JvnStochasticState;
+    var tr, vr = jvn_stochastic_state_from_json(load64(sb), load64(sb + 8), &back);
+    var tm: f64 = back.time;
+    var d: f64 = tm - 1.5;
+    var ad: f64 = f64_abs(d);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && ad < 0.0000000001, "the time");
+    assert(back.n_populations == 2 && load64(back.populations) == 42 && load64(back.populations + 8) == 17,
+        "the populations");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_stochastic_reaction_serde_roundtrip
+fn test_stochastic_reaction_serde_roundtrip() {
+    test_group("stochastic: StochasticReaction round-trips through JSON");
+    var ch: i64[4];
+    ch[0] = 0;
+    ch[1] = 1;
+    ch[2] = 1;
+    ch[3] = 0 - 1;
+    var rx: i64[4];
+    mk_rx(rxp(&rx), "test", &ch, 2);
+    var sb = str_builder_new();
+    var tw, vw = jvn_stochastic_reaction_to_json(sb, rxp(&rx));
+    var back: JvnStochasticReaction;
+    var tr, vr = jvn_stochastic_reaction_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1, "written and read");
+    assert(back.id_len == 4 && memeq(back.id, "test", 4) == 1, "the id");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_ssa_propensity_length_mismatch_is_error
+fn test_ssa_propensity_length_mismatch_is_error() {
+    test_group("stochastic: a propensity count other than the reactions' is refused");
+    var init: i64[1];
+    init[0] = 10;
+    var three: i64[4];
+    three[0] = 3;
+    store64(&three + 8, 0x3FF0000000000000);
+    store64(&three + 16, 0x3FF0000000000000);
+    store64(&three + 24, 0x3FF0000000000000);
+    var t1, v1 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_const, &three, 1.0, 100, 1, WORK, 64, OUT, CAP);
+    assert_eq(refused(t1, v1), 1, "SSA, three values for two reactions");
+    var one: i64[2];
+    one[0] = 1;
+    store64(&one + 8, 0x3FF0000000000000);
+    var t2, v2 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_const, &one, 0.1, 1.0, 1, WORK, 64, OUT, CAP);
+    assert_eq(refused(t2, v2), 1, "tau-leaping, one value for two");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_invalid_propensities_rejected
+fn test_invalid_propensities_rejected() {
+    test_group("stochastic: negative, NaN and infinite propensities are refused");
+    var init: i64[1];
+    init[0] = 10;
+    var c: i64[3];
+    c[0] = 2;
+    store64(&c + 8, 0xBFF0000000000000);
+    store64(&c + 16, 0x3FF0000000000000);
+    var t1, v1 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_const, &c, 1.0, 100, 1, WORK, 64, OUT, CAP);
+    store64(&c + 8, 0x7FF8000000000000);
+    var t2, v2 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_const, &c, 1.0, 100, 1, WORK, 64, OUT, CAP);
+    store64(&c + 8, 0x7FF0000000000000);
+    var t3, v3 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_const, &c, 0.1, 1.0, 1, WORK, 64, OUT, CAP);
+    assert(refused(t1, v1) == 1 && refused(t2, v2) == 1 && refused(t3, v3) == 1, "-1, NaN, +inf");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_species_index_out_of_range_rejected
+fn test_species_index_out_of_range_rejected() {
+    test_group("stochastic: a species index past the populations is refused");
+    var ch: i64[2];
+    ch[0] = 3;
+    ch[1] = 1;
+    var rx: i64[4];
+    mk_rx(rxp(&rx), "bad", &ch, 1);
+    var init: i64[1];
+    init[0] = 1;
+    var c: i64[2];
+    c[0] = 1;
+    store64(&c + 8, 0x3FF0000000000000);
+    var t1, v1 = jvn_gillespie_ssa(&init, 1, rxp(&rx), 1, &prop_const, &c, 1.0, 10, 1, WORK, 64, OUT, CAP);
+    var t2, v2 = jvn_tau_leaping(&init, 1, rxp(&rx), 1, &prop_const, &c, 0.1, 1.0, 1, WORK, 64, OUT, CAP);
+    assert(refused(t1, v1) == 1 && refused(t2, v2) == 1, "species 3 of 1");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_ssa_never_fires_zero_propensity_reaction
+fn test_ssa_never_fires_zero_propensity_reaction() {
+    test_group("stochastic: SSA never fires a zero-propensity reaction");
+    var init: i64[1];
+    init[0] = 5;
+    var ok = 1;
+    var seed = 0;
+    while (seed < 50) {
+        var t, v = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_zero_birth, 0, 10.0, 1000, seed, WORK, 64, OUT,
+            CAP);
+        if (is_ok(t) == 0) { ok = 0; }
+        var i = 1;
+        while (i < v) {
+            if (_jvn_u64_lt(load64(OUT + (i - 1) * 16 + 8), load64(OUT + i * 16 + 8)) == 1) { ok = 0; }
+            i = i + 1;
+        }
+        seed = seed + 1;
+    }
+    assert_eq(ok, 1, "no birth over 50 seeds");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_ssa_pure_death_mean_matches_analytic
+fn test_ssa_pure_death_mean_matches_analytic() {
+    test_group("stochastic: SSA's pure-death mean is N0·e^(-d·t)");
+    var total: f64 = 0.0;
+    var seed = 0;
+    while (seed < 400) {
+        var t, v = ssa_bd(100, 0.0, 1.0, 1.0, 10000, seed);
+        var n: f64 = _jvn_u64_to_f64(last_pop(OUT, v));
+        total = total + n;
+        seed = seed + 1;
+    }
+    var mean: f64 = total / 400.0;
+    var e: f64 = _jvn_km_cr_exp(-1.0);
+    var expected: f64 = 100.0 * e;
+    var d: f64 = mean - expected;
+    var ad: f64 = f64_abs(d);
+    assert(ad < 1.5, "within 1.5 over 400 runs");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_tau_leaping_large_population_mean
+fn test_tau_leaping_large_population_mean() {
+    test_group("stochastic: tau-leaping at N0 = 1e6 tracks the mean");
+    var t, v = tau_bd(1000000, 0.0, 1.0, 0.001, 1.0, 9, OUT);
+    var n: f64 = _jvn_u64_to_f64(last_pop(OUT, v));
+    var e: f64 = _jvn_km_cr_exp(-1.0);
+    var expected: f64 = 1000000.0 * e;
+    var d: f64 = n - expected;
+    var ad: f64 = f64_abs(d);
+    var rel: f64 = ad / expected;
+    assert(is_ok(t) == 1 && rel < 0.01, "within 1 %");
+    return 0;
+}
+
+# rust src/stochastic.rs: test_tau_leaping_reproducible
+fn test_tau_leaping_reproducible() {
+    test_group("stochastic: tau-leaping is reproducible from its seed");
+    var ta, a = tau_bd(500, 0.6, 0.4, 0.05, 2.0, 77, OUT);
+    var tb, b = tau_bd(500, 0.6, 0.4, 0.05, 2.0, 77, OUT2);
+    assert(is_ok(ta) == 1 && is_ok(tb) == 1 && a == b, "the same length");
+    assert_eq(memeq(OUT, OUT2, a * 16), 1, "the same rows");
+    return 0;
+}
+
+# ── the port's contracts ──
+
+# The buffers, the counts, the unsigned species compare, one callback call per event without heap growth,
+# saturation at u64::MAX, and the JSON codecs' refusals.
+fn test_port_contracts() {
+    test_group("port: the trajectory buffer");
+    var t1, v1 = ssa_bd(3, 0.0, 1.0, 100.0, 1000, 5);
+    assert(is_ok(t1) == 1 && v1 == 4, "three deaths: four rows");
+    var init: i64[1];
+    init[0] = 3;
+    var rates: f64[3];
+    rates[0] = 0.0;
+    rates[1] = 1.0;
+    var t2, v2 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, 100.0, 1000, 5, WORK, 64, OUT, 3);
+    assert(is_err_result(t2) == 1 && v2 == JVN_ERR_BUFFER_TOO_SMALL, "cap 3 < 4 rows");
+    var t3, v3 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, 100.0, 1000, 5, WORK, 64, OUT, 4);
+    assert(is_ok(t3) == 1 && v3 == 4, "cap 4 is enough");
+    var t4, v4 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, 100.0, 1000, 5, WORK, 2, OUT, 4);
+    assert(is_err_result(t4) == 1 && v4 == JVN_ERR_BUFFER_TOO_SMALL, "work 2 < 2 + 1");
+    var t5, v5 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, -1.0, 1000, 5, WORK, 2, OUT, 0);
+    assert_eq(refused(t5, v5), 1, "Rust's refusal comes first");
+    var t6, v6 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, WORK, 4, OUT, 4);
+    assert(is_err_result(t6) == 1 && v6 == JVN_ERR_BUFFER_TOO_SMALL, "tau's work 4 < 2·2 + 1");
+    var t7, v7 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, WORK, 5, OUT, 2);
+    assert(is_err_result(t7) == 1 && v7 == JVN_ERR_BUFFER_TOO_SMALL, "tau's three rows in cap 2");
+    var t8, v8 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, WORK, 5, OUT, 3);
+    assert(is_ok(t8) == 1 && v8 == 3, "leaps of 0.5 to 1: three rows");
+
+    test_group("port: counts and the unsigned species compare");
+    var t9, v9 = jvn_gillespie_ssa(&init, 0 - 1, rxp(BD), 2, &prop_bd, &rates, 1.0, 10, 5, WORK, 64, OUT, CAP);
+    var t10, v10 = jvn_gillespie_ssa(&init, 1, rxp(BD), 0 - 2, &prop_bd, &rates, 1.0, 10, 5, WORK, 64, OUT, CAP);
+    assert(refused(t9, v9) == 1 && refused(t10, v10) == 1, "a negative species or reaction count");
+    var ch: i64[2];
+    ch[0] = 0 - 1;
+    ch[1] = 1;
+    var rx: i64[4];
+    mk_rx(rxp(&rx), "max", &ch, 1);
+    var one: i64[2];
+    one[0] = 1;
+    store64(&one + 8, 0x3FF0000000000000);
+    var t11, v11 = jvn_gillespie_ssa(&init, 1, rxp(&rx), 1, &prop_const, &one, 1.0, 10, 5, WORK, 64, OUT, CAP);
+    assert_eq(refused(t11, v11), 1, "species usize::MAX is past the populations, not below 0");
+    mk_rx(rxp(&rx), "neg", &ch, 0 - 1);
+    var t12, v12 = jvn_gillespie_ssa(&init, 1, rxp(&rx), 1, &prop_const, &one, 1.0, 10, 5, WORK, 64, OUT, CAP);
+    assert_eq(refused(t12, v12), 1, "a negative change count");
+
+    test_group("port: one callback call per event, no heap growth");
+    var cr: i64[3];
+    store64(&cr, 0);
+    store64(&cr + 8, 0x3FF0000000000000);
+    cr[2] = 0;
+    var big: i64[1];
+    big[0] = 2000;
+    var h0 = alloc_used();
+    var t13, v13 = jvn_gillespie_ssa(&big, 1, rxp(BD), 2, &prop_bd_counted, &cr, 1000.0, 100000, 9, WORK, 64, OUT,
+        CAP);
+    var grew = alloc_used() - h0;
+    assert(is_ok(t13) == 1 && v13 == 2001 && cr[2] == 2001, "2,000 deaths: 2,001 calls, the last finding 0");
+    assert_eq(grew, 0, "the heap did not grow");
+
+    test_group("port: saturation at u64::MAX");
+    var top: i64[1];
+    top[0] = 0 - 2;
+    var up: f64[3];
+    up[0] = 0.0000000000000000001;
+    up[1] = 0.0;
+    var t14, v14 = jvn_gillespie_ssa(&top, 1, rxp(BD), 2, &prop_bd, &up, 5.0, 50, 6, WORK, 64, OUT, CAP);
+    assert(is_ok(t14) == 1 && v14 > 2 && last_pop(OUT, v14) == 0 - 1, "births stop at 2^64 - 1");
+
+    test_group("port: the JSON codecs' refusals and forms");
+    var bad: i64[1];
+    store8(&bad, 255);
+    mk_rx(rxp(&rx), "x", &ch, 1);
+    var rr: *JvnStochasticReaction = rxp(&rx);
+    rr.id = &bad;
+    rr.id_len = 1;
+    var sb = str_builder_new();
+    var tw1, vw1 = jvn_stochastic_reaction_to_json(sb, rr);
+    assert(refused(tw1, vw1) == 1 && load64(sb + 8) == 0, "an id that is not UTF-8, nothing written");
+    var st: JvnStochasticState;
+    st.time = 1.0;
+    st.populations = &top;
+    st.n_populations = 0 - 1;
+    var tw2, vw2 = jvn_stochastic_state_to_json(sb, &st);
+    assert_eq(refused(tw2, vw2), 1, "a negative population count");
+    var nan: f64 = _jvn_km_nan();
+    st.time = nan;
+    st.n_populations = 1;
+    var sb2 = str_builder_new();
+    var tw3, vw3 = jvn_stochastic_state_to_json(sb2, &st);
+    assert(is_ok(tw3) == 1 && load64(sb2 + 8) == 50 && memeq(load64(sb2), "{\"time\":null,", 13) == 1,
+        "NaN as null, 2^64 - 2 unsigned");
+    var back: JvnStochasticReaction;
+    var doc = "{\"id\":\"a\",\"state_change\":[[9223372036854775808,1]]}";
+    var tr1, vr1 = jvn_stochastic_reaction_from_json(doc, strlen(doc), &back);
+    assert(is_err_result(tr1) == 1 && vr1 == JVN_ERR_DESERIALIZE, "a species at 2^63: ADR 007's reader limit");
+    var doc2 = "[\"a\",[[2,-9223372036854775808]]]";
+    var tr2, vr2 = jvn_stochastic_reaction_from_json(doc2, strlen(doc2), &back);
+    var c0: *JvnStateChange = back.state_change;
+    assert(is_ok(tr2) == 1 && back.n_changes == 1 && c0.species == 2 && c0.change == 0 - 9223372036854775807 - 1,
+        "the sequence form, i64::MIN");
+    var doc3 = "{\"time\":null,\"populations\":[]}";
+    var bs: JvnStochasticState;
+    var tr3, vr3 = jvn_stochastic_state_from_json(doc3, strlen(doc3), &bs);
+    assert(is_err_result(tr3) == 1 && vr3 == JVN_ERR_DESERIALIZE, "a null time is refused, as serde refuses it");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    OUT = alloc(CAP * 24 + 8);
+    OUT2 = alloc(CAP * 24 + 8);
+    WORK = alloc(64 * 8);
+    birth_death();
+    test_gillespie_ssa_pure_birth();
+    test_gillespie_ssa_pure_death();
+    test_gillespie_ssa_reproducible();
+    test_gillespie_ssa_two_species();
+    test_gillespie_ssa_empty_reactions();
+    test_tau_leaping_growth();
+    test_tau_leaping_decline();
+    test_tau_leaping_trajectory_length();
+    test_stochastic_state_serde_roundtrip();
+    test_stochastic_reaction_serde_roundtrip();
+    test_ssa_propensity_length_mismatch_is_error();
+    test_invalid_propensities_rejected();
+    test_species_index_out_of_range_rejected();
+    test_ssa_never_fires_zero_propensity_reaction();
+    test_ssa_pure_death_mean_matches_analytic();
+    test_tau_leaping_large_population_mean();
+    test_tau_leaping_reproducible();
+    test_port_contracts();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

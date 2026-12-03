@@ -8,7 +8,8 @@
 # MetabolicNetwork's and metabolism's two enums; part 2b: FbaResult's. M4: the DNA and protein readers (gc_content,
 # reverse_complement, translate_orf, protein_molecular_weight, the codons, the offending character) and the three
 # genetics enums. M5 part 1: epidemiology's five states and parameters; part 2: pharmacokinetics' two; part 3:
-# resistance's two enums and CheckerboardResult. Each type's codec joins with its milestone (M6 the stochastic types).
+# resistance's two enums and CheckerboardResult. M6 part 1: StochasticReaction and StochasticState. Each type's codec
+# joins with its milestone.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -37,6 +38,8 @@ include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
 include "src/resistance_data.cyr"
 include "src/resistance.cyr"
+include "src/stochastic_data.cyr"
+include "src/stochastic.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -52,6 +55,7 @@ var _fz_taxa = 0;
 var _fz_networks = 0;
 var _fz_dna = 0;
 var _fz_boards = 0;
+var _fz_stochastic = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -540,6 +544,56 @@ fn fuzz_resistance(data, len) {
     return 0;
 }
 
+# stochastic on one input: an accepted StochasticReaction has a UTF-8 id and changes whose species is below 2^63 (ADR
+# 007), an accepted StochasticState a finite time and populations below 2^63; each, written then read back, is the
+# same value, bit for bit.
+fn fuzz_stochastic(data, len) {
+    reset_via(_fz_arena);
+    var r: JvnStochasticReaction;
+    var r2: JvnStochasticReaction;
+    var t1, v1 = jvn_stochastic_reaction_from_json_a(_fz_arena, data, len, &r);
+    if (is_ok(t1) == 1) {
+        _fz_stochastic = _fz_stochastic + 1;
+        if (_jvn_utf8_valid(r.id, r.id_len) == 0 || r.n_changes < 0) { _fz_bad = _fz_bad + 1; }
+        var k = 0;
+        while (k < r.n_changes) {
+            var c: *JvnStateChange = r.state_change + k;
+            if (c.species < 0) { _fz_bad = _fz_bad + 1; }
+            k = k + 1;
+        }
+        var sb = str_builder_new_a(_fz_arena);
+        var tw, vw = jvn_stochastic_reaction_to_json_a(_fz_arena, sb, &r);
+        var tr, vr = jvn_stochastic_reaction_from_json_a(_fz_arena, load64(sb), load64(sb + 8), &r2);
+        var same = is_ok(tw) & is_ok(tr);
+        if (same == 1) { same = (r.id_len == r2.id_len) & (r.n_changes == r2.n_changes); }
+        if (same == 1) { same = memeq(r.id, r2.id, r.id_len); }
+        if (same == 1) { same = memeq(r.state_change, r2.state_change, r.n_changes * 16); }
+        if (same == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var st: JvnStochasticState;
+    var st2: JvnStochasticState;
+    var t2, v2 = jvn_stochastic_state_from_json_a(_fz_arena, data, len, &st);
+    if (is_ok(t2) == 1) {
+        _fz_stochastic = _fz_stochastic + 1;
+        var tm: f64 = st.time;
+        if (_jvn_is_finite(tm) == 0) { _fz_bad = _fz_bad + 1; }
+        var j = 0;
+        while (j < st.n_populations) {
+            if (load64(st.populations + j * 8) < 0) { _fz_bad = _fz_bad + 1; }
+            j = j + 1;
+        }
+        var sb2 = str_builder_new_a(_fz_arena);
+        var tw2, vw2 = jvn_stochastic_state_to_json_a(_fz_arena, sb2, &st);
+        var tr2, vr2 = jvn_stochastic_state_from_json_a(_fz_arena, load64(sb2), load64(sb2 + 8), &st2);
+        var tm2: f64 = st2.time;
+        var same2 = is_ok(tw2) & is_ok(tr2);
+        if (same2 == 1) { same2 = (load64(&tm) == load64(&tm2)) & (st.n_populations == st2.n_populations); }
+        if (same2 == 1) { same2 = memeq(st.populations, st2.populations, st.n_populations * 8); }
+        if (same2 == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
@@ -552,6 +606,7 @@ fn fuzz_main(data, len) {
     fuzz_epidemiology(data, len);
     fuzz_pharmacokinetics(data, len);
     fuzz_resistance(data, len);
+    fuzz_stochastic(data, len);
     return 0;
 }
 
@@ -602,7 +657,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 47;
+    var nseeds = 50;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -651,6 +706,9 @@ fn main() {
     store64(seeds + 352, "{\"fic_grid\":[[0.25,0.5],[0.5,0.75]],\"min_fic\":0.25,\"interaction\":\"Synergy\"}");
     store64(seeds + 360, "[[[1.0],[2.0,3.0]],1.0,{\"Additive\":null}]");
     store64(seeds + 368, "\"BetaLactam\"");
+    store64(seeds + 376, "{\"id\":\"predation\",\"state_change\":[[0,-1],[1,1]]}");
+    store64(seeds + 384, "[\"\\u00e9\",[[3,-9223372036854775808],[0,9223372036854775807]]]");
+    store64(seeds + 392, "{\"time\":0.5,\"populations\":[100,0,9223372036854775807]}");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -694,6 +752,8 @@ fn main() {
     fmt_int(_fz_dna);
     print(", as one of resistance's enums or a CheckerboardResult, written and read back: ", 79);
     fmt_int(_fz_boards);
+    print(", as a StochasticReaction or StochasticState, written and read back: ", 69);
+    fmt_int(_fz_stochastic);
     println(")");
     return 0;
 }

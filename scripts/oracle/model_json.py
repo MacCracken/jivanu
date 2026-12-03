@@ -250,7 +250,7 @@ def read_struct(fields, doc, port=False):
 
 
 # ── kinds (M2's structs; M3's nested ones: metabolism's Reaction, MetabolicNetwork, FbaResult) ──
-# A kind is "f64", "u64", "bool", "String", ("vec", kind) (a Rust Vec), ("tuple", [kind, …]), ("struct", Name,
+# A kind is "f64", "u64", "i64" (M6), "bool", "String", ("vec", kind) (a Rust Vec), ("tuple", [kind, …]), ("struct", Name,
 # [(field, kind), …]), ("enum", Enum, names) (a unit enum; its value is the variant's name), or "matrix": a
 # Vec<Vec<f64>> that the port reads only when every row has the same length (ADR 005 row 14: its stoichiometric matrix
 # is one row-major buffer). A value's tokens: an f64 `f:`, a u64 or bool `i:`, a String `s:`, a Vec `v:len` then its
@@ -262,6 +262,8 @@ def json_value(kind, x):
         return json_f64(x)
     if kind == "u64":
         return json_u64(x)
+    if kind == "i64":
+        return json_i64(x)
     if kind == "bool":
         return json_bool(x)
     if kind == "String":

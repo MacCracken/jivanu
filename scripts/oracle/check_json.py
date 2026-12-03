@@ -476,6 +476,8 @@ def rd_type(ty, structs, v, port, enums=None):
     CheckerboardResult holds a DrugInteraction). With `port` True a Vec<Vec<f64>> of rows of different lengths refuses
     (ADR 005 rows 14 and 16: the port's matrix is one row-major buffer); "bayan" applies bayan's limits only."""
     ty = ty.strip()
+    if ty == "usize":                          # a 64-bit target's usize, as serde reads it (M6: stochastic's species)
+        ty = "u64"
     if ty in ("f64", "u64", "i64", "bool", "String"):
         return rd(ty, v, port)
     if enums and ty in enums:
@@ -549,6 +551,8 @@ def text_type(ty, structs, x, enums=None):
         return text_str(x.encode())
     if ty == "f64":
         return text_f64(x).encode()
+    if ty in ("u64", "usize", "i64"):
+        return str(x).encode()
     if ty == "bool":
         return b"true" if x else b"false"
     if ty == "String":

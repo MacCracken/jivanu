@@ -110,6 +110,9 @@ CLASS.update({f"resistance::{fn}": "B" for fn in ("resistance_transfer_rate", "f
 CLASS.update({"resistance::classify_interaction": "A", "enum AntibioticClass": "A", "enum DrugInteraction": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("AntibioticClass", "DrugInteraction", "CheckerboardResult")})
+CLASS.update({"stochastic::gillespie_ssa": "C", "stochastic::tau_leaping": "C"})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("StochasticReaction", "StochasticState")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -798,13 +801,21 @@ class _Rng:
             u = self.uniform() - 0.5
             v = self.uniform()
             us = 0.5 - abs(u)
-            k = float(math.floor((2.0 * a / us + b) * u + lam + 0.43))
+            x = (2.0 * a / us + b) * u + lam + 0.43
+            k = float(math.floor(x)) if math.isfinite(x) else x     # λ = ∞: ±∞ or NaN pass through floor
             if us >= 0.07 and v <= vr:
-                return int(k) if k >= 0 else 0
+                return _rs_as_u64(k)
             if k < 0.0 or (us < 0.013 and v > us):
                 continue
             if cr_ln(v) + lia - cr_ln(a / (us * us) + b) <= -lam + k * ll - _ln_fact(k):
-                return int(k) if k >= 0 else 0
+                return _rs_as_u64(k)
+
+
+def _rs_as_u64(k):
+    """`k as u64` for an integer-valued f64: NaN and negatives 0, past 2^64 − 1 (+∞ included) 2^64 − 1."""
+    if k != k or k < 0.0:
+        return 0
+    return M64 if k >= 2.0 ** 64 else int(k)
 
 
 def _ln_fact(k):
@@ -2887,6 +2898,196 @@ def check_metabolism(root, rows):
     return bad + fx.report()
 
 
+# ── stochastic (M6 part 1): stochastic.rs a second time ──
+#
+# The two loops transcribed again from stochastic.rs: each + × ÷ an exact rational rounded once (x_add, x_mul, x_div),
+# −ln the decimal model's (cr_ln, then the sign bit flipped), every comparison on the IEEE ordering key of the bits,
+# the LCG and the Poisson draws this file's own (_Rng), the populations exact integers saturated at 0 and 2^64 − 1, a
+# population's f64 the hand-rounded u64_as_f64. The two propensity families (the golden format's: mass action, a
+# constant vector) on the same arithmetic. The structs' JSON by check_json's reader and writer of the fields' Rust type
+# text.
+
+def _st_gt(a, b):
+    return order_key(tobits(a)) > order_key(tobits(b))
+
+
+def _st_parse(ins):
+    """(initial, reactions as change lists, family, the remaining tokens) of a gillespie_ssa or tau_leaping row."""
+    n = int(ins[0][2:])
+    init = [tok_i(t) for t in ins[1:1 + n]]
+    nr = int(ins[1 + n][2:])
+    k = 2 + n
+    rxns = []
+    for _ in range(nr):                                  # `s:<id> v:<k>`, then k pairs
+        nc = int(ins[k + 1][2:])
+        rxns.append([(tok_i(ins[k + 2 + 2 * j]), tok_i(ins[k + 3 + 2 * j])) for j in range(nc)])
+        k += 2 + 2 * nc
+    kind = check_json.unpct(ins[k][2:]).decode()
+    m = int(ins[k + 1][2:])
+    k += 2
+    if kind == "const":
+        ents = [fbits(tok_f(t)) for t in ins[k:k + m]]
+        k += m
+    else:
+        ents = []
+        for _ in range(m):
+            c, q = fbits(tok_f(ins[k])), int(ins[k + 1][2:])
+            ents.append((c, [tok_i(t) for t in ins[k + 2:k + 2 + q]]))
+            k += 2 + q
+    return init, rxns, (kind, ents), ins[k:]
+
+
+def _st_checked(fam, state, n_reactions):
+    kind, ents = fam
+    if kind == "const":
+        props = list(ents)
+    else:
+        props = []
+        for c, reactants in ents:
+            a = c
+            for r in reactants:
+                a = x_mul(a, u64_as_f64(state[r]))
+            props.append(a)
+    if len(props) != n_reactions:
+        raise _Refused("ComputationError")
+    total = 0.0
+    for p in props:
+        b = tobits(p)
+        if is_nan_bits(b) or is_inf_bits(b) or (b >> 63 and b & ~SIGN & M64):   # −0 passes `p >= 0.0`
+            raise _Refused("ComputationError")
+        total = x_add(total, p)
+    return props, total
+
+
+def _st_valid(rxns, n):
+    if not rxns or any(s >= n for ch in rxns for s, _ in ch):
+        raise _Refused("ComputationError")
+
+
+def _st_apply(state, changes, firings):
+    for s, c in changes:
+        d = min(abs(c) * firings, M64)
+        state[s] = min(state[s] + d, M64) if c >= 0 else max(state[s] - d, 0)
+
+
+def _st_ssa(init, rxns, fam, t_end, max_events, seed, mult):
+    _pos(t_end)
+    _st_valid(rxns, len(init))
+    state, t, r = list(init), 0.0, _Rng(seed, mult)
+    rows = [(t, tuple(state))]
+    for _ in range(min(max_events, 10 ** 6)):
+        props, total = _st_checked(fam, state, len(rxns))
+        if not _st_gt(total, 0.0) or not _st_gt(t_end, t):
+            break
+        u = r.uniform()
+        u1 = u if _st_gt(u, 1e-15) else 1e-15
+        t = x_add(t, x_div(x_neg(cr_ln(u1)), total))
+        if _st_gt(t, t_end):
+            break
+        threshold = x_mul(r.uniform(), total)
+        cumulative, sel = 0.0, None
+        for j, p in enumerate(props):
+            cumulative = x_add(cumulative, p)
+            if not math.isnan(threshold) and _st_gt(cumulative, threshold):
+                sel = j
+                break
+        if sel is None:
+            sel = max((j for j, p in enumerate(props) if _st_gt(p, 0.0)), default=None)
+        if sel is not None:
+            _st_apply(state, rxns[sel], 1)
+        rows.append((t, tuple(state)))
+    return rows
+
+
+def _st_tau(init, rxns, fam, tau, t_end, seed, mult):
+    _pos(tau)
+    _pos(t_end)
+    _st_valid(rxns, len(init))
+    state, t, r = list(init), 0.0, _Rng(seed, mult)
+    rows = [(t, tuple(state))]
+    while _st_gt(t_end, t):
+        props, _ = _st_checked(fam, state, len(rxns))
+        rem = x_sub(t_end, t)
+        step = rem if _st_gt(tau, rem) else tau
+        counts = []
+        for p in props:
+            lam = x_mul(p, step)
+            counts.append(r.draw(lam) if _st_gt(lam, 0.0) else 0)
+        for changes, k in zip(rxns, counts):
+            if k > 0:
+                _st_apply(state, changes, k)
+        t = x_add(t, step)
+        rows.append((t, tuple(state)))
+    return rows
+
+
+def _st_toks(rows):
+    out = [f"v:{len(rows)}"]
+    for t, pops in rows:
+        out += [f"f:{tobits(t):016x}", f"v:{len(pops)}"] + [f"i:{x}" for x in pops]
+    return out
+
+
+def _st_value(ty, ins):
+    """A to_string row's input tokens as check_json.text_type's value of struct `ty`."""
+    if ty == "StochasticReaction":
+        n = int(ins[1][2:])
+        return [check_json.unpct(ins[0][2:]), [(tok_i(ins[2 + 2 * j]), tok_i(ins[3 + 2 * j])) for j in range(n)]], \
+            2 + 2 * n
+    n = int(ins[1][2:])
+    return [tok_f(ins[0]), [tok_i(t) for t in ins[2:2 + n]]], 2 + n
+
+
+def check_stochastic(root, rows):
+    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
+    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    structs = module_structs(root, "stochastic")
+    notes = _golden_notes(root, "stochastic")
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        try:
+            if fn.startswith("serde_json::to_string<"):
+                ty = fn[len("serde_json::to_string<"):-1]
+                val, end = _st_value(ty, ins)
+                ok = end == len(ins) and outs == ["s:" + g.pct_bytes(check_json.text_type(ty, structs, val))]
+            elif fn.startswith("serde_json::from_slice<"):
+                ty = fn[len("serde_json::from_slice<"):-1]
+                doc = check_json.unpct(ins[0][2:])
+                serde = check_json.read_type(ty, structs, doc, False)
+                port = check_json.read_type(ty, structs, doc, True)
+                m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
+                if port == serde:
+                    ok = outs == serde and m is None
+                else:
+                    ok = outs == serde and m is not None and m.group(1) == "ADR 007 reader limit" and \
+                        check_json.read_type(ty, structs, doc, "bayan") != serde and m.group(2).split(" ") == port
+            else:
+                init, rxns, fam, rest = _st_parse(ins)
+                if fn == "stochastic::gillespie_ssa":
+                    want = _st_ssa(init, rxns, fam, fbits(tok_f(rest[0])), tok_i(rest[1]), tok_i(rest[2]), mult)
+                elif fn == "stochastic::tau_leaping":
+                    want = _st_tau(init, rxns, fam, fbits(tok_f(rest[0])), fbits(tok_f(rest[1])), tok_i(rest[2]),
+                                   mult)
+                else:
+                    raise KeyError(fn)
+                ok = outs == _st_toks(want)
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED stochastic: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    d = cyr_items(root / "src" / "stochastic_data.cyr")
+    for struct, fields in structs.items():
+        var = "_JVN_" + "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(struct)) + \
+            "_FIELDS"
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in fields]:
+            bad += 1
+            print(f"  stochastic_data.cyr: {var}")
+    return bad
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -2945,6 +3146,8 @@ def main(argv):
             bad += check_pharmacokinetics(root, rows)
         if name == "resistance":
             bad += check_resistance(root, rows)
+        if name == "stochastic":
+            bad += check_stochastic(root, rows)
         if name in closed_forms.MODULES:
             print(f"  {name}: closed forms against their exact formulas (ADR 006, c = e / (1 + κ + A)):")
             bad += closed_forms.check(name, rows)

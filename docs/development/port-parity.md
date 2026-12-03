@@ -588,3 +588,36 @@ partials analytically, checked against the differences on 200 random series), A 
   guard dropped, Michaelis–Menten underflowing to 0 and the IV bolus overflowing to ∞ at moderate inputs, logistic
   10 ulp off where A ≈ 0, cardinal_temperature 30 ulp off at κ < 1, a checkerboard cell 3 ulp off, tilman_r_star's
   rows removed.
+
+## 9. M6 Stochastic
+
+### 9a. Part 1: stochastic.rs (2026-12-02)
+
+- `src/stochastic.cyr`: `jvn_gillespie_ssa` and `jvn_tau_leaping` on the seeded LCG and Poisson sampler, StochasticReaction
+  (`JvnStochasticReaction`: the id as bytes, `JvnStateChange` pairs) and StochasticState (`JvnStochasticState`) with their
+  codecs; `src/stochastic_data.cyr` generated. Rust's propensity closure is a callback with a context, `fn(ctx, state,
+  n_species, props, n_reactions): count`, called once per event or leap; its count keeps Rust's length check. The
+  trajectory fills the caller's buffer as rows of 1 + n_species words and the scratch is the caller's; a run never
+  takes more than the buffer's rows (ADR 005 row 17).
+- **Golden rows:** `stochastic.tsv`, 549 (C 223, A 326): 148 SSA and 75 tau-leaping runs (8,255 trajectory rows),
+  each from one of two propensity families the harness implements as callbacks (mass action and a constant vector).
+  Three seeds are constructed by solving the LCG backwards, and the emitter checks each reaches its branch: the first
+  uniform 0 (the 1e-15 clamp), the second 0 (a zero propensity listed first is never chosen: the comparison is strict),
+  and a subnormal total of 2⁻¹⁰⁵⁴ whose threshold rounds up to the total, so no running sum passes it and the last
+  positive reaction fires (the `rposition` fallback, which needs a finite wait as well: u1 = 1 − 2⁻³¹ and t_end =
+  f64::MAX). Propensities summing to +∞ make every wait 0 and every threshold ∞ or NaN: each event takes the fallback.
+  Tau-leaping at λ = +∞ draws 0 or u64::MAX, by the sign of its uniform (Rust's `floor` of ±∞ or NaN, then `as u64`);
+  both Python models' samplers now pass a non-finite k through as Rust does (no earlier row reaches it: every other
+  corpus is byte-identical).
+- **Model 2:** the loops on exact rationals and the decimal ln, its own LCG and sampler, comparisons on the IEEE
+  ordering key, the JSON by `check_json.py` (`usize` and `i64` added); 13 of 13 planted mutations caught. A planted
+  mutation found an emitter bug first: the edge StochasticStates (a NaN, ±∞ or −0 time, u64::MAX populations) came
+  after 120 trajectory states and were cut; they are now written first. **Replay: every row on the first run**, at
+  0 ulp, 5 ADR 007 reader-limit rows accepted.
+- **Tests:** all 17 of stochastic.rs's tests (it has none in integration.rs or validation.rs), the 400-run pure-death
+  mean within 1.5 of 100·e⁻¹ and the 10⁶-population tau-leaping mean within 1 %; the contracts (the buffers, negative
+  counts, a species of usize::MAX, 2,001 callback calls for 2,000 deaths with no heap growth, saturation, the codecs'
+  refusals); 43 assertions. The ledger: 355 of 393; stochastic PORTED, surface parity 8 of 8. The fuzz harness reads
+  both structs (765 of 50,000 inputs, each round-tripped bit for bit).
+- **Benchmarks:** gillespie_ssa_100 14.3 µs, tau_leaping_1e6_pop 6.07 µs (Rust 2.51 µs and 817.73 ns;
+  `docs/benchmarks-rust-v-cyrius.md`).

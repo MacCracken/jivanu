@@ -1,0 +1,17 @@
+# jivanu — stochastic data: stochastic.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/stochastic.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_stochastic.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/stochastic.tsv).
+
+# stochastic::StochasticReaction's field names, NUL-separated in declaration order: id, state_change.
+var _JVN_STOCHASTIC_REACTION_FIELDS: u8[16] = {
+    105, 100, 0,  # id
+    115, 116, 97, 116, 101, 95, 99, 104, 97, 110, 103, 101, 0,  # state_change
+};
+
+# stochastic::StochasticState's field names, NUL-separated in declaration order: time, populations.
+var _JVN_STOCHASTIC_STATE_FIELDS: u8[17] = {
+    116, 105, 109, 101, 0,  # time
+    112, 111, 112, 117, 108, 97, 116, 105, 111, 110, 115, 0,  # populations
+};

@@ -61,7 +61,8 @@ class Lcg:
             u = self.next_f64() - 0.5
             v = self.next_f64()
             us = 0.5 - abs(u)
-            k = float(math.floor((2.0 * a / us + b) * u + lam + 0.43))
+            x = (2.0 * a / us + b) * u + lam + 0.43
+            k = x if not math.isfinite(x) else float(math.floor(x))   # λ = ∞ (tau-leaping): ±∞ or NaN, as Rust's floor
             if us >= 0.07 and v <= vr:
                 return f64_as_u64(k)
             if k < 0.0 or (us < 0.013 and v > us):
@@ -72,8 +73,11 @@ class Lcg:
 
 
 def f64_as_u64(x):
+    """Rust's `as u64`: NaN and below 0 give 0, +∞ and above 2^64 − 1 saturate."""
     if x != x or x < 0:
         return 0
+    if x == math.inf:
+        return M64
     return min(int(x), M64)
 
 

@@ -114,6 +114,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   bound per function, and the four single divisions are correctly rounded. It finds that logistic_growth and
   baranyi_roberts lose up to 1.4·10⁵ ulp when n₀ > K, a cancellation in the 1.x formula that the port transcribes
   (a 2.1.x candidate on the roadmap).
+- M6 part 1: stochastic.rs (`src/stochastic.cyr`) — Gillespie's direct method and tau-leaping on a reaction network,
+  the propensity a callback with a context (called once per event or leap, nothing allocated), the trajectory as rows in
+  a caller buffer, and the JSON codecs of StochasticReaction and StochasticState
+  ([ADR 005](docs/adr/005-port-api-divergences.md) rows 3, 4 and 17). 549 golden rows (148 SSA and 75 tau-leaping
+  runs, including the selection's `rposition` fallback and λ = +∞ draws) checked by two models and replayed on three
+  targets; stochastic.rs's 17 tests.
 
 ### Fixed
 

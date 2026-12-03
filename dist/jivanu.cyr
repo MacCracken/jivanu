@@ -9821,3 +9821,408 @@ fn jvn_checkerboard_result_from_json_a(a, buf, n, out: *JvnCheckerboardResult): 
 fn jvn_checkerboard_result_from_json(buf, n, out: *JvnCheckerboardResult): Result {
     return jvn_checkerboard_result_from_json_a(default_alloc(), buf, n, out);
 }
+
+# --- stochastic_data.cyr ---
+
+# jivanu — stochastic data: stochastic.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/stochastic.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_stochastic.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/stochastic.tsv).
+
+# stochastic::StochasticReaction's field names, NUL-separated in declaration order: id, state_change.
+var _JVN_STOCHASTIC_REACTION_FIELDS: u8[16] = {
+    105, 100, 0,  # id
+    115, 116, 97, 116, 101, 95, 99, 104, 97, 110, 103, 101, 0,  # state_change
+};
+
+# stochastic::StochasticState's field names, NUL-separated in declaration order: time, populations.
+var _JVN_STOCHASTIC_STATE_FIELDS: u8[17] = {
+    116, 105, 109, 101, 0,  # time
+    112, 111, 112, 117, 108, 97, 116, 105, 111, 110, 115, 0,  # populations
+};
+
+# --- stochastic.cyr ---
+
+# stochastic.cyr — stochastic simulation of reaction networks: Gillespie's direct method (SSA) and tau-leaping (port
+# of rust-old/src/stochastic.rs; M6 part 1).
+#
+# Both simulators run on the seeded LCG and Poisson sampler (src/rng.cyr), so the same inputs and seed give the same
+# trajectory on every target, and transcribe stochastic.rs's loops in its operation order (P10): the waiting time
+# −ln(max(u1, 1e-15)) / total on the correctly rounded ln, the selection by a running sum strictly past u2·total with
+# the last positive propensity as the fallback, tau-leaping's draws for every reaction before any is applied, and
+# populations saturating at 0 and 2^64 − 1. Rust's propensity closure is a callback (ADR 005 row 3):
+#
+#     fn propensity(ctx, state, n_species, props: *f64, n_reactions): count
+#
+# reads the populations (n_species u64s at `state`), writes up to n_reactions propensities to `props`, and returns
+# how many it has: a count other than n_reactions is Rust's length error. It is called once per event or leap, with
+# nothing allocated (P12). A trajectory goes into the caller's buffer as rows of 1 + n_species words — the time (f64),
+# then the populations (u64) — Rust's Vec<StochasticState> (ADR 005 rows 4 and 17); the scratch (the propensities, the
+# working state, tau-leaping's firing counts) is the caller's `work`. stochastic_data.cyr (generated) holds the
+# structs' field names. tests/golden/stochastic.tsv holds both simulators and the JSON against the accurate value.
+
+# One entry of a StochasticReaction's state_change, Rust's `(usize, i64)`: the species index (a u64) and the change.
+struct JvnStateChange {
+    species;
+    change;
+}
+
+# stochastic::StochasticReaction: its id (`id_len` UTF-8 bytes at `id`) and its `n_changes` state changes.
+struct JvnStochasticReaction {
+    id;
+    id_len;
+    state_change: *JvnStateChange;
+    n_changes;
+}
+
+# stochastic::StochasticState: the time and the `n_populations` populations (u64s) at `populations`.
+struct JvnStochasticState {
+    time: f64;
+    populations;
+    n_populations;
+}
+
+# A word as a typed JvnStateChange pointer (an allocation of state changes).
+fn _jvn_sto_changep(p): *JvnStateChange {
+    return p;
+}
+
+# Rust's validate_reactions, plus the port's counts (a count below 0 is no Rust slice): JVN_ERR_COMPUTATION_ERROR for
+# no reaction or a state change naming a species at or past n_species (compared unsigned: a usize), else 0.
+#must_use
+fn _jvn_sto_check(reactions: *JvnStochasticReaction, n_reactions, n_species): i64 {
+    if (n_species < 0 || n_reactions <= 0) { return JVN_ERR_COMPUTATION_ERROR; }
+    var j = 0;
+    while (j < n_reactions) {
+        var rx: *JvnStochasticReaction = reactions + j;
+        if (rx.n_changes < 0) { return JVN_ERR_COMPUTATION_ERROR; }
+        var k = 0;
+        while (k < rx.n_changes) {
+            var c: *JvnStateChange = rx.state_change + k;
+            if (_jvn_u64_lt(c.species, n_species) == 0) { return JVN_ERR_COMPUTATION_ERROR; }
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    return JVN_ERR_NONE;
+}
+
+# Rust's checked_propensities: the callback's propensities into `props`, each finite and >= 0 (−0 passes), summed from
+# +0 in order into *total. 0, or JVN_ERR_COMPUTATION_ERROR for a count other than n_reactions or a bad propensity.
+#must_use
+fn _jvn_sto_props(propensity, ctx, state, n_species, props: *f64, n_reactions, total: *f64): i64 {
+    var count = callptr(propensity, ctx, state, n_species, props, n_reactions);
+    if (count != n_reactions) { return JVN_ERR_COMPUTATION_ERROR; }
+    var sum: f64 = 0.0;
+    var j = 0;
+    while (j < n_reactions) {
+        var p: f64 = props[j];
+        if (_jvn_is_finite(p) == 0) { return JVN_ERR_COMPUTATION_ERROR; }
+        if (p < 0.0) { return JVN_ERR_COMPUTATION_ERROR; }
+        sum = sum + p;
+        j = j + 1;
+    }
+    total[0] = sum;
+    return JVN_ERR_NONE;
+}
+
+# Rust's apply_reaction: each change × firings (u64::unsigned_abs, saturating), added or subtracted with saturation.
+fn _jvn_sto_apply(state, n_species, rx: *JvnStochasticReaction, firings) {
+    var k = 0;
+    while (k < rx.n_changes) {
+        var c: *JvnStateChange = rx.state_change + k;
+        if (_jvn_u64_lt(c.species, n_species) == 1) {
+            var at = state + c.species * 8;
+            var delta = _jvn_u64_sat_mul(_jvn_unsigned_abs(c.change), firings);
+            if (c.change >= 0) {
+                store64(at, _jvn_u64_sat_add(load64(at), delta));
+            } else {
+                store64(at, _jvn_u64_sat_sub(load64(at), delta));
+            }
+        }
+        k = k + 1;
+    }
+    return 0;
+}
+
+# Row `row` of a trajectory at `out` (rows of 1 + n_species words): time t, then the populations at `state`.
+fn _jvn_sto_row(out, row, t: f64, state, n_species) {
+    var at = out + row * (n_species + 1) * 8;
+    store64(at, t);
+    memcpy(at + 8, state, n_species * 8);
+    return 0;
+}
+
+# Gillespie's direct method on the network: `n_species` initial populations (u64s at `initial`), `n_reactions`
+# reactions, the propensity callback with its context (above), until t_end, at most max_events events (a u64), from
+# seed. Each event draws the waiting time −ln(max(u1, 1e-15)) / total and fires the first reaction whose running
+# propensity sum exceeds u2·total, or the last one with a positive propensity when none does; the run ends when the
+# total is 0, the time reaches t_end or the next event would pass it. `work` holds n_reactions + n_species words of
+# scratch (the propensities, then the working state). The trajectory — the initial state, then one row per event —
+# fills `out` (cap rows of 1 + n_species words: the time, then the populations): Ok(rows).
+# Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (t_end not positive and finite; no reaction; a species index at or past
+# n_species; then, at any event, a propensity count other than n_reactions or a propensity negative or not finite — the
+# rows before it stay in `out`);
+# Err(JVN_ERR_BUFFER_TOO_SMALL) for work_cap < n_reactions + n_species, after Rust's refusals, or once a cap + 1-th row
+# arises, so a run never takes more than cap events. Mirrors `stochastic::gillespie_ssa` (ADR 005 rows 3, 4 and 17).
+#must_use
+fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx,
+    t_end: f64, max_events, seed, work, work_cap, out, cap): Result {
+    var e = _jvn_validate_positive(t_end);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    e = _jvn_sto_check(reactions, n_reactions, n_species);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (work_cap < n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var props: *f64 = _jvn_f64p(work);
+    var state = work + n_reactions * 8;
+    memcpy(state, initial, n_species * 8);
+    var t: f64 = 0.0;
+    var rng: JvnLcg;
+    _jvn_lcg_init(&rng, seed);
+    _jvn_sto_row(out, 0, t, state, n_species);
+    var rows = 1;
+    var i = 0;
+    while (_jvn_u64_lt(i, max_events) == 1) {
+        i = i + 1;
+        var total: f64 = 0.0;
+        e = _jvn_sto_props(propensity, ctx, state, n_species, props, n_reactions, &total);
+        if (e != JVN_ERR_NONE) { return Err(e); }
+        if (total <= 0.0 || t >= t_end) { break; }
+        var u0: f64 = _jvn_lcg_next_f64(&rng);
+        var u1: f64 = _jvn_max(u0, 0.000000000000001);
+        var lu: f64 = _jvn_km_cr_ln(u1);
+        var nl: f64 = -lu;
+        var dt: f64 = nl / total;
+        t = t + dt;
+        if (t > t_end) { break; }
+        var u2: f64 = _jvn_lcg_next_f64(&rng);
+        var threshold: f64 = u2 * total;
+        var cumulative: f64 = 0.0;
+        var sel = 0 - 1;
+        var j = 0;
+        while (j < n_reactions) {
+            cumulative = cumulative + props[j];
+            if (cumulative > threshold) {
+                sel = j;
+                break;
+            }
+            j = j + 1;
+        }
+        if (sel < 0) {                                  # rounding left the threshold past the sum: Rust's rposition
+            j = n_reactions - 1;
+            while (j >= 0 && sel < 0) {
+                if (props[j] > 0.0) { sel = j; }
+                j = j - 1;
+            }
+        }
+        if (sel >= 0) { _jvn_sto_apply(state, n_species, reactions + sel, 1); }
+        if (rows >= cap) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+        _jvn_sto_row(out, rows, t, state, n_species);
+        rows = rows + 1;
+    }
+    return Ok(rows);
+}
+
+# Tau-leaping on the network (arguments as jvn_gillespie_ssa's), in leaps of tau until t_end, the last one shortened
+# to t_end − t: each leap draws Poisson(propensity × step) firings for every reaction (no draw where that λ is not
+# positive) from the pre-leap state, then applies them all in reaction order, saturating. `work` holds 2·n_reactions +
+# n_species words (the propensities, the firing counts, the working state). The trajectory — the initial state, then
+# one row per leap — fills `out` as jvn_gillespie_ssa's: Ok(rows). Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (tau or
+# t_end not positive and finite, the reactions, then a leap's propensities); Err(JVN_ERR_BUFFER_TOO_SMALL) for a
+# short `work`, after Rust's refusals, or once a cap + 1-th row arises (about ⌈t_end / tau⌉ + 1 rows; one more where
+# rounding leaves t just short of t_end). Mirrors `stochastic::tau_leaping` (ADR 005 rows 3, 4 and 17).
+#must_use
+fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx, tau: f64,
+    t_end: f64, seed, work, work_cap, out, cap): Result {
+    var e = _jvn_validate_positive(tau) | _jvn_validate_positive(t_end);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    e = _jvn_sto_check(reactions, n_reactions, n_species);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (work_cap < 2 * n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var props: *f64 = _jvn_f64p(work);
+    var firings = work + n_reactions * 8;
+    var state = firings + n_reactions * 8;
+    memcpy(state, initial, n_species * 8);
+    var t: f64 = 0.0;
+    var rng: JvnLcg;
+    _jvn_lcg_init(&rng, seed);
+    _jvn_sto_row(out, 0, t, state, n_species);
+    var rows = 1;
+    while (t < t_end) {
+        var total: f64 = 0.0;
+        e = _jvn_sto_props(propensity, ctx, state, n_species, props, n_reactions, &total);
+        if (e != JVN_ERR_NONE) { return Err(e); }
+        var left: f64 = t_end - t;
+        var step: f64 = _jvn_min(tau, left);
+        var j = 0;
+        while (j < n_reactions) {
+            var lambda: f64 = props[j] * step;
+            var k = 0;
+            if (lambda > 0.0) { k = _jvn_lcg_poisson(&rng, lambda); }
+            store64(firings + j * 8, k);
+            j = j + 1;
+        }
+        j = 0;
+        while (j < n_reactions) {
+            var count = load64(firings + j * 8);
+            if (count != 0) { _jvn_sto_apply(state, n_species, reactions + j, count); }
+            j = j + 1;
+        }
+        t = t + step;
+        if (rows >= cap) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+        _jvn_sto_row(out, rows, t, state, n_species);
+        rows = rows + 1;
+    }
+    return Ok(rows);
+}
+
+# ── JSON (ADR 007) ──
+
+# 1 when the reaction can be written (its id UTF-8, its count not negative), else 0.
+#must_use
+fn _jvn_sto_reaction_ok(rx: *JvnStochasticReaction): i64 {
+    if (rx.id_len < 0 || rx.n_changes < 0) { return 0; }
+    return _jvn_utf8_valid(rx.id, rx.id_len);
+}
+
+# Appends StochasticReaction `rx` as serde_json writes it, `{"id":…,"state_change":[[species,change],…]}` (a species
+# unsigned, a change signed), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing nothing, for an id
+# that is not UTF-8 or a negative count (no Rust StochasticReaction holds one: ADR 005 row 17);
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_stochastic_reaction_to_json_a(a, sb, rx: *JvnStochasticReaction): Result {
+    if (_jvn_sto_reaction_ok(rx) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var f0 = &_JVN_STOCHASTIC_REACTION_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, f0, 1);
+    e = e | _jvn_jw_str(a, sb, rx.id, rx.id_len);
+    e = e | _jvn_jw_key(a, sb, f1, 0);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    var k = 0;
+    while (k < rx.n_changes) {
+        var c: *JvnStateChange = rx.state_change + k;
+        if (k > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_byte(a, sb, 91);
+        e = e | _jvn_jw_u64(a, sb, c.species);
+        e = e | _jvn_jw_byte(a, sb, 44);
+        e = e | _jvn_jw_i64(a, sb, c.change);
+        e = e | _jvn_jw_byte(a, sb, 93);
+        k = k + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_stochastic_reaction_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_stochastic_reaction_to_json(sb, rx: *JvnStochasticReaction): Result {
+    return jvn_stochastic_reaction_to_json_a(default_alloc(), sb, rx);
+}
+
+# Reads a StochasticReaction from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[id,
+# state_change]`; each change exactly `[species, change]`, integers in usize's and i64's ranges): Ok(0) with *out
+# filled, its changes on allocator `a` and its id pointing into the tree (also on `a`: keep `a` while the reaction
+# lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array. A species at or past
+# 2^63 refuses the document (ADR 007's reader limit: bayan's integers are i64).
+#must_use
+fn jvn_stochastic_reaction_from_json_a(a, buf, n, out: *JvnStochasticReaction): Result {
+    var f0 = &_JVN_STOCHASTIC_REACTION_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 2);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var idp = 0;
+    var idn = 0;
+    if (_jvn_jr_str(_jvn_jr_at(v, form, 0, f0), &idp, &idn) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var sv = _jvn_jr_at(v, form, 1, f1);
+    var nc = _jvn_jr_arr(sv);
+    if (nc < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var cp = alloc_via(a, nc * 16 + 8);
+    if (cp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var cs: *JvnStateChange = _jvn_sto_changep(cp);
+    var k = 0;
+    while (k < nc) {
+        var pair = bayan_json_v_arr_get(sv, k);
+        if (_jvn_jr_arr(pair) != 2) { return Err(JVN_ERR_DESERIALIZE); }
+        var c: *JvnStateChange = cs + k;
+        var sp = 0;
+        var ch = 0;
+        if (_jvn_jr_u64(bayan_json_v_arr_get(pair, 0), &sp) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+        if (_jvn_jr_int(bayan_json_v_arr_get(pair, 1), 0 - 9223372036854775807 - 1, 9223372036854775807, &ch) == 0) {
+            return Err(JVN_ERR_DESERIALIZE);
+        }
+        c.species = sp;
+        c.change = ch;
+        k = k + 1;
+    }
+    out.id = idp;
+    out.id_len = idn;
+    out.state_change = cs;
+    out.n_changes = nc;
+    return Ok(0);
+}
+
+# jvn_stochastic_reaction_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_stochastic_reaction_from_json(buf, n, out: *JvnStochasticReaction): Result {
+    return jvn_stochastic_reaction_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends StochasticState `st` as serde_json writes it, `{"time":…,"populations":[…]}` (a non-finite time as `null`,
+# serde_json's form; the populations unsigned), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing
+# nothing, for a negative count; Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_stochastic_state_to_json_a(a, sb, st: *JvnStochasticState): Result {
+    if (st.n_populations < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var f0 = &_JVN_STOCHASTIC_STATE_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, f0, 1);
+    e = e | _jvn_jw_f64(a, sb, st.time);
+    e = e | _jvn_jw_key(a, sb, f1, 0);
+    e = e | _jvn_jw_u64_array(a, sb, st.populations, st.n_populations);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_stochastic_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_stochastic_state_to_json(sb, st: *JvnStochasticState): Result {
+    return jvn_stochastic_state_to_json_a(default_alloc(), sb, st);
+}
+
+# Reads a StochasticState from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[time,
+# populations]`; the time a number, never `null`): Ok(0) with *out filled, its populations on allocator `a` (keep `a`
+# while the state lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array. A
+# population at or past 2^63 refuses the document (ADR 007's reader limit).
+#must_use
+fn jvn_stochastic_state_from_json_a(a, buf, n, out: *JvnStochasticState): Result {
+    var f0 = &_JVN_STOCHASTIC_STATE_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 2);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var tm: f64 = 0.0;
+    if (_jvn_jr_f64(_jvn_jr_at(v, form, 0, f0), &tm) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var pv = _jvn_jr_at(v, form, 1, f1);
+    var np = _jvn_jr_arr(pv);
+    if (np < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var pp = alloc_via(a, np * 8 + 8);
+    if (pp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (_jvn_jr_u64_array(pv, pp, np) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    out.time = tm;
+    out.populations = pp;
+    out.n_populations = np;
+    return Ok(0);
+}
+
+# jvn_stochastic_state_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_stochastic_state_from_json(buf, n, out: *JvnStochasticState): Result {
+    return jvn_stochastic_state_from_json_a(default_alloc(), buf, n, out);
+}

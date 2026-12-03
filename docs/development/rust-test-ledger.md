@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 338 ported; 17 at M6, 38 at M7.
+**393 Rust tests:** 355 ported; 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -22,11 +22,11 @@
 | `src/pharmacokinetics.rs` | 29 | 29 | 0 | — |
 | `src/resistance.rs` | 21 | 21 | 0 | — |
 | `src/rng.rs` | 7 | 7 | 0 | — |
-| `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
+| `src/stochastic.rs` | 17 | 17 | 0 | — |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
 | `tests/integration.rs` | 22 | 22 | 0 | — |
 | `tests/validation.rs` | 18 | 17 | 0 | 1 (M7) |
-| **Total** | **393** | **338** | **0** | |
+| **Total** | **393** | **355** | **0** | |
 
 ## Where each is ported
 
@@ -317,6 +317,23 @@
 | `src/rng.rs` `test_poisson_small_lambda_moments` | `tests/rng.tcyr` `test_poisson_small_lambda_moments` |
 | `src/rng.rs` `test_reproducible` | `tests/rng.tcyr` `test_reproducible` |
 | `src/rng.rs` `test_uniform_range` | `tests/rng.tcyr` `test_uniform_range` |
+| `src/stochastic.rs` `test_gillespie_ssa_empty_reactions` | `tests/stochastic.tcyr` `test_gillespie_ssa_empty_reactions` |
+| `src/stochastic.rs` `test_gillespie_ssa_pure_birth` | `tests/stochastic.tcyr` `test_gillespie_ssa_pure_birth` |
+| `src/stochastic.rs` `test_gillespie_ssa_pure_death` | `tests/stochastic.tcyr` `test_gillespie_ssa_pure_death` |
+| `src/stochastic.rs` `test_gillespie_ssa_reproducible` | `tests/stochastic.tcyr` `test_gillespie_ssa_reproducible` |
+| `src/stochastic.rs` `test_gillespie_ssa_two_species` | `tests/stochastic.tcyr` `test_gillespie_ssa_two_species` |
+| `src/stochastic.rs` `test_invalid_propensities_rejected` | `tests/stochastic.tcyr` `test_invalid_propensities_rejected` |
+| `src/stochastic.rs` `test_species_index_out_of_range_rejected` | `tests/stochastic.tcyr` `test_species_index_out_of_range_rejected` |
+| `src/stochastic.rs` `test_ssa_never_fires_zero_propensity_reaction` | `tests/stochastic.tcyr` `test_ssa_never_fires_zero_propensity_reaction` |
+| `src/stochastic.rs` `test_ssa_propensity_length_mismatch_is_error` | `tests/stochastic.tcyr` `test_ssa_propensity_length_mismatch_is_error` |
+| `src/stochastic.rs` `test_ssa_pure_death_mean_matches_analytic` | `tests/stochastic.tcyr` `test_ssa_pure_death_mean_matches_analytic` |
+| `src/stochastic.rs` `test_stochastic_reaction_serde_roundtrip` | `tests/stochastic.tcyr` `test_stochastic_reaction_serde_roundtrip` |
+| `src/stochastic.rs` `test_stochastic_state_serde_roundtrip` | `tests/stochastic.tcyr` `test_stochastic_state_serde_roundtrip` |
+| `src/stochastic.rs` `test_tau_leaping_decline` | `tests/stochastic.tcyr` `test_tau_leaping_decline` |
+| `src/stochastic.rs` `test_tau_leaping_growth` | `tests/stochastic.tcyr` `test_tau_leaping_growth` |
+| `src/stochastic.rs` `test_tau_leaping_large_population_mean` | `tests/stochastic.tcyr` `test_tau_leaping_large_population_mean` |
+| `src/stochastic.rs` `test_tau_leaping_reproducible` | `tests/stochastic.tcyr` `test_tau_leaping_reproducible` |
+| `src/stochastic.rs` `test_tau_leaping_trajectory_length` | `tests/stochastic.tcyr` `test_tau_leaping_trajectory_length` |
 | `src/taxonomy.rs` `test_beta_lactam_susceptible` | `tests/taxonomy.tcyr` `test_beta_lactam_susceptible` |
 | `src/taxonomy.rs` `test_can_form_endospores` | `tests/taxonomy.tcyr` `test_can_form_endospores` |
 | `src/taxonomy.rs` `test_cell_shape_elongated` | `tests/taxonomy.tcyr` `test_cell_shape_elongated` |

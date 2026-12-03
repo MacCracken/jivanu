@@ -36,11 +36,12 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | pharmacokinetics/oral_tmax | 8.49 ns | 76 ns | 9.0× | M5 part 2 |
 | resistance/fic_index | 5.15 ns | 21 ns | 4.1× | M5 part 3 |
 | resistance/kill_curve | 13.12 ns | 78 ns | 5.9× | M5 part 3 |
+| stochastic/gillespie_ssa_100 | 2.51 µs | 14.3 µs | 5.7× | M6 part 1 |
+| stochastic/tau_leaping_1e6_pop | 817.73 ns | 6.07 µs | 7.4× | M6 part 1 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 5 join with their modules: stochastic at M6;
-bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. The other 3 join with their module: bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -145,3 +146,17 @@ Three runs alone, the table's median (fic_index 21 ns each; kill_curve 77, 78, 7
 - **kill_curve** above the MIC is three validations, a compare, a divide, a subtract and the correctly rounded `exp`
   (ADR 006) of −1: 78 ns against iv_bolus's 68 (one `exp` too). Rust's glibc `exp` takes a few ns: the accuracy
   reference's cost, kept.
+
+## M6 part 1 (2026-12-02): stochastic
+
+Three runs alone, the table's median (SSA 14.0, 14.3, 14.4 µs; tau-leaping 5.97, 6.07, 6.12 µs), on a loaded host:
+growth's gillespie_birth_death_100 measured 8.3–8.9 µs in the same runs against its recorded 7.7 µs.
+- **gillespie_ssa_100** is the same 70 events as growth's Gillespie (the same rates, seed and stream), about 200 ns an
+  event: the correctly rounded `ln` (61 ns), the propensity callback through `callptr` with its count and validation
+  (31 ns), the saturating apply (28 ns), the row copy (26 ns), the two uniforms (17 ns). Rust's closure allocates a
+  Vec per event and its ratio to growth's Gillespie is about the same (2.51 µs against 813 ns; here 14.3 against 8.5).
+- **tau_leaping_1e6_pop** is 11 leaps of two PTRS draws at λ ≈ 6·10⁴, each draw several correctly rounded `ln`s and a
+  `sqrt` (the sampler's setup is per draw, as rng.rs's): the accuracy reference's cost (ADR 006), kept.
+- An earlier run on a busier host measured 25.8 µs and 10.4 µs (growth's Gillespie 8.7 µs): the record is the quieter
+  runs'.
+

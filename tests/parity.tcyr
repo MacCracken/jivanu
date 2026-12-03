@@ -48,6 +48,8 @@ include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
 include "src/resistance_data.cyr"
 include "src/resistance.cyr"
+include "src/stochastic_data.cyr"
+include "src/stochastic.cyr"
 include "tests/parity_core.cyr"
 
 # The Rust variant name of a JVN_ERR_* code (src/error.cyr).
@@ -2462,6 +2464,236 @@ fn _par_math(fp, fl): i64 {
     return 0;
 }
 
+# ── stochastic (M6 part 1) ──
+
+# A row's propensity family (tests/golden/stochastic.tsv): `kind` 1 mass action, 2 a constant vector, with `n`
+# entries. Mass action: entry j's rate rates[j] times the populations of its cnt[j] reactants, the indices from
+# reac[start[j]] on, left to right. Constant: the values rates[j].
+struct ParStoFam {
+    kind;
+    n;
+    rates: *f64;
+    cnt;
+    start;
+    reac;
+}
+
+var _par_sto_arena = 0;
+
+# The family's propensities for the populations at `state`, as the golden models compute them: up to n_reactions
+# written, the family's own count returned (a count other than n_reactions is Rust's length error).
+fn _par_sto_propensity(fam: *ParStoFam, state, n_species, props: *f64, n_reactions): i64 {
+    var j = 0;
+    while (j < fam.n && j < n_reactions) {
+        var a: f64 = fam.rates[j];
+        if (fam.kind == 1) {
+            var q = 0;
+            var c = load64(fam.cnt + j * 8);
+            var s0 = load64(fam.start + j * 8);
+            while (q < c) {
+                var r = load64(fam.reac + (s0 + q) * 8);
+                var x: f64 = _jvn_u64_to_f64(load64(state + r * 8));
+                a = a * x;
+                q = q + 1;
+            }
+        }
+        props[j] = a;
+        j = j + 1;
+    }
+    return fam.n;
+}
+
+# A word as a typed reaction pointer.
+fn _par_sto_rxp(p): *JvnStochasticReaction {
+    return p;
+}
+
+# `n` reactions from input token k on (`s:<id> v:<k>` then k pairs each) into an array on the arena; *next gets the
+# token after them.
+fn _par_sto_reactions(k, n, next): i64 {
+    var rp = alloc_via(_par_sto_arena, n * sizeof(JvnStochasticReaction) + 8);
+    var rx: *JvnStochasticReaction = _par_sto_rxp(rp);
+    var j = 0;
+    while (j < n) {
+        var r: *JvnStochasticReaction = rx + j;
+        r.id = _par_in_bytes(k);
+        r.id_len = _par_bytes_n;
+        var nc = _par_in(k + 1);
+        var cs = alloc_via(_par_sto_arena, nc * 16 + 8);
+        var q = 0;
+        while (q < nc) {
+            store64(cs + q * 16, _par_in(k + 2 + 2 * q));
+            store64(cs + q * 16 + 8, _par_in(k + 3 + 2 * q));
+            q = q + 1;
+        }
+        r.state_change = _jvn_sto_changep(cs);
+        r.n_changes = nc;
+        k = k + 2 + 2 * nc;
+        j = j + 1;
+    }
+    store64(next, k);
+    return rp;
+}
+
+# gillespie_ssa and tau_leaping: the network and family from the inputs, the trajectory as `v:rows`, then per row
+# `f:time v:n i:…`, or the error.
+fn _par_sto_run(fp, fl): i64 {
+    var ns = _par_in(0);
+    var init = alloc_via(_par_sto_arena, ns * 8 + 8);
+    var i = 0;
+    while (i < ns) {
+        store64(init + i * 8, _par_in(1 + i));
+        i = i + 1;
+    }
+    var nr = _par_in(1 + ns);
+    var k = 0;
+    var rx = _par_sto_reactions(2 + ns, nr, &k);
+    var fam: ParStoFam;
+    var name = _par_in_cstr(k);
+    fam.kind = 2;
+    if (name != 0 && strlen(name) == 4 && memeq(name, "mass", 4) == 1) { fam.kind = 1; }
+    fam.n = _par_in(k + 1);
+    k = k + 2;
+    var rates = alloc_via(_par_sto_arena, fam.n * 8 + 8);
+    fam.rates = _jvn_f64p(rates);
+    fam.cnt = alloc_via(_par_sto_arena, fam.n * 8 + 8);
+    fam.start = alloc_via(_par_sto_arena, fam.n * 8 + 8);
+    fam.reac = alloc_via(_par_sto_arena, _par_in_n * 8 + 8);
+    var nreac = 0;
+    var j = 0;
+    while (j < fam.n) {
+        store64(rates + j * 8, _par_in(k));
+        if (fam.kind == 1) {
+            var c = _par_in(k + 1);
+            store64(fam.cnt + j * 8, c);
+            store64(fam.start + j * 8, nreac);
+            var q = 0;
+            while (q < c) {
+                store64(fam.reac + (nreac + q) * 8, _par_in(k + 2 + q));
+                q = q + 1;
+            }
+            nreac = nreac + c;
+            k = k + 2 + c;
+        } else {
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    var cap = 4096;
+    var work = alloc_via(_par_sto_arena, (2 * nr + ns) * 8 + 8);
+    var out = alloc_via(_par_sto_arena, cap * (ns + 1) * 8 + 8);
+    var a: f64 = 0.0;
+    var b: f64 = 0.0;
+    store64(&a, _par_in(k));
+    if (_par_eq(fp, fl, "stochastic::gillespie_ssa") == 1) {
+        var t1, v1 = jvn_gillespie_ssa(init, ns, rx, nr, &_par_sto_propensity, &fam, a, _par_in(k + 1), _par_in(k + 2),
+            work, 2 * nr + ns, out, cap);
+        return _par_sto_got(t1, v1, out, ns);
+    }
+    store64(&b, _par_in(k + 1));
+    var t2, v2 = jvn_tau_leaping(init, ns, rx, nr, &_par_sto_propensity, &fam, a, b, _par_in(k + 2), work, 2 * nr + ns,
+        out, cap);
+    return _par_sto_got(t2, v2, out, ns);
+}
+
+# A simulator's Result (tag `t`, value `v`) into the got list: the error, or `v:rows` then per row `f:time v:n i:…`.
+fn _par_sto_got(t, v, out, ns): i64 {
+    if (is_ok(t) == 0) {
+        _par_got_err(v);
+        return 1;
+    }
+    _par_got_seq(v);
+    var i = 0;
+    while (i < v) {
+        var row = out + i * (ns + 1) * 8;
+        _par_got_f(load64(row));
+        _par_got_seq(ns);
+        var j = 0;
+        while (j < ns) {
+            _par_got_i(load64(row + 8 + j * 8));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+# The two structs' JSON: written from the input tokens, read into the got list.
+fn _par_sto_json(fp, fl): i64 {
+    if (_par_eq(fp, fl, "serde_json::to_string<StochasticReaction>") == 1) {
+        var k = 0;
+        var rx = _par_sto_reactions(0, 1, &k);
+        var sb = str_builder_new();
+        var tw, vw = jvn_stochastic_reaction_to_json(sb, rx);
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<StochasticState>") == 1) {
+        var st: JvnStochasticState;
+        var tm: f64 = 0.0;
+        store64(&tm, _par_in(0));
+        st.time = tm;
+        st.n_populations = _par_in(1);
+        var pp = alloc_via(_par_sto_arena, st.n_populations * 8 + 8);
+        var i = 0;
+        while (i < st.n_populations) {
+            store64(pp + i * 8, _par_in(2 + i));
+            i = i + 1;
+        }
+        st.populations = pp;
+        var sb2 = str_builder_new();
+        var ts, vs = jvn_stochastic_state_to_json(sb2, &st);
+        if (is_ok(ts) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb2), load64(sb2 + 8));
+        return 1;
+    }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "serde_json::from_slice<StochasticReaction>") == 1) {
+        var r: JvnStochasticReaction;
+        var tr, vr = jvn_stochastic_reaction_from_json_a(_par_sto_arena, bp, _par_bytes_n, &r);
+        if (is_ok(tr) == 0) {
+            _par_got_err(vr);
+            return 1;
+        }
+        _par_got_text(r.id, r.id_len);
+        _par_got_seq(r.n_changes);
+        var q = 0;
+        while (q < r.n_changes) {
+            var c: *JvnStateChange = r.state_change + q;
+            _par_got_i(c.species);
+            _par_got_i(c.change);
+            q = q + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<StochasticState>") == 0) { return 0; }
+    var sr: JvnStochasticState;
+    var tt, vt = jvn_stochastic_state_from_json_a(_par_sto_arena, bp, _par_bytes_n, &sr);
+    if (is_ok(tt) == 0) {
+        _par_got_err(vt);
+        return 1;
+    }
+    var tv: f64 = sr.time;
+    _par_got_f(load64(&tv));
+    _par_got_seq(sr.n_populations);
+    var p = 0;
+    while (p < sr.n_populations) {
+        _par_got_i(load64(sr.populations + p * 8));
+        p = p + 1;
+    }
+    return 1;
+}
+
+# The stochastic rows: the two simulators and the structs' JSON.
+fn _par_stochastic(fp, fl): i64 {
+    if (_par_sto_arena == 0) { _par_sto_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_sto_arena);
+    if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_sto_json(fp, fl); }
+    return _par_sto_run(fp, fl);
+}
+
 # One row: fill the got list (1 handled, 0 pending, -1 unusable).
 fn _par_dispatch(mp, ml, fp, fl): i64 {
     _par_got_n = 0;
@@ -2481,6 +2713,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "epidemiology") == 1) { return _par_epidemiology(fp, fl); }
     if (_par_eq(mp, ml, "pharmacokinetics") == 1) { return _par_pharmacokinetics(fp, fl); }
     if (_par_eq(mp, ml, "resistance") == 1) { return _par_resistance(fp, fl); }
+    if (_par_eq(mp, ml, "stochastic") == 1) { return _par_stochastic(fp, fl); }
     return 0;
 }
 
