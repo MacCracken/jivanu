@@ -112,6 +112,9 @@ CLASS.update({f"resistance::{fn}": "B" for fn in ("resistance_transfer_rate", "f
 CLASS.update({"resistance::classify_interaction": "A", "enum AntibioticClass": "A", "enum DrugInteraction": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("AntibioticClass", "DrugInteraction", "CheckerboardResult")})
+# The histogram rows each law check must see (jivanu 2.0.1, audit T10: with none, the checks passed vacuously).
+POISSON_HISTOGRAMS = 12
+FINAL_HISTOGRAMS = 5
 CLASS.update({"stochastic::gillespie_ssa": "C", "stochastic::tau_leaping": "C", "rng::Lcg::poisson [histogram]": "C",
               "stochastic::gillespie_ssa [final histogram]": "C", "growth::gillespie_birth_death [final histogram]": "C"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
@@ -884,9 +887,11 @@ def check_rng(root, rows):
         if not ok:
             print(f"  FAILED rng: {fn} {' '.join(ins)}")
             bad += 1
-    if hist:
-        print("  rng: the samplers' histograms against the exact Poisson pmf (ADR 006):")
-        bad += sum(stats.poisson_row(*h) for h in hist)
+    if len(hist) != POISSON_HISTOGRAMS:
+        print(f"  FAILED rng: {len(hist)} Poisson histograms reach the law check, not {POISSON_HISTOGRAMS}")
+        bad += 1
+    print("  rng: the samplers' histograms against the exact Poisson pmf (ADR 006):")
+    bad += sum(stats.poisson_row(*h) for h in hist)
     return bad
 
 
@@ -3152,9 +3157,11 @@ def check_stochastic(root, rows):
         if [n.decode() for n in names] != [f for f, _ in fields]:
             bad += 1
             print(f"  stochastic_data.cyr: {var}")
-    if hist:
-        print("  stochastic: the final populations against the processes' exact laws (ADR 006):")
-        bad += sum(stats.final_row(*h) for h in hist)
+    if len(hist) != FINAL_HISTOGRAMS:
+        print(f"  FAILED stochastic: {len(hist)} final histograms reach the law check, not {FINAL_HISTOGRAMS}")
+        bad += 1
+    print("  stochastic: the final populations against the processes' exact laws (ADR 006):")
+    bad += sum(stats.final_row(*h) for h in hist)
     return bad
 
 

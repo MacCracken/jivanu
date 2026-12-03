@@ -33,15 +33,15 @@ itself.
 | M6 | `genetics.cyr:144` | robustness | `jvn_reverse_complement` with `out = 0` and `cap ≥ n` stores through address 0 (`translate_orf` counts there) | fix: count, `Ok(n)` (D2) |
 | G1 | `growth.cyr:652` | robustness | `gillespie_birth_death`'s counting pass (`out = 0`) has no bound: a clock that stalls (a rate overflowing to ∞) loops forever, where filling stops at `cap` | doc: unbounded, Rust's supercritical warning (D1) |
 | F4, F5 | `lp.cyr:510`, `json.cyr:69`, `:114` | robustness (unreachable) | size rounding before its bound check; reserve sizes that could wrap for impossible lengths | fix: check first |
-| T1 | `tests/parity_core.cyr` `_par_main`; CI; gates | **bug** | pending rows (no dispatcher arm) and measured rows fail nothing: a golden row of an unported function passes every gate and CI (replayed: "1 pending", exit 0) | fix: fail on pending/measured; pin the summaries |
-| T4 | `scripts/probes/run.sh` | **bug** | cross-target probe builds discard their status, so a failed rebuild reruns the last binary and passes; probe pipes lack pipefail; p6's exit statuses unchecked; p8's trap passes on any build failure | fix |
-| T8 | `release.yml` | **bug** | an empty changelog section ships "No changelog entry"; a missing asset is hidden; locked deps without `--features chemistry`; the installer from `main`, the version never asserted | fix |
-| T2, T3 | CI, gates, `run.sh` | gap | warnings counted differently: CI's fuzz and build steps don't count them, the p0 and cross probe builds are counted nowhere, the gates exclude `lib/` warnings and every probe may carry the static-data advisory | fix: one rule everywhere |
-| T5 | CI, gates, release | gap | `vet`/`build` of `src/main.cyr`, a scaffold that includes no module; the release ships its "jivanu ready" binary | fix: a consumer of both bundles; the release ships the bundles (D3) |
-| T6 | `vendor_*.py`, CI, gates | gap | the vendored-code checks pass as "unverified" without the sibling repos — always in CI | fix: record the vendored files' sha256 |
-| T7 | CI vs gates | gap | CI, the release gate, runs a subset of the gates (no unit tests on aarch64/PE, no cross-target comparison, coverage or audit); the gates read lint/doc by grep, not exit status | fix: CI runs the gates' full content (D4) |
-| T9 | gates, CI | robustness | the generated-file lists are copied by hand | fix: `git status --porcelain` after `gen.py --write` |
-| T10 | `validate.py`, `stats.py`, `closed_forms.py` | gap | histograms, χ² at 0 dof and a closed form with no in-domain value pass vacuously | fix: require counts |
+| T1 | `tests/parity_core.cyr` `_par_main`; CI; gates | **bug** | pending rows (no dispatcher arm) and measured rows fail nothing: a golden row of an unported function passes every gate and CI (replayed: "1 pending", exit 0) | **fixed** (part 1) |
+| T4 | `scripts/probes/run.sh` | **bug** | cross-target probe builds discard their status, so a failed rebuild reruns the last binary and passes; probe pipes lack pipefail; p6's exit statuses unchecked; p8's trap passes on any build failure | **fixed** (part 1) |
+| T8 | `release.yml` | **bug** | an empty changelog section ships "No changelog entry"; a missing asset is hidden; locked deps without `--features chemistry`; the installer from `main`, the version never asserted | **fixed** (part 1) |
+| T2, T3 | CI, gates, `run.sh` | gap | warnings counted differently: CI's fuzz and build steps don't count them, the p0 and cross probe builds are counted nowhere, the gates exclude `lib/` warnings and every probe may carry the static-data advisory | **fixed** (part 1) |
+| T5 | CI, gates, release | gap | `vet`/`build` of `src/main.cyr`, a scaffold that includes no module; the release ships its "jivanu ready" binary | **fixed** (part 1, D3) |
+| T6 | `vendor_*.py`, CI, gates | gap | the vendored-code checks pass as "unverified" without the sibling repos — always in CI | **fixed** (part 1) |
+| T7 | CI vs gates | gap | CI, the release gate, runs a subset of the gates (no unit tests on aarch64/PE, no cross-target comparison, coverage or audit); the gates read lint/doc by grep, not exit status | **fixed** (part 1, D4) |
+| T9 | gates, CI | robustness | the generated-file lists are copied by hand | **fixed** (part 1) |
+| T10 | `validate.py`, `stats.py`, `closed_forms.py` | gap | histograms, χ² at 0 dof and a closed form with no in-domain value pass vacuously | **fixed** (part 1) |
 | T11 | tests | gap | untested: the readers' and writers' OOM paths outside metabolism, oral time-kill's BUFFER_TOO_SMALL, out-of-range enum names and writers in four modules | fix: tests |
 | G4 | ADR 007, migration guide | doc | bayan refuses a repeated unknown JSON field that serde skips — noted in the golden rows, missing from the documents | fix |
 | E3, M7, S4 | docs, ADR 005 | doc | what `out` holds after an error (Euler trajectories, FVA); BUFFER_TOO_SMALL comes before the first propensity call | fix |
@@ -74,3 +74,61 @@ D1 document only; D2 count (`Ok(n)`); D3 the bundles, not the binary; D4 the gat
    roadmap.
 4. **Performance** (S3, F1, M3, E2, M1, G7, E5), each measured against the baseline, every golden row unchanged.
 5. **2.0.1**: `VERSION`, the CHANGELOG, the release rehearsed, CI read on GitHub.
+
+## Part 1 — the verification
+
+The gates and CI now read their logs with one script, `scripts/check_logs.py`, so the two can't hold different rules
+again (T2, T3, T7: every finding in this group was a check written twice and kept apart).
+
+- **T1.** `tests/parity_core.cyr` fails the run on a pending row (no dispatcher arm) or a measured one (class C with no
+  bound), as on a failing module. `tests/parity.expected` pins both harnesses' summary lines, module and row counts
+  included; `check_logs.py test` requires them on every target, with a clean summary for each test file that asserts
+  and the run's own `18 passed, 0 failed` (a run wine or qemu cut short can exit 0 without them).
+- **T2, T3.** One rule: any `warning:` line fails, `lib/` included, in every compile the gates and CI run — build,
+  example, test, bench, fuzz, the p0 math check and every probe build on every target. The static-data advisory is
+  allowed for p6 alone (ADR 006's duplicated tables).
+- **T4.** `scripts/probes/run.sh` runs under `pipefail`, deletes each binary before building it, checks every build's
+  status and warnings (the aarch64 and PE builds included) and every program's exit status; p6 must give its 2,018
+  calls and p7 the counts `probe_json.py` wrote; p8's exponent trap must fail with the exponent's own error.
+- **T5.** The gates and CI vet the two bundles, which include only `lib/` (5 modules each); `cyrius vet` exits 0 on an
+  untrusted or missing include, so `check_logs.py vet` reads its summary line. The release ships the bundles (D3).
+- **T6.** `vendor_mathx.py` and `vendor_fmtf.py` record their outputs' sha256 as verified against the tags; without
+  the sibling repositories (CI) `--check` compares the files with it, and with them it also checks the record is
+  current. "Unverified" no longer exists.
+- **T7 (D4).** CI runs the whole suite on aarch64 and PE, compares the four runs line for line (a new job), probes the
+  generated tables on all three targets, and runs coverage (`--min 80`), `cyrius audit` and `gen.py --check`; the gates
+  run fmt, lint and doc on CI's file list by exit status. The dead `SKIP` branches are gone.
+- **T8.** The release refuses a tag with no CHANGELOG section, lists its assets with `fail_on_unmatched_files`,
+  resolves `--features chemistry`, and the toolchain step asserts the installed `cyrius --version` is the pin.
+- **T9.** After `gen.py --write` the gates compare the whole tree's state (what git sees, and every untracked file's
+  hash) and CI requires a clean `git status`: no list of outputs is kept by hand, and a new file is caught.
+- **T10.** `validate.py` requires its 12 Poisson and 5 final-population histograms to reach the law checks, a χ² row
+  at 0 degrees of freedom fails, and a closed form with no golden value inside the reference's domain fails.
+- **Found on the way: the wine truncations.** Part 1's first full gate run lost the whole output of four PE test files
+  (exit 0, no assert summary) while two other projects' gates ran wine on this machine. Every wine session shares
+  `~/.wine` and its one wineserver by default. The gates and the probe runner now run wine on a prefix of their own,
+  `build/wine`, created once; CI's runner creates its prefix before the tests. port-parity.md's earlier truncations
+  (M7, M8), recorded while other work ran on the machine, probably had the same cause.
+- **Proven by planted failures**, each failing where 2.0.0 passed or where the check is new:
+  - T1: a golden row for a function no Cyrius code replays (the harness exits 1 with "1 pending"); one row fewer, a
+    pending row and a truncated run in a test log.
+  - T2: a compiler warning in the build (CI's build step passed it before), in a test log, in a probe build.
+  - T4: every PE build failing while the last run's binaries are on disk — 2.0.0's runner ran them and printed
+    "probes: every check passed", the new one fails both; p6's reference script failing; p8's trap build failing
+    with another error.
+  - T5: an untrusted include in a bundle.
+  - T6: a vendored file edited without its sibling repositories.
+  - T7: a line that differs on one target, in the gates and in CI's compare job; one undocumented function, one lint
+    warning and one misformatted file among many (each fails by exit status).
+  - T8: a tag with no CHANGELOG section; a missing bundle sidecar; an installed toolchain that is not the pin.
+  - T9: a committed generated source gen.py rewrites differently; a new file gen.py writes.
+  - T10: a histogram count short of the corpus's; a χ² row at 0 dof; a closed form with no in-domain value.
+- **Replayed under CI's shell** (`bash --noprofile --norc -e -o pipefail`, each step's `run:` from the workflow file)
+  on a clean, committed copy of the tree with no sibling repositories beside it, as a runner checks it out: every step
+  of the checks job, the corpus job (generate, tree, `--check`, digests), the test job's steps on ELF and PE, the
+  compare job (on the gates' four logs), the bench step, the release job up to its upload (version, deps, bundles,
+  changelog, assets and `SHA256SUMS`, which `sha256sum -c` verifies), and the toolchain step's version assertion. All
+  pass; the planted failures above fail them. What a replay can't cover: the package installs, the actions (checkout,
+  artifact upload and download, the release upload) and the runner itself — read on GitHub after the push.
+- **The gates**: `scripts/gates.sh` green in 235 s, every step exit 0, with three other projects' gates running on the
+  machine.

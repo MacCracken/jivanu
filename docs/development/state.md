@@ -318,7 +318,8 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
   agrees on every row.
 - Parity harnesses: `tests/parity.tcyr` ([lib]) 78,902 ok, 144 accepted (ADR 007's reader limits 111, ADR 005 row
   11 1, row 14 27, row 16 5), 0 failed, 0 pending; `tests/parity_kimiya.tcyr` ([lib.kimiya]'s bridges, linking kimiya)
-  1,064 ok; the same two summaries on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
+  1,064 ok; the same two summaries on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu), pinned in
+  `tests/parity.expected` (a pending or measured row fails the run).
 - Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8, taxonomy.rs 14 of 14,
   lp.rs 7 of 7, metabolism.rs 52 of 52, genetics.rs 59 of 59, epidemiology.rs 31 of 31, pharmacokinetics.rs 29 of 29,
   resistance.rs 21 of 21, stochastic.rs 17 of 17, bridge.rs 37 of 37 (`tests/<module>.tcyr`, one file per module;
@@ -356,3 +357,7 @@ write on absurd input (S1), robustness and documentation fixes, six measured bit
 verification itself (T1–T11) to close first. Repairs in five parts: the verification, the code, the documents,
 performance, the release. Later in 2.0.x: retire `rust-old/`, file the upstream drafts in `issues/`, bhava and kiran
 move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.
+
+2.0.1 progress: part 1, the verification (T1–T10), is done — `scripts/check_logs.py` reads the gates' and CI's logs
+with one rule, `tests/parity.expected` pins the parity summaries, CI runs the gates' full content (D4), and the release
+ships the bundles (D3). Next: part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests.

@@ -268,7 +268,8 @@ Rust mechanics only: `#[inline]` (→ `#inline` where a benchmark earns it), `#[
 6. **Table and constant generation** from `rust-old/src` text: `src/constants.cyr`, `src/genetics_data.cyr`, with a
    proof that every `const`/`static` is covered; `probe_tables.py` compiles every generated value.
 7. **Parity harness** (`tests/parity.tcyr`, `tests/parity_core.cyr`, `tests/ulp.cyr`) copied from rasayan: each row
-   ok / FAILED / measured / pending; exit code = failing modules.
+   ok / FAILED / measured / pending; exit code = failing modules (since 2.0.1, plus 1 for any pending and 1 for any
+   measured row, and the summary lines pinned in `tests/parity.expected`: audit T1).
 8. **Baselines** on x86_64 ELF, x86_64 PE (wine) and aarch64 (qemu), one target at a time, each log checked for its
    summary line; `scripts/gates.sh` (from rasayan) runs every gate this way.
 9. **Probes** (`scripts/probes/`, written up in `docs/development/port-parity.md`):

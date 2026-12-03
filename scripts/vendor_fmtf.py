@@ -20,7 +20,9 @@ JSON form was measured against serde_json. Usage, from the repo root:
     python3 -I -B scripts/vendor_fmtf.py .            # write src/fmtf.cyr from ../impetus
     python3 -I -B scripts/vendor_fmtf.py . --check    # exit 1 when src/fmtf.cyr differs from what ../impetus gives
 
-Without ../impetus (CI checks out jivanu alone), `--check` reports "unverified" and exits 0. Stdlib only.
+Without ../impetus (CI checks out jivanu alone), `--check` compares src/fmtf.cyr with OUTPUT_SHA256, its sha256 when
+this script last verified it against the tag (jivanu 2.0.1, audit T6: until then it reported "unverified" and passed).
+With ../impetus it also checks OUTPUT_SHA256 is current, so a re-vendoring updates it in the same commit. Stdlib only.
 """
 
 import hashlib
@@ -37,6 +39,7 @@ VERSION = "2.0.0"
 SOURCE_SHA256 = "1d925be3b48c274e52f22b20360a929ed1237278e40307f7649031356ba19d57"
 ROOTS = ["im_fmt_f64_json"]
 OUT = os.path.join(ROOT, "src", "fmtf.cyr")
+OUTPUT_SHA256 = "14fead0ad757094dfdb00366185d18839dd889063804dfcaa329501e3663412a"
 
 
 def items(text):
@@ -100,7 +103,16 @@ def code_of(text):
 def main():
     if not os.path.isdir(os.path.join(IMPETUS, ".git")):
         if CHECK:
-            print("vendor_fmtf: unverified (../impetus is not checked out)")
+            try:
+                with open(OUT, "rb") as f:
+                    got = hashlib.sha256(f.read()).hexdigest()
+            except FileNotFoundError:
+                got = "missing"
+            if got != OUTPUT_SHA256:
+                print("vendor_fmtf: src/fmtf.cyr differs from the sha256 recorded when it was last verified")
+                return 1
+            print("vendor_fmtf: ok (the sha256 recorded at the last verification against the tag; ../impetus not "
+                  "checked out)")
             return 0
         print("vendor_fmtf: ../impetus not found", file=sys.stderr)
         return 1
@@ -184,11 +196,19 @@ def main():
         if old != text:
             print("vendor_fmtf: src/fmtf.cyr is stale (regenerate: python3 -I -B scripts/vendor_fmtf.py .)")
             return 1
+        sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if sha != OUTPUT_SHA256:
+            print(f"vendor_fmtf: OUTPUT_SHA256 is stale; the tag gives {sha}")
+            return 1
         print(f"vendor_fmtf: ok ({origin}: {len(order)} items; {ry_note})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(text)
+    sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
     print(f"wrote src/fmtf.cyr: {len(order)} items, {text.count(chr(10))} lines, from {origin}; {ry_note}")
+    print(f"sha256 {sha}")
+    if sha != OUTPUT_SHA256:
+        print("vendor_fmtf: set OUTPUT_SHA256 to the sha256 above (--check fails until it is)")
     return 0
 
 

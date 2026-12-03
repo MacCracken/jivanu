@@ -16,7 +16,9 @@
 # - `_par_skip(mp, ml)`: 1 for a module another harness replays;
 # - `_par_shadows(mp, ml, fp, fl, cls)`: optional extra, ungated comparisons of the same row
 #   against another Cyrius candidate, each recorded with `_par_shadow_record`.
-# It runs `_par_main()`, whose result is the exit code. Format and comparison rules: scripts/oracle/README.md.
+# It runs `_par_main()`, whose result is the exit code: the failing modules, plus 1 for any pending row and 1 for any
+# measured row (jivanu 2.0.1, audit T1; rasayan's counted failing modules alone). Format and comparison rules:
+# scripts/oracle/README.md.
 #
 # Every golden value is the accurate one (ADR 004, ADR 006), so jivanu has no corrected-oracle files: the
 # `<module>.cr.tsv` path below (rasayan's pre-ADR 0005 form, kept so this file stays a copy) never finds one, and
@@ -1031,5 +1033,9 @@ fn _par_main(): i64 {
     print(" pending, ", 10);
     fmt_int(_par_rows_acc);
     println(" accepted ===");
-    return failing;
+    # jivanu 2.0.1 (audit T1): a pending row (a function with no dispatcher arm) or a measured one (class C with no
+    # bound) is no pass: either fails the run, as a failing module does.
+    if (_par_rows_pend > 0) { println("parity: pending rows (no Cyrius code replays them)"); }
+    if (_par_rows_meas > 0) { println("parity: measured rows (class C with no bound)"); }
+    return failing + (_par_rows_pend > 0) + (_par_rows_meas > 0);
 }

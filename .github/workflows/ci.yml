@@ -20,9 +20,11 @@ defaults:
     shell: bash   # -eo pipefail: a failure anywhere in a pipe fails its step
 
 # The jivanu port's gates (port plan §6), after pramana's layout. No Rust is installed or run anywhere (ADR 004):
-# the reference is the golden corpus, which Python + MPFR write (scripts/oracle/). checks, corpus and bench start
-# together; test starts when the corpus is up and replays it on x86_64 ELF (plain and bounds-checked), aarch64 (qemu)
-# and PE (wine). The local gate, scripts/gates.sh, runs the same and more (probe tables on all three targets).
+# the reference is the golden corpus, which Python + MPFR write (scripts/oracle/). checks, corpus, probes and bench
+# start together; test starts when the corpus is up and runs the whole suite on x86_64 ELF (plain and bounds-checked),
+# aarch64 (qemu) and PE (wine); compare reads the four runs side by side. This is the release gate, so it runs
+# everything the local gate, scripts/gates.sh, runs (jivanu 2.0.1, audit D4), and both read their logs with
+# scripts/check_logs.py: one warning rule, one test-log rule, one cross-target rule.
 jobs:
   checks:
     name: Checks
@@ -52,24 +54,24 @@ jobs:
       - name: Docs (every public fn has its comment)
         run: cyrius doc --check $SOURCES
 
-      - name: Include audit
-        run: cyrius vet src/main.cyr
+      - name: Include audit (each bundle includes only lib/; `cyrius vet` exits 0 either way, so its summary is read)
+        run: |
+          for b in jivanu jivanu-kimiya; do cyrius vet "dist/$b.cyr" 2>&1 | tee "$RUNNER_TEMP/vet.$b.log"; done
+          python3 -I -B scripts/check_logs.py vet "$RUNNER_TEMP/vet.jivanu.log" "$RUNNER_TEMP/vet.jivanu-kimiya.log"
 
-      - name: Build
+      - name: Build (warning-free)
         run: |
           mkdir -p build
-          cyrius build src/main.cyr build/${{ github.event.repository.name }}
+          cyrius build src/main.cyr build/${{ github.event.repository.name }} 2>&1 | tee "$RUNNER_TEMP/build.log"
+          python3 -I -B scripts/check_logs.py warnings "$RUNNER_TEMP/build.log"
 
       - name: Bundles current (dist/ is what distlib writes from [lib] and [lib.kimiya])
         run: cyrius distlib --check
 
-      - name: Generated tables compile to their literals (x86_64 ELF; scripts/gates.sh adds aarch64 and PE)
-        run: python3 -I -B scripts/oracle/probe_tables.py .
-
-      - name: Vendored primitives current (src/mathx*.cyr; unverified without ../kimiya and ../pramana)
+      - name: Vendored primitives current (src/mathx*.cyr; their sha256 as last verified against kimiya's and pramana's tags)
         run: python3 -I -B scripts/vendor_mathx.py . --check
 
-      - name: Vendored shortest-digit printer current (src/fmtf.cyr; unverified without ../impetus)
+      - name: Vendored shortest-digit printer current (src/fmtf.cyr; its sha256 as last verified against impetus's tag)
         run: python3 -I -B scripts/vendor_fmtf.py . --check
 
       - name: Surface parity (every public Rust item of a ported module has its jvn_ name)
@@ -78,12 +80,16 @@ jobs:
       - name: Rust-test ledger (every due Rust test is ported; the ledger is current)
         run: python3 -I -B scripts/rust_test_ledger.py . --check
 
-      - name: Fuzz the readers of untrusted input (50,000 inputs, poisoned allocations, bounds checks)
-        run: cyrius fuzz --poison --bounds
-
-      - name: Math check (M0 step 4; port-parity.md §0)
+      - name: Fuzz the readers of untrusted input (50,000 inputs, poisoned allocations, bounds checks; warning-free)
         run: |
-          cyrius build scripts/probes/p0_math.cyr build/p0_math
+          cyrius fuzz --poison --bounds 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+          python3 -I -B scripts/check_logs.py warnings "$RUNNER_TEMP/fuzz.log"
+
+      - name: Math check (M0 step 4; port-parity.md §0; warning-free)
+        run: |
+          mkdir -p build
+          cyrius build scripts/probes/p0_math.cyr build/p0_math 2>&1 | tee "$RUNNER_TEMP/p0.log"
+          python3 -I -B scripts/check_logs.py warnings "$RUNNER_TEMP/p0.log"
           ./build/p0_math > build/p0_math.out
           python3 -I -B scripts/probes/p0_math_check.py build/p0_math.out
 
@@ -106,11 +112,19 @@ jobs:
       - name: Generate
         run: python3 -I -B scripts/oracle/gen.py --write .
 
-      - name: Generated sources current (gen.py rewrote them; they must equal the commit)
-        run: >-
-          git diff --exit-code -- src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr
-          src/taxonomy_data.cyr src/metabolism_data.cyr src/epidemiology_data.cyr src/pharmacokinetics_data.cyr
-          src/resistance_data.cyr src/stochastic_data.cyr src/bridge_data.cyr docs/examples/basic.expected
+      - name: Generated sources current (gen.py rewrote them; the tree must be the commit, with no file added)
+        # The whole tree, not a list of gen.py's outputs kept by hand (audit T9); tests/golden/ is gitignored.
+        run: |
+          changed=$(git status --porcelain --untracked-files=all)
+          if [ -n "$changed" ]; then
+            printf '%s\n' "$changed"
+            git diff --stat
+            echo "::error::gen.py --write changed the tree: commit what it writes"
+            exit 1
+          fi
+
+      - name: gen.py --check (the data files regenerate byte for byte in memory)
+        run: python3 -I -B scripts/oracle/gen.py --check .
 
       - name: Validate every row against the independent model
         run: python3 -I -B scripts/oracle/validate.py .
@@ -134,22 +148,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The whole suite on x86_64 ELF, plain and bounds-checked; then the parity replay on the other two targets:
-        # the same inputs must give the same bits everywhere. Two harnesses: [lib]'s (tests/parity.tcyr) and the one
-        # linking kimiya for [lib.kimiya]'s bridges (tests/parity_kimiya.tcyr, M7 part 2).
+        # The whole suite on every target: x86_64 ELF, plain and bounds-checked, aarch64 and PE (audit D4: until 2.0.1
+        # only the parity harnesses ran on the last two). The same inputs must give the same bits everywhere; the
+        # compare job reads the four logs. Two parity harnesses: [lib]'s (tests/parity.tcyr) and the one linking
+        # kimiya for [lib.kimiya]'s bridges (tests/parity_kimiya.tcyr, M7 part 2).
         include:
           - mode: plain
+            key: elf
             flags: ''
-            files: ''
           - mode: bounds-checked
+            key: bounds
             flags: '--bounds'
-            files: ''
-          - mode: aarch64 parity, qemu
+          - mode: aarch64, qemu
+            key: aarch64
             flags: '--aarch64'
-            files: tests/parity.tcyr tests/parity_kimiya.tcyr
-          - mode: PE parity, wine
+          - mode: PE, wine
+            key: win
             flags: '--win'
-            files: tests/parity.tcyr tests/parity_kimiya.tcyr
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
@@ -169,6 +184,8 @@ jobs:
           mountpoint -q /proc/sys/fs/binfmt_misc || sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | sudo tee /proc/sys/fs/binfmt_misc/register
           echo "WINEDEBUG=-all" >> "$GITHUB_ENV"
+          # Create the wine prefix now, so its first-run messages land here, not in the test log the compare job reads.
+          WINEDEBUG=-all WINEDLLOVERRIDES='mscoree=;mshtml=' wine wineboot --init
 
       - name: The corpus job's golden corpus
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -176,29 +193,25 @@ jobs:
           name: golden-corpus
           path: tests/golden/
 
-      - name: Test (warning-free, not just passing)
-        # A compiler warning is a bug (CLAUDE.md), so any `warning:` in the output fails the step.
+      - name: Test (warning-free, every file's summary clean, the parity summaries tests/parity.expected's)
         run: |
-          cyrius test ${{ matrix.flags }} ${{ matrix.files }} 2>&1 | tee "$RUNNER_TEMP/test.log"
-          if grep -n 'warning:' "$RUNNER_TEMP/test.log"; then
-            echo "::error::cyrius test ${{ matrix.flags }} printed the warnings above; it must be warning-free"
-            exit 1
-          fi
-          # One summary per harness (parity.tcyr, parity_kimiya.tcyr), each with no failing module. `|| true`: a
-          # counting grep that counts 0 exits 1, which this step's `bash -e -o pipefail` would turn into a silent exit.
-          n=$(grep -cE 'parity summary' "$RUNNER_TEMP/test.log" || true)
-          bad=$(grep -E 'parity summary' "$RUNNER_TEMP/test.log" | grep -vcE ' 0 failing' || true)
-          [ "$n" -eq 2 ] && [ "$bad" -eq 0 ] || { echo "::error::not two clean parity summaries"; exit 1; }
+          cyrius test ${{ matrix.flags }} 2>&1 | tee "$RUNNER_TEMP/test.log"
+          python3 -I -B scripts/check_logs.py test "$RUNNER_TEMP/test.log"
+
+      - name: Hand the log to the compare job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-log-${{ matrix.key }}
+          path: ${{ runner.temp }}/test.log
+          if-no-files-found: error
+          retention-days: 3
 
       - name: The example (rust-old/examples/basic.rs) on dist/jivanu.cyr, its output basic.expected byte for byte
         if: matrix.flags != '--bounds'
         run: |
           mkdir -p build
           cyrius build ${{ matrix.flags }} docs/examples/basic.cyr build/basic 2>&1 | tee "$RUNNER_TEMP/example.log"
-          if grep -n 'warning:' "$RUNNER_TEMP/example.log"; then
-            echo "::error::the example printed the warnings above"
-            exit 1
-          fi
+          python3 -I -B scripts/check_logs.py warnings "$RUNNER_TEMP/example.log"
           case "${{ matrix.flags }}" in
             --aarch64) qemu-aarch64 build/basic > build/basic.out ;;
             --win) wine build/basic > build/basic.out ;;
@@ -206,10 +219,39 @@ jobs:
           esac
           cmp build/basic.out docs/examples/basic.expected
 
+      - name: Coverage (at least 80 % of the public functions executed)
+        if: matrix.key == 'elf'
+        run: cyrius coverage --exec --min 80
+
+      - name: cyrius audit (fmt, lint, docs and the tests once more; read by its own exit status)
+        if: matrix.key == 'elf'
+        run: cyrius audit
+
+  compare:
+    # The four runs of the test job, line for line, apart from the build notes, the timings and the ungated f64_exp /
+    # f64_ln builtin shadow lines (port-parity.md §2): the same result on every target (audit D4).
+    name: The same result on every target
+    needs: [test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
+
+      - name: The test job's logs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-log-*
+          path: logs/
+
+      - name: Compare
+        run: >-
+          python3 -I -B scripts/check_logs.py compare logs/test-log-elf/test.log logs/test-log-bounds/test.log
+          logs/test-log-win/test.log logs/test-log-aarch64/test.log
+
   probes:
-    # The M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on three targets, the simplex against exact
-    # rationals, callbacks and buffers without heap growth, [lib.kimiya] against kimiya 1.2.0's formulas, JSON for every
-    # serde shape on three targets (p7, M1 part 3), the f64 traps.
+    # The generated tables on three targets, and the M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on
+    # three targets, the simplex against exact rationals, callbacks and buffers without heap growth, [lib.kimiya]
+    # against kimiya 1.2.0's formulas, JSON for every serde shape on three targets (p7, M1 part 3), the f64 traps.
     name: Probes
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -226,6 +268,9 @@ jobs:
           [ -e /proc/sys/fs/binfmt_misc/DOSWin ] || echo ':DOSWin:M::MZ::/usr/bin/wine:' | sudo tee /proc/sys/fs/binfmt_misc/register
           echo "WINEDEBUG=-all" >> "$GITHUB_ENV"
 
+      - name: Generated tables compile to their literals on x86_64 ELF, aarch64 and PE
+        run: python3 -I -B scripts/oracle/probe_tables.py . --all-targets
+
       - name: Probes
         run: bash scripts/probes/run.sh --gate
 
@@ -241,10 +286,7 @@ jobs:
       - name: Bench (every bench builds and runs; the numbers are a record, not a gate)
         run: |
           cyrius bench 2>&1 | tee "$RUNNER_TEMP/bench.log"
-          if grep -n 'warning:' "$RUNNER_TEMP/bench.log"; then
-            echo "::error::cyrius bench printed the warnings above; its compiles must be warning-free"
-            exit 1
-          fi
+          python3 -I -B scripts/check_logs.py warnings "$RUNNER_TEMP/bench.log"
           {
             echo "### cyrius bench on ${RUNNER_OS} (a shared runner)"
             echo '```'

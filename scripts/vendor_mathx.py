@@ -17,9 +17,13 @@ is wrapped at its last space (lint's limit); nothing else changes. Usage, from t
     python3 -I -B scripts/vendor_mathx.py .            # write src/mathx_data.cyr and src/mathx.cyr
     python3 -I -B scripts/vendor_mathx.py . --check    # exit 1 when either differs from what the tags give
 
-Without ../kimiya and ../pramana (CI checks out jivanu alone), `--check` reports "unverified" and exits 0. Stdlib only.
+Without ../kimiya and ../pramana (CI checks out jivanu alone), `--check` compares the two files with OUTPUT_SHA256,
+their sha256 when this script last verified them against the tags (jivanu 2.0.1, audit T6: until then it reported
+"unverified" and passed). With the siblings it also checks OUTPUT_SHA256 is current, so a re-vendoring updates it in
+the same commit. Stdlib only.
 """
 
+import hashlib
 import os
 import re
 import subprocess
@@ -36,6 +40,33 @@ LOG1P = ["_pmn_log1p_special", "_pmn_log1p_small_core", "_pmn_cr_log1p_fast", "_
          "_pmn_cr_log1p"]
 OUT_DATA = os.path.join(ROOT, "src", "mathx_data.cyr")
 OUT_FNS = os.path.join(ROOT, "src", "mathx.cyr")
+OUTPUT_SHA256 = {
+    "src/mathx_data.cyr": "33b51faa8ebc3bd9385b26a652cc311430db7c912c683736f339e1cab5562e4a",
+    "src/mathx.cyr": "0c836d9463f4fd0ec9109129df3685d38588e3da9270b97f684c50226d216eb0",
+}
+
+
+def sha256_of(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def check_pinned():
+    """Without the siblings: the committed files against OUTPUT_SHA256."""
+    bad = []
+    for rel, want in OUTPUT_SHA256.items():
+        try:
+            with open(os.path.join(ROOT, rel), "rb") as f:
+                got = hashlib.sha256(f.read()).hexdigest()
+        except FileNotFoundError:
+            got = "missing"
+        if got != want:
+            bad.append(rel)
+    if bad:
+        print(f"vendor_mathx: {', '.join(bad)}: not the sha256 recorded at the last verification against the tags")
+        return 1
+    print("vendor_mathx: ok (the sha256 recorded at the last verification against the tags; ../kimiya and "
+          "../pramana not checked out)")
+    return 0
 
 
 def items(text, kind):
@@ -192,8 +223,7 @@ def main():
     for repo in (KIMIYA, PRAMANA):
         if not os.path.isdir(os.path.join(repo, ".git")):
             if CHECK:
-                print(f"vendor_mathx: unverified ({os.path.basename(repo)} is not checked out beside jivanu)")
-                return 0
+                return check_pinned()
             print(f"vendor_mathx: {repo} not found", file=sys.stderr)
             return 1
     try:
@@ -213,13 +243,19 @@ def main():
         if stale:
             print(f"vendor_mathx: {', '.join(stale)} stale (regenerate: python3 -I -B scripts/vendor_mathx.py .)")
             return 1
+        pins = {"src/mathx_data.cyr": sha256_of(data_text), "src/mathx.cyr": sha256_of(fns_text)}
+        if pins != OUTPUT_SHA256:
+            print(f"vendor_mathx: OUTPUT_SHA256 is stale; the tags give {pins}")
+            return 1
         print(f"vendor_mathx: ok ({korigin}: {nf} functions, {nv} tables; {porigin}: {len(LOG1P)} functions)")
         return 0
     for path, text in ((OUT_DATA, data_text), (OUT_FNS, fns_text)):
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-        print(f"wrote {os.path.relpath(path, ROOT)}: {text.count(chr(10))} lines")
+        print(f"wrote {os.path.relpath(path, ROOT)}: {text.count(chr(10))} lines, sha256 {sha256_of(text)}")
     print(f"{nf} functions and {nv} tables from {korigin}; {len(LOG1P)} functions from {porigin}")
+    if {"src/mathx_data.cyr": sha256_of(data_text), "src/mathx.cyr": sha256_of(fns_text)} != OUTPUT_SHA256:
+        print("vendor_mathx: set OUTPUT_SHA256 to the sha256 above (--check fails until it is)")
     return 0
 
 

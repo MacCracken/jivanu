@@ -8,11 +8,18 @@ runs:
       # The cyrius.cyml [package].cyrius pin is the single source of truth for the toolchain version: never hardcode
       # it here. Read the pin and hand it to the canonical upstream installer, which fetches and lays out
       # $HOME/.cyrius/{bin,lib}. Do NOT hand-roll curl+tar+cp: scripts/install.sh is the supported entry point (as in
-      # patra and sigil). Every job that runs cyrius uses this one step, so the install is written once.
+      # patra and sigil). Every job that runs cyrius uses this one step, so the install is written once. The installer
+      # comes from cyrius's main branch, so the step then asserts the toolchain it installed is the pin (jivanu 2.0.1,
+      # audit T8): an installer that ignored CYRIUS_VERSION would otherwise go unnoticed.
       shell: bash
       run: |
-        CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
+        CYRIUS_VERSION="$(sed -n 's/^cyrius = "\(.*\)"$/\1/p' cyrius.cyml)"
+        [ -n "$CYRIUS_VERSION" ] || { echo "::error::no cyrius = \"X.Y.Z\" pin in cyrius.cyml"; exit 1; }
         echo "Installing Cyrius $CYRIUS_VERSION"
         curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
           CYRIUS_VERSION="$CYRIUS_VERSION" sh
+        out="$("$HOME/.cyrius/bin/cyrius" --version)"
+        got="${out%%$'\n'*}"
+        echo "Installed: $got"
+        [ "$got" = "cyrius $CYRIUS_VERSION" ] || { echo "::error::installed '$got', the pin is $CYRIUS_VERSION"; exit 1; }
         echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"

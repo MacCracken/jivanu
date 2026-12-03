@@ -169,12 +169,15 @@ def z_scores(n, mean, var, mu, sigma2, m4):
 
 
 def judge(label, counts, cells, n, mean, var, law_moments):
-    """One row: prints its record, returns the failure count (p < P_MIN or |z| > Z_MAX)."""
+    """One row: prints its record, returns the failure count (dof < 1, p < P_MIN or |z| > Z_MAX).
+
+    At 0 degrees of freedom (the counts in fewer than two merged cells) the χ² test has nothing to test and its p is
+    1 by convention, so the row fails rather than passing vacuously (jivanu 2.0.1, audit T10)."""
     chi2, dof, p = chi_square(counts, cells)
     z_m, z_v = z_scores(n, mean, var, *law_moments)
-    bad = int(p < P_MIN) + int(abs(z_m) > Z_MAX) + int(abs(z_v) > Z_MAX)
+    bad = int(dof < 1) + int(p < P_MIN) + int(abs(z_m) > Z_MAX) + int(abs(z_v) > Z_MAX)
     print(f"    {label:58} χ² {chi2:8.2f} on {dof:3} dof, p {p:.3f}; mean z {z_m:+.2f}, variance z {z_v:+.2f}"
-          + ("" if not bad else f"  FAILED (bounds p ≥ {P_MIN}, |z| ≤ {Z_MAX})"))
+          + ("" if not bad else f"  FAILED (bounds dof ≥ 1, p ≥ {P_MIN}, |z| ≤ {Z_MAX})"))
     return bad
 
 

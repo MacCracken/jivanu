@@ -41,44 +41,50 @@ jobs:
         uses: ./.github/actions/setup-cyrius
 
       - name: Resolve dependencies
-        # --locked: the release builds from the committed lib/ and cyrius.lock, as CI does; it writes nothing.
-        run: cyrius deps --locked
+        # --locked: the release builds from the committed lib/ and cyrius.lock, as CI does, kimiya's optional bundle
+        # included (--features chemistry, as CI's checks job); it writes nothing.
+        run: cyrius deps --features chemistry --locked
 
       - name: Bundles current
         # dist/jivanu.cyr and dist/jivanu-kimiya.cyr are what a consumer's `cyrius deps` vendors from this tag.
         run: cyrius distlib --check
 
-      - name: Build
-        run: |
-          mkdir -p build
-          cyrius build src/main.cyr build/${{ github.event.repository.name }}
-
       - name: Extract changelog
-        # Pull the tagged section out of CHANGELOG.md for the release body.
+        # The tagged section of CHANGELOG.md is the release body; a tag with no section (or an empty one) is refused,
+        # never shipped with a placeholder (jivanu 2.0.1, audit T8).
         run: |
           TAG="${GITHUB_REF_NAME}"
           BODY=$(awk "/^## \\[$TAG\\]/{found=1; next} /^## \\[/{if(found) exit} found{print}" CHANGELOG.md)
-          [ -n "$BODY" ] || BODY="No changelog entry for $TAG."
-          echo "$BODY" > /tmp/release-body.md
+          if [ -z "$(printf '%s' "$BODY" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md has no section (or an empty one) for $TAG"
+            exit 1
+          fi
+          printf '%s\n' "$BODY" > "$RUNNER_TEMP/release-body.md"
 
-      - name: Source tarball + checksums
-        # The source tarball + SHA256SUMS are what `cyrius deps` fetches and
-        # sha256-verifies downstream — without them this project cannot be
-        # consumed as a dependency. This is the release artifact, not just
-        # the built binary.
+      - name: Assets — the source tarball, the two bundles with their dependency sidecars, and their checksums
+        # The source tarball + SHA256SUMS are what `cyrius deps` fetches and sha256-verifies downstream. jivanu is a
+        # library: the assets are its two bundles ([lib] and [lib.kimiya]) and the .deps sidecars that name the stdlib
+        # modules each needs, not the scaffold binary src/main.cyr builds (audit D3).
         run: |
           TAG="${GITHUB_REF_NAME}"
           NAME="${{ github.event.repository.name }}"
-          git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "$NAME-$TAG.tar.gz" HEAD
-          sha256sum "$NAME-$TAG.tar.gz" build/"$NAME" > SHA256SUMS 2>/dev/null \
-            || sha256sum "$NAME-$TAG.tar.gz" > SHA256SUMS
+          mkdir -p build/release
+          git archive --format=tar.gz --prefix="$NAME-$TAG/" -o "build/release/$NAME-$TAG.tar.gz" HEAD
+          cp dist/jivanu.cyr dist/jivanu.deps dist/jivanu-kimiya.cyr dist/jivanu-kimiya.deps build/release/
+          cd build/release
+          sha256sum "$NAME-$TAG.tar.gz" jivanu.cyr jivanu.deps jivanu-kimiya.cyr jivanu-kimiya.deps > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2 (pinned — the release-integrity hardening item)
         with:
           name: "${{ github.event.repository.name }} ${{ github.ref_name }}"
-          body_path: /tmp/release-body.md
+          body_path: ${{ runner.temp }}/release-body.md
+          fail_on_unmatched_files: true
           files: |
-            ${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
-            SHA256SUMS
-            build/${{ github.event.repository.name }}
+            build/release/${{ github.event.repository.name }}-${{ github.ref_name }}.tar.gz
+            build/release/jivanu.cyr
+            build/release/jivanu.deps
+            build/release/jivanu-kimiya.cyr
+            build/release/jivanu-kimiya.deps
+            build/release/SHA256SUMS

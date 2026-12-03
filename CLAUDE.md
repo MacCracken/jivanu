@@ -69,7 +69,7 @@ python3 -I -B scripts/vendor_mathx.py . --check        # src/mathx*.cyr are kimi
 ```sh
 cyrius fmt --check <files>
 cyrius lint <files>
-cyrius vet src/main.cyr
+cyrius vet dist/jivanu.cyr && cyrius vet dist/jivanu-kimiya.cyr   # "0 untrusted, 0 missing" (vet exits 0 either way)
 cyrius doc --check <files>      # every public fn documented
 cyrius build src/main.cyr build/jivanu
 cyrius test                     # must be warning-free, not just passing

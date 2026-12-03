@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+2.0.1 is the P(-1) audit of 2.0.0 ([record](docs/development/audit-2.0.1.md)). It changes no API and no golden value.
+
+### Fixed
+
+- **The verification** (audit part 1). A golden row that no Cyrius code replays ("pending"), or a class-C row with no
+  bound ("measured"), failed nothing. Both now fail the parity harness, and `tests/parity.expected` pins the two
+  harnesses' summary lines, module and row counts included, on every target (T1).
+- **The probe runner** (`scripts/probes/run.sh`):
+  - it could rerun a stale aarch64 or PE binary after a failed build;
+  - it ignored p6's exit statuses, so two empty outputs compared equal;
+  - it passed p8's exponent trap on any build failure (T4).
+- **The release workflow** could ship a placeholder changelog or miss an asset without failing, and never asserted the
+  installed toolchain version (T8).
+- **The vendored-code checks** passed as "unverified" wherever the sibling repositories are absent, which is always
+  the case in CI. They now compare the recorded sha256 (T6).
+- **The statistical and closed-form checks** could pass vacuously: with no histogram row, at 0 degrees of freedom, or
+  with no value in the reference's domain (T10).
+
+### Changed
+
+- **CI runs the local gates' full content** (D4): the whole suite on aarch64 and PE, a job that compares the four runs
+  line for line, the generated tables on three targets, coverage (`--min 80`), `cyrius audit` and `gen.py --check`.
+- **One rule for both CI and the gates.** They read their logs with one script, `scripts/check_logs.py`: any
+  `warning:` line fails any compile, `lib/` included (T2, T3, T7). Lint and docs are read by exit status.
+- **The include audit** vets the two bundles, not the scaffold `src/main.cyr`, which includes nothing (T5).
+- **The release assets** are the bundles with their `.deps` sidecars, the source tarball and `SHA256SUMS`. The
+  scaffold binary is no longer an asset (D3).
+- **After `gen.py --write`** the whole tree is compared, so no list of generated files is kept by hand (T9).
+
 ## [2.0.0] - 2026-12-03
 
 jivanu 2.0.0 is the Cyrius port of the Rust crate 1.1.0 ([port plan](docs/development/jivanu-port-plan.md)). Every Rust

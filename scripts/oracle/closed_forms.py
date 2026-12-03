@@ -601,6 +601,10 @@ def check(module, rows):
         if fn not in BOUND and fn not in CORRECTLY_ROUNDED:
             bad += 1
             print(f"  closed form {fn}: no bound")
+        if stats[fn]["n"] == 0:
+            # Every value outside the reference's domain: the bound checked nothing (jivanu 2.0.1, audit T10).
+            bad += 1
+            print(f"  closed form {fn}: no golden value inside the reference's domain")
     return bad
 
 

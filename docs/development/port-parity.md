@@ -804,4 +804,11 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   failed there. Every counting grep in a substitution now ends `|| true`; CI's step, replayed under `bash -e -o
   pipefail`, passes on a clean log and still fails, with its message, on a failing or missing summary. The example and
   bench steps, which never ran past it, pass the same replay.
+- **2.0.1 (audit part 1): the truncations' cause.** Every wine session of a user shares `~/.wine` and its one
+  wineserver unless `WINEPREFIX` says otherwise, and other projects' gates run wine on this machine. Part 1's first gate
+  run lost four PE test files' whole output (genetics, bridge, pharmacokinetics, taxonomy; exit 0) while two other
+  projects' gates were running; on a prefix of its own, `build/wine`, the PE suite then passed twice in a row with
+  both still running. `scripts/gates.sh` and `scripts/probes/run.sh` now always use that prefix, created once outside
+  every log. A CI runner runs one job, so CI needs no such prefix; it creates its prefix before the tests, so wine's
+  first-run messages stay out of the test log.
 
