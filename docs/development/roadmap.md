@@ -1,106 +1,136 @@
 # Roadmap
 
-> Sequencing: what ships, in what order. Live state is in [`state.md`](state.md); the port's detail, decisions
-> and tracking are in the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md).
+> Open work only, by release. What shipped is in the [CHANGELOG](../../CHANGELOG.md): 2.0.0, the Cyrius port of the
+> Rust crate 1.1.0 (its record is the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md)), and 2.0.1, the
+> P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)). Live state is in [`state.md`](state.md).
 
-## 2.0.0 — the Cyrius port (released 2026-12-03)
+## What every release keeps
 
-jivanu 1.1.0 is the last Rust release and the port's functional spec (`rust-old/`). 2.0.0 is the same library in
-Cyrius: every module, both integrators, the kimiya bridges, every test and benchmark, against an accuracy reference
-with no Rust in the tooling (ADR 004).
+- **Versions.**
+  - 2.0.x changes no API and no value: fixes, upkeep and bit-identical speed-ups.
+  - 2.y.0 adds functions. A value that changes gets an ADR 005 row and a migration note.
+  - A breaking change would be 3.0; none is planned.
+- **A new function arrives the way the port's did:**
+  - golden rows from the Python + MPFR model, each checked by an independent second model (ADR 004);
+  - an accuracy reference with a bound that may only tighten (ADR 006);
+  - unit tests and a benchmark;
+  - a JSON codec for a new record type (ADR 007);
+  - append-only enums;
+  - and no Rust anywhere.
 
-| Milestone | Scope | Status |
-|---|---|---|
-| M0 | Prep and scaffold: the frozen spec, `cyrius port`, ADRs 004–007, the manifest and CI, the Python + MPFR oracle, the parity harness, the three-target baselines, the probes | done 2026-12-02 |
-| M1 | Foundation: errors, correctly rounded primitives, JSON, the RK4 transcription, the LCG and Poisson samplers, constants | done 2026-12-02 |
-| M2 | Growth, biofilm, taxonomy | done 2026-12-02 |
-| M3 | Metabolism and the simplex (FBA/FVA) | done 2026-12-02 (parts 1, 2a, 2b) |
-| M4 | Genetics | done 2026-12-02 |
-| M5 | Epidemiology, pharmacokinetics, resistance | done 2026-12-02 (parts 1–4: epidemiology, pharmacokinetics, resistance, ADR 006's closed-form accuracy reference) |
-| M6 | Stochastic simulation | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
-| M7 | Bridges, with `[lib.kimiya]` | done 2026-12-02 (parts 1–2: bridge.rs's base bridges, the kimiya bridges) |
-| M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | done 2026-12-03 (parts 1–3: the example; the documents; the release, rehearsed) |
+## 2.0.x — upkeep (no API change, bit-identical values)
 
-## After 2.0.0
+- **Stand the reference on its own, then retire `rust-old/`.**
+  - 30 scripts read the frozen crate as text: the oracle's models and emitters, the probes, surface parity, the
+    Rust-test ledger, the gates and CI.
+  - Before the maintainer deletes it, each needs what it reads kept in the repository, or its check retired with the
+    spec it checks against.
+- **CI upkeep.**
+  - The pinned actions (`checkout`, `upload-artifact`, `download-artifact`, `action-gh-release`) target Node.js 20,
+    which GitHub now runs on Node 24 with a deprecation warning.
+  - Re-pin each to a current release by SHA.
+- **Upstream: filed, then adopted as each ships.** The maintainer files the drafts in [`issues/`](issues/):
+  - cyrius: unsigned 64-bit support, a feature named like its dependency, `_sb_grow_a`'s wrap;
+  - bayan: integers at or past 2⁶³;
+  - ganita: correctly rounded `exp`, `sin`, `cos`, `hypot`;
+  - hisab: system ODE integrators.
 
-### 2.0.x — no API change
+  Adopting each fix as it ships:
+  - A shared correctly rounded math module replaces the vendored `src/mathx*.cyr`: the same bits by definition, with
+    faster kernels as the gain (`exp` 43 ns and `ln` 54 ns today).
+  - hisab's system integrators replace the transcribed RK4 wherever they give the same bits.
+  - bayan's reader fixes lift ADR 007's reader limits: an integer at or past 2⁶³, a repeated key, an integer `-0`.
+    Documents serde reads then read, and the golden rows' reader-limit notes go.
+- **Consumers.** bhava and kiran move from the Rust 1.x to 2.0; what they find is fixed in 2.0.x.
 
-- **2.0.1 — the P(-1) audit of 2.0.0** (2026-12-03; [`audit-2.0.1.md`](audit-2.0.1.md)): the verification's holes
-  (part 1), the code's robustness and security fixes (part 2), the documents (part 3), bit-identical speed-ups
-  (part 4), the release (part 5).
-- Retire `rust-old/` (the maintainer deletes it); bhava and kiran move to 2.0.
-- File the upstream drafts in `issues/`; switch to a shared correctly rounded math module or hisab's system
-  integrators when they ship (port plan §8).
-- Performance and documentation.
+## 2.1.0 — accuracy (values change)
 
-### 2.1.x onward — the feature roadmap (carried from 1.x; Cyrius only)
+Three closed forms ADR 006's references found losing digits in the 1.x form. Each one needs:
+- an ADR 005 row;
+- a migration note;
+- regenerated golden rows;
+- a tightened bound.
 
-**Accuracy** (found by ADR 006's references; each changes values, so an ADR 005 row and a migration note)
-- logistic_growth and baranyi_roberts as K·n₀ / (n₀ + (K − n₀)·e^(−rt)): the 1.x form cancels when n₀ > K (1.4·10⁵
-  ulp at n₀/K = 6·10⁵, t = 0; ADR 006's M5 part 4 amendment)
-- arrhenius_growth_modifier as exp(−Ea/R·(1/T − 1/T_ref)), one exponential: the 1.x ratio of two returns 0 at T = T_ref
-  when k(T_ref) underflows (Ea = 10⁷ J/mol), NaN when both overflow, and loses digits on a subnormal k (ADR 006's M7
-  part 2 amendment)
-- steady_state_trough as (dose / V_d) / expm1(k_e·τ): the 1.x form's 1 − e^(−k_e·τ) cancels for small k_e·τ (365 ulp at
-  1.2·10⁻³, ∞ below 2⁻⁵³ where the trough is finite; ADR 006's M7 part 1 amendment)
+The three forms:
+- **logistic_growth and baranyi_roberts** as K·n₀ / (n₀ + (K − n₀)·e^(−rt)). The 1.x form cancels when n₀ > K:
+  1.4·10⁵ ulp at n₀/K = 6·10⁵, t = 0.
+- **arrhenius_growth_modifier** as exp(−Ea/R·(1/T − 1/T_ref)), one exponential. The 1.x ratio of two
+  exponentials:
+  - returns 0 at T = T_ref when k(T_ref) underflows (Ea = 10⁷ J/mol);
+  - returns NaN when both overflow;
+  - loses digits on a subnormal k.
+- **steady_state_trough** as (dose / V_d) / expm1(k_e·τ). The 1.x form's 1 − e^(−k_e·τ) cancels for small k_e·τ:
+  365 ulp at 1.2·10⁻³, and ∞ below 2⁻⁵³ where the trough is finite.
 
-**High-value extensions**
-- Genome-scale FBA (1000+ reactions, sparse matrices / revised simplex)
-- Dynamic FBA (dFBA) — coupled FBA + ODE
-- Gene-reaction rules (GPR) and gene essentiality screens
-- SBML Level 3 import/export (profile-gated)
-- Diauxic growth / substrate switching
+## 2.2.0 — predictive microbiology and PK/PD
 
-**From the 2.0.1 audit's external research** (P(-1) step 5: established methods next to what 1.1.0 already has; each
-an addition, with the golden rows and an independent accuracy reference that any new function gets)
-- *Predictive microbiology: inactivation.* 1.1.0 models growth (Gompertz, Baranyi–Roberts, Ratkowsky, the cardinal
-  models) but not death under heat or stress. Bigelow's log-linear D and z values; the Weibull survival model
-  (Mafart et al. 2002; first-order kinetics is its special case, β < 1 a tailing curve); the Geeraerd et al. (2000)
-  shoulder-and-tail model (k_max, N_res), the shapes GInaFiT fits
-  ([GInaFiT guide](https://www.food.gov.uk/sites/default/files/media/document/fs241040glnafitmodelbuildguide.pdf)).
-- *Predictive microbiology: the gamma concept.* μ = μ_opt·γ(T)·γ(pH)·γ(a_w), the cardinal factors multiplied
-  (Zwietering et al.; ComBase cites the 1996 form), with a water-activity factor beside 1.1.0's cardinal temperature
-  and pH — Rosso & Robinson (2001) give a cardinal a_w model, for moulds
-  ([ComBase Predictor notes](https://combase.ars.usda.gov/Documents/ComBasePredictorUpdateDecember2025.pdf)).
-- *Pharmacokinetics.* `auc_trapezoidal` is the linear rule, which overestimates a declining, first-order limb;
-  linear-up/log-down (linear while concentrations rise, logarithmic while they fall) is PKNCA's default and the more
-  accurate NCA choice where elimination is first-order
-  ([PKNCA: AUC integration methods](https://ftp.fau.de/cran/web/packages/PKNCA/vignettes/v23-auc-integration-methods.html)).
-  Add it beside the linear rule, never in its place (1.x's values stay).
-- *Resistance: the mutant selection window.* Between the MIC and the mutant prevention concentration (MPC, the MIC of
-  the least susceptible single-step mutant); dosing keyed to AUC24/MPC (Drlica & Zhao 2007; a fluoroquinolone target
-  of 20–70 in Zhao & Drlica 2008, [PMC2734085](https://pmc.ncbi.nlm.nih.gov/articles/PMC2734085)). Fits beside
-  bridge.rs's AUC/MIC and Cmax/MIC indices.
-- *Epidemiology.* The final size of the SIR epidemic in closed form, z = 1 + W₀(−R₀·e^(−R₀))/R₀ with Lambert's W
-  (Kermack & McKendrick 1927), valid for any infectious-period distribution under homogeneous mixing (Ma & Earn) — an
-  exact reference for the trajectories' end state too. The instantaneous reproduction number R_t from incidence by
-  the renewal equation (Cori et al. 2013, *Am. J. Epidemiol.*; EpiEstim's gamma–Poisson update), beside 1.1.0's
-  `effective_r`.
-- *Stochastic simulation.* `tau_leaping` takes a fixed τ and saturates at 0; Cao, Gillespie & Petzold's step
-  selection bounds each propensity's relative change per leap (J. Chem. Phys. 124, 044109, 2006,
-  [doi:10.1063/1.2159468](https://doi.org/10.1063/1.2159468)), and their 2005 paper (J. Chem. Phys. 123, 054104)
-  avoids negative populations without clamping. An adaptive leaper beside the fixed one (seeded streams are part of
-  the contract: P11).
-- *Metabolism.* FBA's optimum is rarely unique. Parsimonious FBA (Lewis et al. 2010) picks the optimum of least total
-  flux — one more LP on the existing simplex — and loopless FBA (Schellenberger et al. 2011, *Biophys. J.*) removes
-  thermodynamically infeasible cycles, a mixed-integer problem
-  ([PMC3030201](https://pmc.ncbi.nlm.nih.gov/articles/PMC3030201)). pFBA first.
-- *Accuracy practice for the above.* Each new closed form gets ADR 006's treatment: a correctly rounded (or bounded)
-  primitive where it calls one (Lambert's W would be the first not in the vendored set), the source form's
-  cancellation measured against an exact reference, a bound that may only tighten.
+Established methods next to what 1.1.0 has (its growth models, AUC rule and MIC indices).
 
-**Advanced / specialized**
-- Spatial reaction-diffusion (lattice-based, for biofilm modeling)
-- Agent-based individual cell modeling
-- Gene regulatory networks (Hill-based transcription)
-- Population genetics (Wright-Fisher, Moran, coalescent)
-- HGT dynamics (conjugation/transduction kinetics coupled to growth)
-- Metabolic control analysis (MCA)
-- Community FBA (SteadyCom)
-- Antimicrobial resistance evolution (within-host PK/PD → between-host epi)
-- Chemical Langevin equation
-- Whole-cell modeling components (macromolecular budgets, growth laws)
+- **Inactivation under heat or stress.** 1.1.0 models growth but not death. The models, the shapes GInaFiT fits:
+  - Bigelow's log-linear D and z values;
+  - the Weibull survival model (Mafart et al. 2002), of which first-order kinetics is the special case;
+  - Geeraerd et al.'s (2000) shoulder-and-tail model.
+- **The gamma concept.** μ = μ_opt·γ(T)·γ(pH)·γ(a_w): the cardinal factors multiplied (Zwietering et al.). It needs a
+  water-activity factor beside 1.1.0's cardinal temperature and pH models; Rosso & Robinson (2001) give one, for
+  moulds.
+- **Linear-up/log-down AUC** beside `auc_trapezoidal`'s linear rule, never in its place.
+  - The linear rule overestimates a declining first-order limb.
+  - Linear-up/log-down is PKNCA's default for non-compartmental analysis.
+- **The mutant selection window.**
+  - The mutant prevention concentration (MPC) bounds it from above, the MIC from below.
+  - Dosing is keyed to AUC24/MPC (Drlica & Zhao 2007), beside bridge.rs's AUC/MIC and Cmax/MIC indices.
 
-### Done in 1.x (Rust)
+## 2.3.0 — epidemiology and stochastic simulation
 
-- Exact LP-based FBA/FVA (1.1.0: dense two-phase simplex)
+- **The SIR final size in closed form.**
+  - z = 1 + W₀(−R₀·e^(−R₀))/R₀, with Lambert's W (Kermack & McKendrick 1927).
+  - It is also an exact reference for the trajectories' end state.
+  - Its W is the first primitive outside the vendored correctly rounded set, so it needs a correctly rounded or
+    bounded W.
+- **R_t from incidence** by the renewal equation (Cori et al. 2013), beside `effective_r`.
+- **Adaptive tau-leaping** (Cao, Gillespie & Petzold 2005, 2006) beside the fixed-τ `tau_leaping`.
+  - Its step bounds each propensity's relative change per leap.
+  - It avoids negative populations without clamping.
+  - Its seeded streams are new ones (P11).
+- **The chemical Langevin equation.**
+
+## 2.4.0 — metabolism at genome scale
+
+- **A sparse, revised simplex** for genome-scale FBA and FVA (1,000+ reactions). The exact rational LP stays the
+  reference.
+- **Parsimonious FBA** (Lewis et al. 2010): among FBA's optima, the one with the least total flux, found by one more LP.
+- **Gene–reaction rules (GPR)** and gene-essentiality screens.
+- **SBML Level 3** import and export, in its own profile.
+
+## 2.5.0 — dynamic and community metabolism
+
+- Dynamic FBA (FBA coupled to an ODE), and diauxic growth / substrate switching.
+- Community FBA (SteadyCom), on 2.4's genome-scale solver.
+- Loopless FBA (Schellenberger et al. 2011): a mixed-integer problem, so a branch-and-bound over the simplex.
+- Metabolic control analysis.
+
+## 2.6.0 onward — specialized models
+
+One minor release each, in the order consumers (sangha, joshua) ask for them:
+- spatial reaction–diffusion on a lattice (biofilms);
+- agent-based models of individual cells;
+- gene regulatory networks (Hill kinetics);
+- population genetics: Wright–Fisher, Moran, the coalescent;
+- horizontal gene transfer (conjugation, transduction) coupled to growth;
+- antimicrobial resistance across scales, from within-host PK/PD to between-host epidemiology;
+- whole-cell components: macromolecular budgets, growth laws.
+
+## Sources
+
+The 2.2.0 and 2.3.0 items come from the 2.0.1 audit's external research:
+- [GInaFiT guide](https://www.food.gov.uk/sites/default/files/media/document/fs241040glnafitmodelbuildguide.pdf):
+  inactivation models;
+- [ComBase Predictor notes](https://combase.ars.usda.gov/Documents/ComBasePredictorUpdateDecember2025.pdf): the gamma
+  concept;
+- [PKNCA's AUC methods](https://ftp.fau.de/cran/web/packages/PKNCA/vignettes/v23-auc-integration-methods.html):
+  linear-up/log-down AUC;
+- [Zhao & Drlica 2008](https://pmc.ncbi.nlm.nih.gov/articles/PMC2734085): the mutant selection window, with an
+  AUC24/MPC target of 20–70 for fluoroquinolones;
+- [Cao, Gillespie & Petzold 2006](https://doi.org/10.1063/1.2159468): tau-leaping step selection;
+- [Schellenberger et al. 2011](https://pmc.ncbi.nlm.nih.gov/articles/PMC3030201): loopless FBA;
+- Cori et al. 2013, *Am. J. Epidemiol.*: R_t estimation (EpiEstim).

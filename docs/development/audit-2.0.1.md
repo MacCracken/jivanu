@@ -254,4 +254,9 @@ touches stay within ±2 % (the full table is in [`benchmarks-rust-v-cyrius.md`](
   - CI's new test step (the sorted file list) passes in the same replay.
 - **Left to the maintainer:** commit and push this part, then read CI on GitHub (this session reads it through the
   API), then tag 2.0.1. The release workflow then reruns CI as its gate before it publishes.
+- **Released** 2026-12-03: tag `2.0.1` on `2b87c95`.
+  - CI on that commit passed every job, the cross-target compare included, with the sorted file order.
+  - The release workflow's CI gate and its publish passed.
+  - The six assets were checked after publishing: `SHA256SUMS` verifies, and the bundles and sidecars are byte for
+    byte `dist/` at the tag.
 

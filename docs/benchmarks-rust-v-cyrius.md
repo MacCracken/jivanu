@@ -25,8 +25,8 @@ All 27 of Rust's benchmarks have their twins. Cyrius / Rust: median **5.7×**, g
   of every Cyrius number). The validators are branch-free so they inline (M2 part 1a).
 - **Sequence work** (genetics, 2.3–4.6×): byte loops on a generated base-index table (M4).
 
-Candidates for 2.0.x (no API change): a shared correctly rounded module with faster kernels, hisab's system
-integrators, sparse or revised simplex for genome-scale FBA (2.1.x).
+Candidates (the [roadmap](development/roadmap.md)): a shared correctly rounded module with faster kernels and hisab's
+system integrators in 2.0.x; a sparse, revised simplex for genome-scale FBA in 2.4.0.
 
 ## 2.0.1 (2026-12-03): the audit's bit-identical speed-ups
 

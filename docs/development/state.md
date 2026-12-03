@@ -5,9 +5,9 @@
 
 ## Version
 
-**2.0.1** (`VERSION`) — the P(-1) audit of 2.0.0, the Cyrius port of the Rust crate 1.1.0 (which stays frozen in
-`rust-old/` and on crates.io). `cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the
-maintainer's.
+**2.0.1** (`VERSION`), released 2026-12-03 (tag `2.0.1` on `2b87c95`; CI and the release workflow green on GitHub):
+the P(-1) audit of 2.0.0, the Cyrius port of the Rust crate 1.1.0 (which stays frozen in `rust-old/` and on
+crates.io). `cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
 
 ## Port progress
 
@@ -356,14 +356,16 @@ jivanu 2.0.0 is released (tag `2.0.0` on `60c8740`, 2026-12-03; CI and the relea
 2.0.1, the P(-1) audit of 2.0.0 — [`audit-2.0.1.md`](audit-2.0.1.md): no divergence from Rust found; one out-of-bounds
 write on absurd input (S1), robustness and documentation fixes, six measured bit-identical speed-ups, and holes in the
 verification itself (T1–T11) to close first. Repairs in five parts: the verification, the code, the documents,
-performance, the release. Later in 2.0.x: retire `rust-old/`, file the upstream drafts in `issues/`, bhava and kiran
-move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.
+performance, the release. After it, [`roadmap.md`](roadmap.md): 2.0.x upkeep (the reference on its own, then
+`rust-old/` retired; CI pins; upstream fixes adopted), 2.1.0 accuracy, then 2.2.0–2.6.0 the new models.
 
 2.0.1 progress: part 1, the verification (T1–T10), is done — `scripts/check_logs.py` reads the gates' and CI's logs
 with one rule, `tests/parity.expected` pins the parity summaries, CI runs the gates' full content (D4), and the release
 ships the bundles (D3). Part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests, is done: each fix has a
 contract test that fails on 2.0.0, and `tests/json_oom.cyr` runs all 34 serde types' codecs on a failing allocator.
 Part 3, the documents and the external research, is done: the comments and ADRs 005 and 007 say what the code does,
-and the roadmap's 2.1.x list has the research's candidates with their sources. Part 4, performance, is done: bit-identical
+and the roadmap has the research's candidates with their sources (2.2.0 and 2.3.0). Part 4, performance, is done: bit-identical
 speed-ups measured against 2.0.0's code (from_reactions 6×, translate_orf −37 %, the Euler trajectories −22 to −28 %,
-the RK4 steps' copies −15 to −21 %), and six port-only benchmarks. Next: part 5, the 2.0.1 release.
+the RK4 steps' copies −15 to −21 %), and six port-only benchmarks. Part 5: VERSION 2.0.1, the gates green, the
+release rehearsed on a clean tagged copy. Released: tag `2.0.1` on `2b87c95`, CI and the release workflow green on
+GitHub, the published bundles and sidecars byte-identical to `dist/` at the tag. Next: the roadmap's 2.0.x upkeep.

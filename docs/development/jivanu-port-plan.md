@@ -433,6 +433,7 @@ LCG and the waiting-time path on a single reaction before the general SSA.
 upstream drafts, performance and docs; switching to a shared correctly rounded module or hisab system integrators
 when they ship. 2.1.x onward takes the existing roadmap in Cyrius only: genome-scale FBA (sparse, revised simplex),
 dynamic FBA, gene–reaction rules and essentiality screens, SBML import/export, diauxic growth, then the v1.3+ list.
+[`roadmap.md`](roadmap.md) orders the open work by release, 2.0.x to 2.6.0 onward.
 
 ---
 
