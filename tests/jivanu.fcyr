@@ -4,8 +4,9 @@
 # a quarter random bytes, the rest mutations of seed documents (rasayan's harness: xorshift64*, byte edits, insertions,
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
 # parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec; part 1b: TwoStrainState's, CompetitionParams's,
-# GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's; part 3: taxonomy's five. Each type's codec joins
-# with its milestone (M3 the network; M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
+# GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's; part 3: taxonomy's five. M3 part 2a: Reaction's,
+# MetabolicNetwork's and metabolism's two enums. Each type's codec joins with its milestone (M5 the states and
+# parameters; M6 the stochastic types), and the DNA readers at M4.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -23,6 +24,9 @@ include "src/biofilm_data.cyr"
 include "src/biofilm.cyr"
 include "src/taxonomy_data.cyr"
 include "src/taxonomy.cyr"
+include "src/lp.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -35,6 +39,7 @@ var _fz_errors = 0;
 var _fz_phases = 0;
 var _fz_structs = 0;
 var _fz_taxa = 0;
+var _fz_networks = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -230,6 +235,77 @@ fn fuzz_taxonomy(data, len) {
     return 0;
 }
 
+# 1 when reactions a and b hold the same id, entries (names, coefficient bits) and flag; 0 too when one breaks the
+# invariants an accepted reaction keeps (valid UTF-8, a finite coefficient).
+fn fz_same_reaction(a: *JvnReaction, b: *JvnReaction): i64 {
+    if (_jvn_utf8_valid(a.id, a.id_len) == 0) { return 0; }
+    if (a.id_len != b.id_len || memeq(a.id, b.id, a.id_len) == 0) { return 0; }
+    if (a.n_stoich != b.n_stoich || a.reversible != b.reversible) { return 0; }
+    var k = 0;
+    while (k < a.n_stoich) {
+        var x: *JvnStoich = a.stoich + k;
+        var y: *JvnStoich = b.stoich + k;
+        var cx: f64 = x.coeff;
+        var cy: f64 = y.coeff;
+        if (_jvn_is_finite(cx) == 0 || _jvn_utf8_valid(x.name, x.name_len) == 0) { return 0; }
+        if (x.name_len != y.name_len || memeq(x.name, y.name, x.name_len) == 0) { return 0; }
+        if (load64(&cx) != load64(&cy)) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# metabolism's codecs on one input: an accepted enum is a variant; an accepted Reaction or MetabolicNetwork holds valid
+# UTF-8 names and finite coefficients (a network's matrix rectangular, ADR 005 row 14), and written then read back is
+# the same value, bit for bit.
+fn fuzz_metabolism(data, len) {
+    reset_via(_fz_arena);
+    var t1, it = jvn_inhibition_type_from_json_a(_fz_arena, data, len);
+    if (is_ok(t1) == 1 && (it < 0 || it >= JVN_INHIBITION_TYPE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var t2, ft = jvn_fermentation_type_from_json_a(_fz_arena, data, len);
+    if (is_ok(t2) == 1 && (ft < 0 || ft >= JVN_FERMENTATION_TYPE_COUNT)) { _fz_bad = _fz_bad + 1; }
+    var r: JvnReaction;
+    var r2: JvnReaction;
+    var t3, v3 = jvn_reaction_from_json_a(_fz_arena, data, len, &r);
+    if (is_ok(t3) == 1) {
+        _fz_networks = _fz_networks + 1;
+        var sb = str_builder_new_a(_fz_arena);
+        var tw, vw = jvn_reaction_to_json_a(_fz_arena, sb, &r);
+        var tr, vr = jvn_reaction_from_json_a(_fz_arena, load64(sb), load64(sb + 8), &r2);
+        if (is_ok(tw) == 0 || is_ok(tr) == 0 || fz_same_reaction(&r, &r2) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var n: JvnMetabolicNetwork;
+    var n2: JvnMetabolicNetwork;
+    var t4, v4 = jvn_metabolic_network_from_json_a(_fz_arena, data, len, &n);
+    if (is_ok(t4) == 1) {
+        _fz_networks = _fz_networks + 1;
+        if (fz_all_finite(n.s_matrix, n.s_rows * n.s_cols) == 0) { _fz_bad = _fz_bad + 1; }
+        var sb2 = str_builder_new_a(_fz_arena);
+        var tw2, vw2 = jvn_metabolic_network_to_json_a(_fz_arena, sb2, &n);
+        var tr2, vr2 = jvn_metabolic_network_from_json_a(_fz_arena, load64(sb2), load64(sb2 + 8), &n2);
+        var same = is_ok(tw2) & is_ok(tr2);
+        if (same == 1) {
+            var dims = (n.n_metabolites == n2.n_metabolites) & (n.n_reactions == n2.n_reactions);
+            same = dims & (n.s_rows == n2.s_rows) & (n.s_cols == n2.s_cols);
+        }
+        if (same == 1) { same = memeq(n.s_matrix, n2.s_matrix, n.s_rows * n.s_cols * 8); }
+        var i = 0;
+        while (same == 1 && i < n.n_metabolites) {
+            var a: *Str = n.metabolites + i;
+            var b: *Str = n2.metabolites + i;
+            same = (a.len == b.len) & memeq(a.data, b.data, a.len) & _jvn_utf8_valid(a.data, a.len);
+            i = i + 1;
+        }
+        var j = 0;
+        while (same == 1 && j < n.n_reactions) {
+            same = fz_same_reaction(n.reactions + j, n2.reactions + j);
+            j = j + 1;
+        }
+        if (same == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
@@ -237,6 +313,7 @@ fn fuzz_main(data, len) {
     fuzz_growth_phase(data, len);
     fuzz_growth_structs(data, len);
     fuzz_taxonomy(data, len);
+    fuzz_metabolism(data, len);
     return 0;
 }
 
@@ -287,7 +364,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 25;
+    var nseeds = 31;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -314,6 +391,12 @@ fn main() {
     store64(seeds + 176, "{\"Maturation\":null}");
     store64(seeds + 184, "{\"domain\":\"Bacteria\",\"gram_stain\":\"Negative\",\"shape\":\"Bacillus\"}");
     store64(seeds + 192, "[\"Archaea\",{\"Positive\":null},\"Coccus\",\"Microaerophilic\"]");
+    store64(seeds + 200, "{\"metabolites\":[\"A\"],\"reactions\":[[\"r\",[[\"A\",1.0]],false]],\"s_matrix\":[[1.0]]}");
+    store64(seeds + 208, "[[\"glc\",\"atp\"],[[\"r\",[[\"glc\",-1],[\"atp\",2e0]],true]],[[-1.0],[2.0]]]");
+    store64(seeds + 216, "{\"metabolites\":[],\"reactions\":[],\"s_matrix\":[[1.0,2.0],[3.0]]}");
+    store64(seeds + 224, "[\"r\",[[\"\\u00e9\",-0.5],[\"x\",1e308]],false]");
+    store64(seeds + 232, "\"Competitive\"");
+    store64(seeds + 240, "{\"Lactic\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -351,6 +434,8 @@ fn main() {
     fmt_int(_fz_structs);
     print(", as a MicrobialProfile, written and read back: ", 48);
     fmt_int(_fz_taxa);
+    print(", as a Reaction or MetabolicNetwork, written and read back: ", 60);
+    fmt_int(_fz_networks);
     println(")");
     return 0;
 }

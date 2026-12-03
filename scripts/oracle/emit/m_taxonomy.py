@@ -50,17 +50,7 @@ def predicates():
 
 
 def profile_fields():
-    lines = rustsrc.library_lines(rustsrc.SRC / "taxonomy.rs")
-    k = lines.index(next(l for l in lines if l.startswith("pub struct MicrobialProfile {")))
-    out = []
-    for l in lines[k + 1:]:
-        if l.startswith("}"):
-            return out
-        s = l.strip()
-        if s.startswith("pub "):
-            f, ty = s[4:].rstrip(",").split(": ")
-            out.append((f, ty))
-    raise ValueError("MicrobialProfile")
+    return rustsrc.struct_fields("taxonomy", "MicrobialProfile")
 
 
 def unit_docs(names):

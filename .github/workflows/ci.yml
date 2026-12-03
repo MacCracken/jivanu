@@ -107,7 +107,9 @@ jobs:
         run: python3 -I -B scripts/oracle/gen.py --write .
 
       - name: Generated sources current (gen.py rewrote them; they must equal the commit)
-        run: git diff --exit-code -- src/constants.cyr src/genetics_data.cyr
+        run: >-
+          git diff --exit-code -- src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr
+          src/taxonomy_data.cyr src/metabolism_data.cyr
 
       - name: Validate every row against the independent model
         run: python3 -I -B scripts/oracle/validate.py .

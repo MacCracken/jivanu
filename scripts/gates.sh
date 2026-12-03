@@ -30,7 +30,8 @@ cd "$ROOT" || exit 2
 # Diagnostics that come from vendored lib/ (none at the pin so far). Anything else is jivanu's and fails the count.
 KNOWN='^warning:lib/'
 # The generated sources gen.py writes (committed; the corpus beside them is not).
-GENERATED='src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr src/taxonomy_data.cyr'
+GENERATED='src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr src/taxonomy_data.cyr
+           src/metabolism_data.cyr'
 
 FAILED=()
 TIMES=()

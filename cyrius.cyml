@@ -41,7 +41,8 @@ chemistry = ["kimiya"]
 # the vendored shortest-digit printer (scripts/vendor_fmtf.py) and the JSON helpers, ahead of the error codes' codec.
 # Since M2 part 1: growth.rs's generated enums and field names (src/growth_data.cyr) and its functions; since part 2,
 # biofilm.rs's (src/biofilm_data.cyr, src/biofilm.cyr); since part 3, taxonomy.rs's (src/taxonomy_data.cyr,
-# src/taxonomy.cyr). Since M3 part 1: lp.rs's simplex (src/lp.cyr, crate-private).
+# src/taxonomy.cyr). Since M3 part 1: lp.rs's simplex (src/lp.cyr, crate-private); since part 2a, metabolism.rs's
+# kinetics, enums and network (src/metabolism_data.cyr, src/metabolism.cyr).
 [lib]
 modules = [
     "src/constants.cyr",
@@ -62,6 +63,8 @@ modules = [
     "src/biofilm.cyr",
     "src/taxonomy_data.cyr",
     "src/taxonomy.cyr",
+    "src/metabolism_data.cyr",
+    "src/metabolism.cyr",
 ]
 
 # The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
@@ -87,6 +90,8 @@ modules = [
     "src/biofilm.cyr",
     "src/taxonomy_data.cyr",
     "src/taxonomy.cyr",
+    "src/metabolism_data.cyr",
+    "src/metabolism.cyr",
 ]
 
 [test]

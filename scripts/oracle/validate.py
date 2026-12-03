@@ -73,6 +73,15 @@ CLASS.update({"growth::r_star_competition_winner": "A", "enum GrowthPhase": "A",
               "serde_json::to_string<GrowthPhase>": "A", "serde_json::from_slice<GrowthPhase>": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("f64", "String", "u64", "i64", "bool", "Vec<f64>", "Vec<u64>", "JivanuError")})
+CLASS.update({f"metabolism::{fn}": "B" for fn in (
+    "michaelis_menten", "competitive_inhibition", "uncompetitive_inhibition", "noncompetitive_inhibition",
+    "lineweaver_burk", "lineweaver_burk_line", "MetabolicNetwork::from_reactions", "MetabolicNetwork::net_production",
+    "MetabolicNetwork::is_steady_state", "MetabolicNetwork::net_atp")})
+CLASS.update({"metabolism::hill_equation": "C", "metabolism::emax_model": "C", "metabolism::glycolysis_atp": "A",
+              "metabolism::oxidative_phosphorylation_atp": "A", "metabolism::total_aerobic_atp": "A",
+              "FermentationType::atp_yield": "A", "enum InhibitionType": "A", "enum FermentationType": "A"})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("InhibitionType", "FermentationType", "Reaction", "MetabolicNetwork")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -1734,6 +1743,250 @@ def _unit_read(doc, names, enum):
         return ["E:Deserialize"]
 
 
+# ── metabolism (M3 part 2a): the kinetics, the ATP yields, the network and its JSON, a second time ──
+#
+# Written from metabolism.rs's text again, sharing nothing with m_metabolism.py: the kinetics' + − × ÷ are exact
+# rationals rounded once (x_add …), powf is the decimal model's cr_pow; the validators are error.rs's, as bit tests;
+# the struct fields, the `const fn` literals and the enums are this file's own line scans of the source;
+# from_reactions finds the metabolites by a list scan and folds each cell over its reaction's entries in order; `dot`
+# folds from −0.0 with x_mul / x_add; the JSON is check_json.py's, by the fields' Rust type text.
+
+def metabolism_source(root):
+    return (root / "rust-old" / "src" / "metabolism.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+
+
+def metabolism_structs(root):
+    """{struct: [(field, type text)]} of metabolism.rs's pub structs, by a line scan."""
+    out, cur = {}, None
+    for l in metabolism_source(root).split("\n"):
+        s = l.strip()
+        if s.startswith("pub struct ") and s.endswith("{"):
+            cur = s[len("pub struct "):-1].strip()
+            out[cur] = []
+        elif cur is not None:
+            if s == "}":
+                cur = None
+            elif s.startswith("pub ") and ":" in s:
+                f, ty = s[4:].rstrip(",").split(":", 1)
+                out[cur].append((f.strip(), ty.strip()))
+    return out
+
+
+def metabolism_const_fns(root):
+    """{fn: value} of every `const fn … -> u32` whose body is one literal line (comments skipped), by a line scan."""
+    out, cur = {}, None
+    for l in metabolism_source(root).split("\n"):
+        s = l.strip()
+        if "const fn " in s and s.endswith("-> u32 {"):
+            cur = s.split("const fn ", 1)[1].split("(", 1)[0]
+        elif cur is not None and s and not s.startswith("//"):
+            if s == "}":
+                cur = None
+            else:
+                out[cur] = int(s)
+    return out
+
+
+def _mb_hill_fraction(s, k, n):
+    if s <= 0.0:
+        return 0.0
+    return x_div(1.0, x_add(1.0, cr_pow(x_div(k, s), n)))
+
+
+def _mb_eval(fn, a):
+    """metabolism::<fn> on args a (floats): its value (a pair for the Lineweaver–Burk two), or raises _Refused."""
+    if fn == "michaelis_menten":
+        _nonneg(a[0]); _pos(a[1], a[2])
+        return x_div(x_mul(a[1], a[0]), x_add(a[2], a[0]))
+    if fn == "lineweaver_burk":
+        _pos(a[0], a[1])
+        return x_div(1.0, a[1]), x_div(1.0, a[0])
+    if fn == "lineweaver_burk_line":
+        _pos(a[0], a[1])
+        return x_div(a[1], a[0]), x_div(1.0, a[0])
+    if fn.endswith("_inhibition"):
+        s, vmax, km, inh, ki = a
+        _nonneg(s); _pos(vmax, km); _nonneg(inh); _pos(ki)
+        f = x_add(1.0, x_div(inh, ki))
+        num = x_mul(vmax, s)
+        if fn == "competitive_inhibition":
+            return x_div(num, x_add(x_mul(km, f), s))
+        if fn == "uncompetitive_inhibition":
+            return x_div(num, x_add(km, x_mul(s, f)))
+        return x_div(num, x_mul(x_add(km, s), f))
+    if fn in ("hill_equation", "emax_model"):
+        _nonneg(a[0]); _pos(a[1], a[2], a[3])
+        return x_mul(a[1], _mb_hill_fraction(a[0], a[2], a[3]))
+    raise KeyError(fn)
+
+
+def _mb_take(ty, structs, toks, i):
+    """A value of Rust type `ty` from golden tokens toks[i:], and the index after it: an f64 as its bits, a String as
+    its bytes, a bool as 0/1, a Vec or tuple as a list, a struct as the list of its fields' values."""
+    ty = ty.strip()
+    tok = toks[i]
+    if ty == "f64":
+        return tok_f(tok), i + 1
+    if ty == "bool":
+        return tok_i(tok), i + 1
+    if ty == "String":
+        if not tok.startswith("s:"):
+            raise ValueError(tok)
+        return check_json.unpct(tok[2:]), i + 1
+    if ty.startswith("Vec<"):
+        if not tok.startswith("v:"):
+            raise ValueError(tok)
+        out, i = [], i + 1
+        for _ in range(int(tok[2:])):
+            x, i = _mb_take(ty[4:-1], structs, toks, i)
+            out.append(x)
+        return out, i
+    parts = check_json.split_top(ty[1:-1]) if ty.startswith("(") else [f for _, f in structs[ty]]
+    out = []
+    for part in parts:
+        x, i = _mb_take(part, structs, toks, i)
+        out.append(x)
+    return out, i
+
+
+def _mb_from_reactions(rxns):
+    """(metabolites, s_matrix as bits) — the metabolites in first-seen order by a list scan; each cell the fold of its
+    reaction's entries for that metabolite, in entry order, from +0.0."""
+    mets = []
+    for _, st, _ in rxns:
+        for name, _ in st:
+            if name not in mets:
+                mets.append(name)
+    s = []
+    for m in mets:
+        row = []
+        for _, st, _ in rxns:
+            acc = 0.0
+            for name, cb in st:
+                if name == m:
+                    acc = x_add(acc, fbits(cb))
+            row.append(tobits(acc))
+        s.append(row)
+    return mets, s
+
+
+def _mb_dot(row, fl):
+    acc = -0.0
+    for a, b in zip(row, fl):
+        acc = x_add(acc, x_mul(fbits(a), fbits(b)))
+    return acc
+
+
+def _mb_checked(net, fl):
+    mets, rxns, s = net
+    if len(fl) != len(rxns) or len(s) != len(mets) or any(len(r) != len(rxns) for r in s):
+        raise _Refused("ComputationError")
+
+
+def _mb_network_row(fn, net, rest, outs):
+    """A net_production / is_steady_state / net_atp row: its expected outputs against outs."""
+    fl = rest[0]
+    try:
+        if fn.endswith("net_production"):
+            _mb_checked(net, fl)
+            vals = [_mb_dot(r, fl) for r in net[2]]
+            return outs[0] == f"v:{len(vals)}" and len(outs) == len(vals) + 1 and all(
+                same_f(o, v) for o, v in zip(outs[1:], vals))
+        if fn.endswith("is_steady_state"):
+            tol = fbits(rest[1])
+            _nonneg(tol)
+            _mb_checked(net, fl)
+            return outs == [f"i:{1 if all(abs(_mb_dot(r, fl)) < tol for r in net[2]) else 0}"]
+        _mb_checked(net, fl)
+        hit = [k for k, m in enumerate(net[0]) if m == rest[1]]
+        return len(outs) == 1 and same_f(outs[0], _mb_dot(net[2][hit[0]], fl) if hit else 0.0)
+    except _Refused as e:
+        return outs == [f"E:{e.variant}"]
+
+
+def check_metabolism(root, rows):
+    structs = metabolism_structs(root)
+    consts = metabolism_const_fns(root)
+    enums = module_enums(root, "metabolism")
+    notes = {}
+    for line in (root / "tests" / "golden" / "metabolism.tsv").read_text(encoding="utf-8").split("\n"):
+        c = line.split("\t")
+        if len(c) == 5 and c[0].startswith("serde_json::from_slice<"):
+            notes[(c[0], c[2])] = c[4]
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn.startswith("enum "):
+            ok = outs == ["s:" + enums[fn[5:]][tok_i(ins[0])]]
+        elif fn == "FermentationType::atp_yield":
+            ok = ins[0].split(".", 1)[1] in enums["FermentationType"] and outs == [f"i:{consts['atp_yield']}"]
+        elif fn.startswith("serde_json::to_string<"):
+            ty = fn[len("serde_json::to_string<"):-1]
+            if ty in enums:
+                v = ins[0].split(".", 1)[1]
+                ok = v in enums[ty] and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+            else:
+                val, end = _mb_take(ty, structs, ins, 0)
+                ok = end == len(ins) and outs == ["s:" + g.pct_bytes(check_json.text_type(ty, structs, val))]
+        elif fn.startswith("serde_json::from_slice<"):
+            ty = fn[len("serde_json::from_slice<"):-1]
+            doc = check_json.unpct(ins[0][2:])
+            if ty in enums:
+                ok = outs == _unit_read(doc, enums[ty], ty)
+            else:
+                serde = check_json.read_type(ty, structs, doc, False)
+                port = check_json.read_type(ty, structs, doc, True)
+                m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
+                if port == serde:
+                    ok = outs == serde and m is None
+                else:
+                    why = "ADR 005 row 14" if check_json.read_type(ty, structs, doc, "bayan") == serde else \
+                        "ADR 007 reader limit"
+                    ok = outs == serde and m is not None and m.group(1) == why and m.group(2).split(" ") == port
+        elif fn.startswith("metabolism::MetabolicNetwork::"):
+            if fn.endswith("from_reactions"):
+                rxns, end = _mb_take("Vec<Reaction>", structs, ins, 0)
+                mets, s = _mb_from_reactions(rxns)
+                want = [f"v:{len(mets)}"] + ["s:" + g.pct_bytes(m) for m in mets] + [f"v:{len(s)}"]
+                for r in s:
+                    want += [f"v:{len(r)}"] + [f"f:{b:016x}" for b in r]
+                ok = end == len(ins) and len(outs) == len(want) and all(
+                    same_f(o, tok_f(w)) if w.startswith("f:") else o == w for o, w in zip(outs, want))
+            else:
+                net, i = _mb_take("MetabolicNetwork", structs, ins, 0)
+                fl, i = _mb_take("Vec<f64>", structs, ins, i)
+                rest = [fl] + ([tok_f(ins[i])] if fn.endswith("is_steady_state") else
+                               [check_json.unpct(ins[i][2:])] if fn.endswith("net_atp") else [])
+                ok = _mb_network_row(fn, net, rest, outs)
+        elif fn.split("::", 1)[1] in consts:
+            ok = ins == [] and outs == [f"i:{consts[fn.split('::', 1)[1]]}"]
+        else:
+            try:
+                r = _mb_eval(fn.split("::", 1)[1], [fbits(tok_f(x)) for x in ins])
+                vals = r if isinstance(r, tuple) else (r,)
+                ok = len(outs) == len(vals) and all(same_f(o, v) for o, v in zip(outs, vals))
+            except _Refused as e:
+                ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED metabolism: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:100]}")
+    d = cyr_items(root / "src" / "metabolism_data.cyr")
+    for enum, prefix in (("InhibitionType", "JVN_INHIBITION_TYPE"), ("FermentationType", "JVN_FERMENTATION_TYPE")):
+        bad += check_enum_data(d, "metabolism_data.cyr", prefix, enums[enum])
+    for fn, var in (("glycolysis_atp", "_JVN_GLYCOLYSIS_ATP"), ("total_aerobic_atp", "_JVN_TOTAL_AEROBIC_ATP"),
+                    ("oxidative_phosphorylation_atp", "_JVN_OXIDATIVE_PHOSPHORYLATION_ATP"),
+                    ("atp_yield", "_JVN_FERMENTATION_ATP_YIELD")):
+        if int(d.get(var, -1)) != consts[fn]:
+            bad += 1
+            print(f"  metabolism_data.cyr: {var}")
+    for struct, var in (("Reaction", "_JVN_REACTION_FIELDS"), ("MetabolicNetwork", "_JVN_METABOLIC_NETWORK_FIELDS")):
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in structs[struct]]:
+            bad += 1
+            print(f"  metabolism_data.cyr: {var}")
+    return bad
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -1782,6 +2035,8 @@ def main(argv):
             bad += check_taxonomy(root, rows)
         if name == "lp":
             bad += check_lp(rows)
+        if name == "metabolism":
+            bad += check_metabolism(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

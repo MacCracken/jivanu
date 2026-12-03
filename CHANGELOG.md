@@ -59,6 +59,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - M3 part 1: lp.rs's dense two-phase simplex transcribed exactly (`src/lp.cyr`, crate-private): 1,103 golden problems
   bit for bit on three targets, checked against exact rational arithmetic within ADR 006's FBA bounds (worst objective
   error 6.9·10⁻¹⁵, worst residual 1.9·10⁻¹³); lp.rs's 7 tests, its random-LP test with its own helpers.
+- M3 part 2a: metabolism.rs's kinetics and network (`src/metabolism.cyr`) — Michaelis–Menten, the competitive,
+  uncompetitive and noncompetitive inhibitions, Lineweaver–Burk's point and line, Hill and Emax on the correctly
+  rounded pow, the ATP yields, InhibitionType and FermentationType with their codecs (`src/metabolism_data.cyr`,
+  generated), and Reaction and MetabolicNetwork as Cyrius structs with `from_reactions`, `net_production`,
+  `is_steady_state`, `net_atp` and their JSON codecs. Names are byte ranges, the stoichiometric matrix one row-major
+  buffer, the network's arrays on the caller's allocator; a ragged matrix in a JSON document is refused, and the
+  writers refuse what no Rust value holds ([ADR 005](docs/adr/005-port-api-divergences.md) row 14). 6,775 golden
+  rows checked by two models, replayed on three targets; 38 of metabolism.rs's 52 tests (FBA and FVA come with part
+  2b), integration.rs's 4 and validation.rs's 4; three more benchmarks against the Rust record.
+
+### Fixed
+
+- CI's "generated sources current" step diffed 2 of the generated data files (`src/constants.cyr`,
+  `src/genetics_data.cyr`); it now diffs all 6, so a stale `src/growth_data.cyr`, `biofilm_data.cyr`,
+  `taxonomy_data.cyr` or `metabolism_data.cyr` fails CI.
 
 ### Performance
 

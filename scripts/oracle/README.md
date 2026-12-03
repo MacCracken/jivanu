@@ -27,12 +27,15 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
 | JSON (serde_json's text and decisions) | `model_json.py`: Python's `repr` digits, `json.dumps`, the `json` module with serde's rules (rasayan's model) | `check_json.py`: shortest digits by exact-fraction search, a byte-level escaper, a hand-written RFC 8259 parser, decimal → binary64 by fractions; the reader-limit notes re-derived |
 | growth's closed forms | `model_growth.py`: Python's binary64 operators, exp and ln from MPFR | each + − × ÷ an exact rational rounded once (IEEE's zero, infinity and NaN rules written out), the decimal exp and ln, growth.rs's formulas transcribed again |
 | the simplex (lp.rs) | `model_lp.py`, lp.rs in binary64 | a second transcription (row lists, its own loops), and `exact_lp.py` for the status and ADR 006's bounds |
+| metabolism's kinetics and network | `emit/m_metabolism.py`: Python's binary64 operators, `pow` from MPFR, `from_reactions` on a dict index; the nested JSON through `model_json.py`'s kinds | exact rationals and the decimal `pow`; `from_reactions` by a list scan, each cell folded per metabolite; the struct fields, `const fn` literals and enums by its own line scans; the JSON by `check_json.py`'s reader of the fields' Rust type text |
 | classes | as emitted | fixed per function: a row's class may not be widened |
 
 Neither imports the other's models; they share only the token codec (`golden.py`). A mutation test (an `exp` output
 1 ulp off, the exact tie `pow(9·2⁻⁴³⁰, 2.5)` rounded as glibc rounds it, a wrapped `saturating_mul`, a class widened
 from C to D) fails `validate.py` on every one; so do nine JSON mutations (a digit, the exponent form, a hex case, a sign,
-a read value, a refusal flipped, a reader-limit note dropped or wrong, an error message).
+a read value, a refusal flipped, a reader-limit note dropped or wrong, an error message), and twelve metabolism ones (an
+ulp in five kinetics and three network functions, a steady-state answer, a written flag, a read flag, an ATP yield, an
+ADR 005 row 14 note relabelled).
 
 ## The golden format (format 1, `golden.py`)
 
@@ -60,11 +63,13 @@ or an incorrect library.
 | `tests/golden/biofilm.tsv` | 754 | M2 part 2: biofilm.rs's quorum_sensing (A), diffusion_through_matrix and attachment_rate (B), over 200 seeded points each, every special value per argument and the edges; BiofilmStage's values and JSON (`emit/m_biofilm.py`, its model written there) |
 | `tests/golden/taxonomy.tsv` | 619 | M2 part 3: every taxonomy predicate on every variant and on all 120 MicrobialProfiles (read from the source's `matches!` by both models), the enums' values, and the JSON of the four enums and the profile (`emit/m_taxonomy.py`), class A |
 | `tests/golden/lp.tsv` | 1,103 | M3 part 1: lp.rs's simplex on probe 3's six families (`lp_grids.py`) and every edge (`emit/m_lp.py`, `model_lp.py`), class B; `validate.py` checks each with a second transcription and against exact rationals (ADR 006's FBA bounds) |
+| `tests/golden/metabolism.tsv` | 6,775 | M3 part 2a: metabolism.rs's kinetics (200 seeded points each, every special value per argument, the edges; Michaelis–Menten, the inhibitions and Lineweaver–Burk class B, Hill and Emax class C), the ATP yields read from their `const fn`s, `from_reactions` on 138 networks (the Rust tests' and benches', 13 edge networks, 120 seeded), `net_production` / `is_steady_state` / `net_atp` on them and on misshapen copies, the enums and the JSON of the enums, Reaction and MetabolicNetwork (`emit/m_metabolism.py`); a network row's note names the network instead of spelling it out; a ragged matrix's reader row keeps serde's reading and names the port's (ADR 005 row 14) |
 | `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
 | `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
 | `src/growth_data.cyr` (committed) | 2 enums, 3 field lists | growth.rs's GrowthPhase and CompetitionOutcome as `enum` blocks with their serde names, and the three structs' field names |
 | `src/biofilm_data.cyr` (committed) | 1 enum | biofilm.rs's BiofilmStage with its serde names (the data files' form: `datafile.py`) |
 | `src/taxonomy_data.cyr` (committed) | 4 enums, 1 field list | taxonomy.rs's Domain, GramStain, CellShape and OxygenRequirement with their serde names, and MicrobialProfile's field names |
+| `src/metabolism_data.cyr` (committed) | 2 enums, 4 yields, 2 field lists | metabolism.rs's InhibitionType and FermentationType with their serde names, the ATP yields of its four `const fn`s, Reaction's and MetabolicNetwork's field names |
 | `tests/golden/modules.txt` | — | the modules the harness replays |
 
 Each module from M1 on adds an emitter (`emit/m_<module>.py`): a Python transcription of the module's source in its

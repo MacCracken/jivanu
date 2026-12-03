@@ -1,0 +1,856 @@
+# metabolism.tcyr — metabolism.rs's tests, ported (M3 part 2a; scripts/rust_test_ledger.py tracks each).
+#
+# 38 of metabolism.rs's 52 tests (the other 14, FBA and FVA, come with part 2b), integration.rs's 4 and validation.rs's
+# 4 metabolism tests, with the same inputs and tolerances; then the port's own contracts (ADR 005 rows 12–14: caller
+# buffers, the allocator, out-of-shape and out-of-range values). The golden rows (tests/golden/metabolism.tsv) check
+# every function on its grid besides.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/lp.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# Sets stoichiometry entry e to (C string `name`, coeff).
+fn set_st(e: *JvnStoich, name, coeff: f64) {
+    e.name = name;
+    e.name_len = strlen(name);
+    e.coeff = coeff;
+}
+
+# Sets reaction r: id (a C string), its n entries at st, reversible (1/0).
+fn set_rxn(r: *JvnReaction, id, st: *JvnStoich, n, rev) {
+    r.id = id;
+    r.id_len = strlen(id);
+    r.stoich = st;
+    r.n_stoich = n;
+    r.reversible = rev;
+}
+
+# n fresh stoichiometry entries (the global heap: a test's networks live to its end).
+fn new_st(n): *JvnStoich {
+    return _jvn_met_stoichp(alloc(n * sizeof(JvnStoich) + 8));
+}
+
+# n fresh reactions (the global heap).
+fn new_rxns(n): *JvnReaction {
+    return _jvn_met_rxnp(alloc(n * sizeof(JvnReaction) + 8));
+}
+
+# The index of the metabolite named by C string `name`, or -1.
+fn met_index(net: *JvnMetabolicNetwork, name): i64 {
+    return _jvn_met_find(net.metabolites, net.n_metabolites, name, strlen(name));
+}
+
+# S[i][j].
+fn s_at(net: *JvnMetabolicNetwork, i, j): f64 {
+    var x: f64 = net.s_matrix[i * net.s_cols + j];
+    return x;
+}
+
+# R1: Glucose → 2 Pyruvate + 2 ATP; R2: Pyruvate → Acetyl-CoA + CO2 (metabolism.rs's toy_network). 1 if built.
+fn toy_network(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(6);
+    set_st(p, "Glucose", -1.0);
+    set_st(p + 1, "Pyruvate", 2.0);
+    set_st(p + 2, "ATP", 2.0);
+    set_st(p + 3, "Pyruvate", -1.0);
+    set_st(p + 4, "AcetylCoA", 1.0);
+    set_st(p + 5, "CO2", 1.0);
+    var r: *JvnReaction = new_rxns(2);
+    set_rxn(r, "glycolysis", p, 3, 0);
+    set_rxn(r + 1, "pyruvate_decarboxylation", p + 3, 3, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 2, net);
+    return is_ok(t);
+}
+
+# Uptake → A → B → C → secretion (metabolism.rs's linear_pathway). 1 if built.
+fn linear_pathway(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(6);
+    set_st(p, "A", 1.0);
+    set_st(p + 1, "A", -1.0);
+    set_st(p + 2, "B", 1.0);
+    set_st(p + 3, "B", -1.0);
+    set_st(p + 4, "C", 1.0);
+    set_st(p + 5, "C", -1.0);
+    var r: *JvnReaction = new_rxns(4);
+    set_rxn(r, "EX_A", p, 1, 0);
+    set_rxn(r + 1, "r1", p + 1, 2, 0);
+    set_rxn(r + 2, "r2", p + 3, 2, 0);
+    set_rxn(r + 3, "EX_C", p + 5, 1, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 4, net);
+    return is_ok(t);
+}
+
+# A → B → C with equal flux (integration.rs's network). 1 if built.
+fn chain_network(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(4);
+    set_st(p, "A", -1.0);
+    set_st(p + 1, "B", 1.0);
+    set_st(p + 2, "B", -1.0);
+    set_st(p + 3, "C", 1.0);
+    var r: *JvnReaction = new_rxns(2);
+    set_rxn(r, "r1", p, 2, 0);
+    set_rxn(r + 1, "r2", p + 2, 2, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 2, net);
+    return is_ok(t);
+}
+
+# ── metabolism.rs ──
+
+# rust src/metabolism.rs: test_michaelis_menten_at_km
+fn test_michaelis_menten_at_km() {
+    test_group("metabolism: Michaelis–Menten at [S] = K_m is V_max / 2");
+    var t, v = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(ok_near(t, v, 5.0, 0.0000000001), 1, "5");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_michaelis_menten_high_substrate
+fn test_michaelis_menten_high_substrate() {
+    test_group("metabolism: Michaelis–Menten saturates");
+    var t, v = jvn_michaelis_menten(1000.0, 10.0, 1.0);
+    assert_eq(ok_near(t, v, 10.0, 0.1), 1, "near V_max");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_michaelis_menten_zero_substrate
+fn test_michaelis_menten_zero_substrate() {
+    test_group("metabolism: Michaelis–Menten at [S] = 0");
+    var t, v = jvn_michaelis_menten(0.0, 10.0, 1.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_lineweaver_burk
+fn test_lineweaver_burk() {
+    test_group("metabolism: Lineweaver–Burk coordinates");
+    var out: f64[2];
+    var t, v = jvn_lineweaver_burk(5.0, 2.0, &out);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(near(out[0], 0.5, 0.0000000001), 1, "1/[S]");
+    assert_eq(near(out[1], 0.2, 0.0000000001), 1, "1/v");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_glycolysis_atp
+fn test_glycolysis_atp() {
+    test_group("metabolism: glycolysis yields 2 ATP");
+    assert_eq(jvn_glycolysis_atp(), 2, "2");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_oxidative_phosphorylation_atp
+fn test_oxidative_phosphorylation_atp() {
+    test_group("metabolism: oxidative phosphorylation yields 34 ATP");
+    assert_eq(jvn_oxidative_phosphorylation_atp(), 34, "34");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_total_aerobic_atp
+fn test_total_aerobic_atp() {
+    test_group("metabolism: aerobic respiration yields 38 ATP");
+    assert_eq(jvn_total_aerobic_atp(), 38, "38");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_competitive_inhibition
+fn test_competitive_inhibition() {
+    test_group("metabolism: competitive inhibition lowers the rate");
+    var t1, v1 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    var t2, v2 = jvn_competitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var a: f64 = okf(t1, v1);
+    var b: f64 = okf(t2, v2);
+    assert(b < a, "inhibited < uninhibited");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_competitive_inhibition_zero_inhibitor
+fn test_competitive_inhibition_zero_inhibitor() {
+    test_group("metabolism: competitive inhibition without inhibitor is Michaelis–Menten");
+    var t1, v1 = jvn_competitive_inhibition(1.0, 10.0, 1.0, 0.0, 1.0);
+    var t2, v2 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(near(okf(t1, v1), okf(t2, v2), 0.0000000001), 1, "equal");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_uncompetitive_inhibition_reduces_rate
+fn test_uncompetitive_inhibition_reduces_rate() {
+    test_group("metabolism: uncompetitive inhibition lowers the rate");
+    var t1, v1 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    var t2, v2 = jvn_uncompetitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var a: f64 = okf(t1, v1);
+    var b: f64 = okf(t2, v2);
+    assert(b < a, "inhibited < uninhibited");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_uncompetitive_inhibition_zero_inhibitor
+fn test_uncompetitive_inhibition_zero_inhibitor() {
+    test_group("metabolism: uncompetitive inhibition without inhibitor is Michaelis–Menten");
+    var t1, v1 = jvn_uncompetitive_inhibition(1.0, 10.0, 1.0, 0.0, 1.0);
+    var t2, v2 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(near(okf(t1, v1), okf(t2, v2), 0.0000000001), 1, "equal");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_noncompetitive_inhibition_reduces_rate
+fn test_noncompetitive_inhibition_reduces_rate() {
+    test_group("metabolism: noncompetitive inhibition lowers the rate");
+    var t1, v1 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    var t2, v2 = jvn_noncompetitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var a: f64 = okf(t1, v1);
+    var b: f64 = okf(t2, v2);
+    assert(b < a, "inhibited < uninhibited");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_noncompetitive_inhibition_zero_inhibitor
+fn test_noncompetitive_inhibition_zero_inhibitor() {
+    test_group("metabolism: noncompetitive inhibition without inhibitor is Michaelis–Menten");
+    var t1, v1 = jvn_noncompetitive_inhibition(1.0, 10.0, 1.0, 0.0, 1.0);
+    var t2, v2 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(near(okf(t1, v1), okf(t2, v2), 0.0000000001), 1, "equal");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_noncompetitive_does_not_change_km
+fn test_noncompetitive_does_not_change_km() {
+    test_group("metabolism: noncompetitive inhibition at [S] = K_m is V_max / (2·alpha)");
+    var t, v = jvn_noncompetitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    assert_eq(ok_near(t, v, 2.5, 0.0000000001), 1, "10 / ((1 + 1)·2)");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_inhibition_types_differ
+fn test_inhibition_types_differ() {
+    test_group("metabolism: the three inhibitions give different rates");
+    var tc, vc = jvn_competitive_inhibition(2.0, 10.0, 1.0, 1.0, 1.0);
+    var tu, vu = jvn_uncompetitive_inhibition(2.0, 10.0, 1.0, 1.0, 1.0);
+    var tn, vn = jvn_noncompetitive_inhibition(2.0, 10.0, 1.0, 1.0, 1.0);
+    var tm, vm = jvn_michaelis_menten(2.0, 10.0, 1.0);
+    var c: f64 = okf(tc, vc);
+    var u: f64 = okf(tu, vu);
+    var n: f64 = okf(tn, vn);
+    var m: f64 = okf(tm, vm);
+    assert(c < m, "competitive < uninhibited");
+    assert(u < m, "uncompetitive < uninhibited");
+    assert(n < m, "noncompetitive < uninhibited");
+    var d1: f64 = c - u;
+    var d2: f64 = c - n;
+    assert(f64_abs(d1) > 0.01, "competitive differs from uncompetitive");
+    assert(f64_abs(d2) > 0.01, "competitive differs from noncompetitive");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fermentation_atp
+fn test_fermentation_atp() {
+    test_group("metabolism: both fermentations yield 2 ATP");
+    assert_eq(jvn_fermentation_type_atp_yield(JVN_FERMENTATION_TYPE_ALCOHOLIC), 2, "alcoholic");
+    assert_eq(jvn_fermentation_type_atp_yield(JVN_FERMENTATION_TYPE_LACTIC), 2, "lactic");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_inhibition_type_serde_roundtrip
+fn test_inhibition_type_serde_roundtrip() {
+    test_group("metabolism: InhibitionType through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_inhibition_type_to_json(sb, JVN_INHIBITION_TYPE_COMPETITIVE);
+    assert(is_ok(tw) == 1, "written");
+    assert_eq(memeq(load64(sb), "\"Competitive\"", 13) & (load64(sb + 8) == 13), 1, "\"Competitive\"");
+    var tr, vr = jvn_inhibition_type_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tr) == 1 && vr == JVN_INHIBITION_TYPE_COMPETITIVE, "read back");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fermentation_serde_roundtrip
+fn test_fermentation_serde_roundtrip() {
+    test_group("metabolism: FermentationType through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_fermentation_type_to_json(sb, JVN_FERMENTATION_TYPE_ALCOHOLIC);
+    assert(is_ok(tw) == 1, "written");
+    var tr, vr = jvn_fermentation_type_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tr) == 1 && vr == JVN_FERMENTATION_TYPE_ALCOHOLIC, "read back");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_network_dimensions
+fn test_network_dimensions() {
+    test_group("metabolism: the toy network is 5 × 2");
+    var net: JvnMetabolicNetwork;
+    assert_eq(toy_network(&net), 1, "built");
+    assert_eq(jvn_metabolic_network_n_metabolites(&net), 5, "Glucose, Pyruvate, ATP, AcetylCoA, CO2");
+    assert_eq(jvn_metabolic_network_n_reactions(&net), 2, "2 reactions");
+    assert_eq(net.s_rows, 5, "5 rows");
+    assert_eq(net.s_cols, 2, "2 columns");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_stoichiometric_matrix_values
+fn test_stoichiometric_matrix_values() {
+    test_group("metabolism: the toy network's stoichiometric matrix");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var glc = met_index(&net, "Glucose");
+    var pyr = met_index(&net, "Pyruvate");
+    var atp = met_index(&net, "ATP");
+    assert(glc >= 0 && pyr >= 0 && atp >= 0, "found");
+    assert_eq(near(s_at(&net, glc, 0), -1.0, 0.0000000001), 1, "glucose consumed by R1");
+    assert_eq(near(s_at(&net, pyr, 0), 2.0, 0.0000000001), 1, "pyruvate produced by R1");
+    assert_eq(near(s_at(&net, atp, 0), 2.0, 0.0000000001), 1, "ATP produced by R1");
+    assert_eq(near(s_at(&net, pyr, 1), -1.0, 0.0000000001), 1, "pyruvate consumed by R2");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_net_production
+fn test_net_production() {
+    test_group("metabolism: net production S·v");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 2.0;
+    var sv: f64[5];
+    var t, n = jvn_metabolic_network_net_production(&net, &v, 2, &sv, 5);
+    assert(is_ok(t) == 1 && n == 5, "5 rates");
+    assert_eq(near(sv[met_index(&net, "Glucose")], -1.0, 0.0000000001), 1, "glucose −1");
+    assert_eq(near(sv[met_index(&net, "Pyruvate")], 0.0, 0.0000000001), 1, "pyruvate balanced");
+    assert_eq(near(sv[met_index(&net, "ATP")], 2.0, 0.0000000001), 1, "ATP 2");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_steady_state_balanced
+fn test_steady_state_balanced() {
+    test_group("metabolism: [1, 2] balances pyruvate only");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 2.0;
+    var t, s = jvn_metabolic_network_is_steady_state(&net, &v, 2, 0.0000000001);
+    assert(is_ok(t) == 1 && s == 0, "not at steady state");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_steady_state_zero_flux
+fn test_steady_state_zero_flux() {
+    test_group("metabolism: zero flux is at steady state");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    memset(&v, 0, 16);
+    var t, s = jvn_metabolic_network_is_steady_state(&net, &v, 2, 0.0000000001);
+    assert(is_ok(t) == 1 && s == 1, "steady");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_net_atp
+fn test_net_atp() {
+    test_group("metabolism: net ATP of [1, 2]");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 2.0;
+    var t, y = jvn_metabolic_network_net_atp(&net, &v, 2, "ATP", 3);
+    assert_eq(ok_near(t, y, 2.0, 0.0000000001), 1, "2·1");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_net_atp_missing_metabolite
+fn test_net_atp_missing_metabolite() {
+    test_group("metabolism: net ATP of a metabolite the network lacks is 0");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 2.0;
+    var t, y = jvn_metabolic_network_net_atp(&net, &v, 2, "NADH", 4);
+    assert_eq(ok_near(t, y, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_net_production_wrong_length
+fn test_net_production_wrong_length() {
+    test_group("metabolism: net production refuses a short flux vector");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[1];
+    v[0] = 1.0;
+    var sv: f64[5];
+    var t, e = jvn_metabolic_network_net_production(&net, &v, 1, &sv, 5);
+    assert(is_err_result(t) == 1 && e == JVN_ERR_COMPUTATION_ERROR, "refused");
+    return 0;
+}
+
+# 1 if networks a and b have the same metabolites, reaction count and matrix (bits).
+fn same_network(a: *JvnMetabolicNetwork, b: *JvnMetabolicNetwork): i64 {
+    if (a.n_metabolites != b.n_metabolites || a.n_reactions != b.n_reactions) { return 0; }
+    if (a.s_rows != b.s_rows || a.s_cols != b.s_cols) { return 0; }
+    var i = 0;
+    while (i < a.n_metabolites) {
+        var x: *Str = a.metabolites + i;
+        var y: *Str = b.metabolites + i;
+        if (x.len != y.len || memeq(x.data, y.data, x.len) == 0) { return 0; }
+        i = i + 1;
+    }
+    var k = 0;
+    while (k < a.s_rows * a.s_cols) {
+        if (load64(a.s_matrix + k) != load64(b.s_matrix + k)) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# rust src/metabolism.rs: test_network_serde_roundtrip
+fn test_network_serde_roundtrip() {
+    test_group("metabolism: the toy network through JSON");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var sb = str_builder_new();
+    var tw, vw = jvn_metabolic_network_to_json(sb, &net);
+    assert(is_ok(tw) == 1, "written");
+    var back: JvnMetabolicNetwork;
+    var tr, vr = jvn_metabolic_network_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tr) == 1, "read back");
+    assert_eq(jvn_metabolic_network_n_metabolites(&back), 5, "5 metabolites");
+    assert_eq(jvn_metabolic_network_n_reactions(&back), 2, "2 reactions");
+    assert_eq(near(s_at(&back, 0, 0), s_at(&net, 0, 0), 0.0000000001), 1, "S[0][0]");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_hill_n1_equals_michaelis_menten
+fn test_hill_n1_equals_michaelis_menten() {
+    test_group("metabolism: Hill with n = 1 is Michaelis–Menten");
+    var t1, v1 = jvn_hill_equation(1.0, 10.0, 1.0, 1.0);
+    var t2, v2 = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(near(okf(t1, v1), okf(t2, v2), 0.0000000001), 1, "equal");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_hill_at_k
+fn test_hill_at_k() {
+    test_group("metabolism: Hill at [S] = K is V_max / 2");
+    var t, v = jvn_hill_equation(5.0, 10.0, 5.0, 3.0);
+    assert_eq(ok_near(t, v, 5.0, 0.0000000001), 1, "5");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_hill_cooperativity
+fn test_hill_cooperativity() {
+    test_group("metabolism: a larger Hill coefficient lowers the response below K");
+    var t1, v1 = jvn_hill_equation(0.5, 10.0, 1.0, 1.0);
+    var t4, v4 = jvn_hill_equation(0.5, 10.0, 1.0, 4.0);
+    var a: f64 = okf(t1, v1);
+    var b: f64 = okf(t4, v4);
+    assert(b < a, "n = 4 below n = 1");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_emax_at_ec50
+fn test_emax_at_ec50() {
+    test_group("metabolism: Emax at C = EC50 is E_max / 2");
+    var t, v = jvn_emax_model(5.0, 100.0, 5.0, 2.0);
+    assert_eq(ok_near(t, v, 50.0, 0.0000000001), 1, "50");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_emax_high_concentration
+fn test_emax_high_concentration() {
+    test_group("metabolism: Emax saturates");
+    var t, v = jvn_emax_model(1000000.0, 100.0, 5.0, 2.0);
+    assert_eq(ok_near(t, v, 100.0, 0.01), 1, "near E_max");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_emax_zero_concentration
+fn test_emax_zero_concentration() {
+    test_group("metabolism: Emax at C = 0");
+    var t, v = jvn_emax_model(0.0, 100.0, 5.0, 2.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_duplicate_metabolite_in_reaction
+fn test_duplicate_metabolite_in_reaction() {
+    test_group("metabolism: a metabolite twice in one reaction adds up");
+    var p: *JvnStoich = new_st(2);
+    set_st(p, "ATP", 2.0);
+    set_st(p + 1, "ATP", 1.0);
+    var r: *JvnReaction = new_rxns(1);
+    set_rxn(r, "test", p, 2, 0);
+    var net: JvnMetabolicNetwork;
+    var t, v = jvn_metabolic_network_from_reactions(r, 1, &net);
+    assert(is_ok(t) == 1 && net.n_metabolites == 1, "one metabolite");
+    assert_eq(near(s_at(&net, met_index(&net, "ATP"), 0), 3.0, 0.0000000001), 1, "2 + 1");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_reaction_serde_roundtrip
+fn test_reaction_serde_roundtrip() {
+    test_group("metabolism: a Reaction through JSON");
+    var p: *JvnStoich = new_st(2);
+    set_st(p, "A", -1.0);
+    set_st(p + 1, "B", 1.0);
+    var r: JvnReaction;
+    set_rxn(&r, "test", p, 2, 1);
+    var sb = str_builder_new();
+    var tw, vw = jvn_reaction_to_json(sb, &r);
+    assert(is_ok(tw) == 1, "written");
+    var want = "{\"id\":\"test\",\"stoichiometry\":[[\"A\",-1.0],[\"B\",1.0]],\"reversible\":true}";
+    assert_eq(load64(sb + 8), strlen(want), "length");
+    assert_eq(memeq(load64(sb), want, strlen(want)), 1, "serde_json's text");
+    var back: JvnReaction;
+    var tr, vr = jvn_reaction_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tr) == 1, "read back");
+    assert(back.id_len == 4 && memeq(back.id, "test", 4) == 1, "id");
+    assert_eq(back.reversible, 1, "reversible");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_lineweaver_burk_line
+fn test_lineweaver_burk_line() {
+    test_group("metabolism: a Michaelis–Menten point lies on its Lineweaver–Burk line");
+    var line: f64[2];
+    var t, v = jvn_lineweaver_burk_line(10.0, 2.0, &line);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(near(line[0], 0.2, 0.000000000001), 1, "slope K_m/V_max");
+    assert_eq(near(line[1], 0.1, 0.000000000001), 1, "intercept 1/V_max");
+    var tm, vm = jvn_michaelis_menten(5.0, 10.0, 2.0);
+    var pt: f64[2];
+    var tp, vp = jvn_lineweaver_burk(okf(tm, vm), 5.0, &pt);
+    var on: f64 = line[0] * pt[0];
+    var y: f64 = on + line[1];
+    assert_eq(near(pt[1], y, 0.000000000001), 1, "on the line");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_hill_extreme_inputs_finite
+fn test_hill_extreme_inputs_finite() {
+    test_group("metabolism: Hill and Emax stay finite at extreme inputs");
+    var big: f64 = 0x6974E718D7D7625A;
+    var huge: f64 = 0x7E37E43C8800759C;
+    var t1, v1 = jvn_hill_equation(big, 1.0, 1.0, 4.0);
+    assert_eq(ok_near(t1, v1, 1.0, 0.000000000001), 1, "Hill at S = 1e200, n = 4 is 1, not NaN");
+    var t2, v2 = jvn_emax_model(huge, 2.0, 1.0, 3.0);
+    assert_eq(ok_near(t2, v2, 2.0, 0.000000000001), 1, "Emax at C = 1e300 is E_max");
+    var t3, v3 = jvn_hill_equation(0.0, 1.0, 1.0, 0.5);
+    var z: f64 = v3;
+    assert(is_ok(t3) == 1 && z == 0.0, "Hill at S = 0 is exactly 0");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_metabolic_network_serde_roundtrip
+fn test_metabolic_network_serde_roundtrip() {
+    test_group("metabolism: the linear pathway through JSON, metabolites and matrix intact");
+    var net: JvnMetabolicNetwork;
+    assert_eq(linear_pathway(&net), 1, "built");
+    var sb = str_builder_new();
+    var tw, vw = jvn_metabolic_network_to_json(sb, &net);
+    var back: JvnMetabolicNetwork;
+    var tr, vr = jvn_metabolic_network_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1, "round trip");
+    assert_eq(same_network(&net, &back), 1, "equal metabolites and matrix");
+    return 0;
+}
+
+# ── integration.rs ──
+
+# rust tests/integration.rs: test_michaelis_menten_at_km
+fn test_integration_michaelis_menten_at_km() {
+    test_group("integration: Michaelis–Menten at K_m");
+    var t, v = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    assert_eq(ok_near(t, v, 5.0, 0.0000000001), 1, "5");
+    return 0;
+}
+
+# rust tests/integration.rs: test_glycolysis_2_atp
+fn test_integration_glycolysis_2_atp() {
+    test_group("integration: glycolysis yields 2 ATP");
+    assert_eq(jvn_glycolysis_atp(), 2, "2");
+    return 0;
+}
+
+# rust tests/integration.rs: test_inhibition_reduces_rate
+fn test_integration_inhibition_reduces_rate() {
+    test_group("integration: every inhibition lowers the rate");
+    var tm, vm = jvn_michaelis_menten(1.0, 10.0, 1.0);
+    var tc, vc = jvn_competitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var tu, vu = jvn_uncompetitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var tn, vn = jvn_noncompetitive_inhibition(1.0, 10.0, 1.0, 1.0, 1.0);
+    var m: f64 = okf(tm, vm);
+    var c: f64 = okf(tc, vc);
+    var u: f64 = okf(tu, vu);
+    var n: f64 = okf(tn, vn);
+    assert(c < m && u < m && n < m, "each below Michaelis–Menten");
+    return 0;
+}
+
+# rust tests/integration.rs: test_metabolic_network_steady_state
+fn test_integration_metabolic_network_steady_state() {
+    test_group("integration: A → B → C at equal flux balances B");
+    var net: JvnMetabolicNetwork;
+    assert_eq(chain_network(&net), 1, "built");
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 1.0;
+    var sv: f64[3];
+    var t, n = jvn_metabolic_network_net_production(&net, &v, 2, &sv, 3);
+    assert(is_ok(t) == 1 && n == 3, "3 rates");
+    assert_eq(near(sv[met_index(&net, "B")], 0.0, 0.0000000001), 1, "B balanced");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_michaelis_menten_identity
+fn test_validate_michaelis_menten_identity() {
+    test_group("validation: Michaelis–Menten at [S] = K_m is V_max / 2 (Michaelis & Menten 1913)");
+    var t, v = jvn_michaelis_menten(5.0, 100.0, 5.0);
+    assert_eq(ok_near(t, v, 50.0, 0.0000000001), 1, "50");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_competitive_inhibition_vmax_unchanged
+fn test_validate_competitive_inhibition_vmax_unchanged() {
+    test_group("validation: competitive inhibition is overcome at high [S] (Lehninger)");
+    var t, v = jvn_competitive_inhibition(1000000.0, 100.0, 1.0, 10.0, 1.0);
+    assert_eq(ok_near(t, v, 100.0, 0.1), 1, "near V_max");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_noncompetitive_reduces_vmax
+fn test_validate_noncompetitive_reduces_vmax() {
+    test_group("validation: noncompetitive inhibition lowers V_max to V_max / (1 + [I]/K_i) (Lehninger)");
+    var t, v = jvn_noncompetitive_inhibition(1000000.0, 100.0, 1.0, 5.0, 5.0);
+    assert_eq(ok_near(t, v, 50.0, 0.1), 1, "near 50");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_aerobic_atp_yield
+fn test_validate_aerobic_atp_yield() {
+    test_group("validation: the aerobic ATP budget, 2 + 34 + 2 = 38 (Stryer)");
+    assert_eq(jvn_total_aerobic_atp(), 38, "total");
+    assert_eq(jvn_glycolysis_atp(), 2, "glycolysis");
+    assert_eq(jvn_oxidative_phosphorylation_atp(), 34, "oxidative phosphorylation");
+    return 0;
+}
+
+# ── the port's contracts (ADR 005 rows 12–14) ──
+
+# ADR 005 rows 12 and 14: net production's caller buffer, a network edited out of shape, the empty network, a
+# negative count or name length.
+fn test_port_buffers_and_shape() {
+    test_group("port: net production's buffer; an edited network out of shape");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    v[0] = 1.0;
+    v[1] = 2.0;
+    var sv: f64[5];
+    var t1, e1 = jvn_metabolic_network_net_production(&net, &v, 2, &sv, 4);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_BUFFER_TOO_SMALL, "4 < 5 metabolites: BufferTooSmall");
+    net.s_cols = 1;
+    var t2, e2 = jvn_metabolic_network_net_production(&net, &v, 2, &sv, 5);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "a short row (Rust's popped one): refused");
+    var t3, e3 = jvn_metabolic_network_is_steady_state(&net, &v, 2, 1.0);
+    assert(is_err_result(t3) == 1 && e3 == JVN_ERR_COMPUTATION_ERROR, "is_steady_state refuses it too");
+    net.s_cols = 2;
+    net.s_rows = 4;
+    var t4, e4 = jvn_metabolic_network_net_atp(&net, &v, 2, "ATP", 3);
+    assert(is_err_result(t4) == 1 && e4 == JVN_ERR_COMPUTATION_ERROR, "a row missing: refused");
+    var none: JvnMetabolicNetwork;
+    var t5, e5 = jvn_metabolic_network_from_reactions(new_rxns(1), 0, &none);
+    assert(is_ok(t5) == 1 && none.n_metabolites == 0 && none.s_rows == 0, "no reactions: an empty network");
+    var t6, e6 = jvn_metabolic_network_net_production(&none, &v, 0, &sv, 0);
+    assert(is_ok(t6) == 1 && e6 == 0, "its net production is empty");
+    var t7, e7 = jvn_metabolic_network_from_reactions(new_rxns(1), 0 - 1, &none);
+    assert(is_err_result(t7) == 1 && e7 == JVN_ERR_COMPUTATION_ERROR, "a negative count: refused");
+    var p: *JvnStoich = new_st(1);
+    set_st(p, "A", 1.0);
+    p.name_len = 0 - 2;
+    var r: *JvnReaction = new_rxns(1);
+    set_rxn(r, "r", p, 1, 0);
+    var t8, e8 = jvn_metabolic_network_from_reactions(r, 1, &none);
+    assert(is_err_result(t8) == 1 && e8 == JVN_ERR_COMPUTATION_ERROR, "a negative name length: refused");
+    return 0;
+}
+
+# Rust's f64 Sum folds from −0.0, so S·v keeps a −0; a tolerance of 0 or below.
+fn test_port_signed_zero_and_steady_tolerance() {
+    test_group("port: dot folds from −0.0; a tolerance of 0 is never met");
+    var net: JvnMetabolicNetwork;
+    toy_network(&net);
+    var v: f64[2];
+    var z: f64 = 0.0;
+    v[0] = -z;
+    v[1] = -z;
+    var sv: f64[5];
+    var t, n = jvn_metabolic_network_net_production(&net, &v, 2, &sv, 5);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(load64(&sv + 3 * 8), 0x8000000000000000, "AcetylCoA: 0·−0 + 1·−0 from −0 is −0, as Rust's Sum");
+    assert_eq(load64(&sv), 0, "Glucose: −1·−0 = +0, and −0 + +0 = +0");
+    var t2, s2 = jvn_metabolic_network_is_steady_state(&net, &v, 2, 0.0);
+    assert(is_ok(t2) == 1 && s2 == 0, "|0| < 0 is false");
+    var neg: f64 = -1.0;
+    var t3, e3 = jvn_metabolic_network_is_steady_state(&net, &v, 2, neg);
+    assert(is_err_result(t3) == 1 && e3 == JVN_ERR_COMPUTATION_ERROR, "a negative tolerance: refused");
+    return 0;
+}
+
+# A refused allocation is JVN_ERR_OUT_OF_MEMORY with out untouched; a reader's arrays come from its allocator.
+fn test_port_allocator() {
+    test_group("port: from_reactions and the readers on a failing allocator");
+    var p: *JvnStoich = new_st(2);
+    set_st(p, "A", -1.0);
+    set_st(p + 1, "B", 1.0);
+    var r: *JvnReaction = new_rxns(1);
+    set_rxn(r, "r", p, 2, 0);
+    var net: JvnMetabolicNetwork;
+    net.n_metabolites = 77;
+    var k = 0;
+    while (k < 3) {
+        var ta = test_allocator();
+        test_allocator_fail_after(ta, k);
+        var t, e = jvn_metabolic_network_from_reactions_a(ta, r, 1, &net);
+        assert(is_err_result(t) == 1 && e == JVN_ERR_OUT_OF_MEMORY, "a refused allocation: OutOfMemory");
+        k = k + 1;
+    }
+    assert_eq(net.n_metabolites, 77, "out untouched");
+    var ok = test_allocator();
+    var t2, e2 = jvn_metabolic_network_from_reactions_a(ok, r, 1, &net);
+    assert(is_ok(t2) == 1 && net.n_metabolites == 2, "then built");
+    var ar = arena_allocator_growable(4096);
+    var doc = "{\"metabolites\":[\"A\"],\"reactions\":[],\"s_matrix\":[[1.0,2.0]]}";
+    var back: JvnMetabolicNetwork;
+    var t3, e3 = jvn_metabolic_network_from_json_a(ar, doc, strlen(doc), &back);
+    assert(is_ok(t3) == 1 && back.s_rows == 1 && back.s_cols == 2, "a 1 × 2 matrix for no reactions reads");
+    reset_via(ar);
+    return 0;
+}
+
+# ADR 005 rows 13 and 14: the writers refuse what no Rust value holds, the reader a ragged matrix.
+fn test_port_json_refusals() {
+    test_group("port: the writers refuse what no Rust value holds; the reader refuses a ragged matrix");
+    var p: *JvnStoich = new_st(1);
+    set_st(p, "A", 1.0);
+    p.name = "\xff";
+    p.name_len = 1;
+    var r: JvnReaction;
+    set_rxn(&r, "r", p, 1, 0);
+    var sb = str_builder_new();
+    var t1, e1 = jvn_reaction_to_json(sb, &r);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "a name that is not UTF-8: refused");
+    assert_eq(load64(sb + 8), 0, "nothing written");
+    r.n_stoich = 0 - 1;
+    var t2, e2 = jvn_reaction_to_json(sb, &r);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "a negative count: refused");
+    r.n_stoich = 0;
+    r.reversible = 2;
+    var t2b, e2b = jvn_reaction_to_json(sb, &r);
+    assert(is_err_result(t2b) == 1 && e2b == JVN_ERR_COMPUTATION_ERROR, "a reversible flag of 2 is no bool: refused");
+    assert_eq(load64(sb + 8), 0, "still nothing written");
+    var doc = "{\"metabolites\":[\"A\",\"B\"],\"reactions\":[],\"s_matrix\":[[1.0,2.0],[3.0]]}";
+    var back: JvnMetabolicNetwork;
+    var t3, e3 = jvn_metabolic_network_from_json(doc, strlen(doc), &back);
+    assert(is_err_result(t3) == 1 && e3 == JVN_ERR_DESERIALIZE,
+        "rows of 2 and 1 (serde reads them): refused, ADR 005 row 14");
+    var t4, e4 = jvn_inhibition_type_to_json(sb, 3);
+    assert(is_err_result(t4) == 1 && e4 == JVN_ERR_COMPUTATION_ERROR, "InhibitionType 3 is no variant");
+    assert_eq(jvn_inhibition_type_name(3), 0, "no name");
+    assert_eq(jvn_fermentation_type_atp_yield(2), 0, "FermentationType 2: no yield (ADR 005 row 13)");
+    assert_eq(memeq(jvn_fermentation_type_name(JVN_FERMENTATION_TYPE_LACTIC), "Lactic", 7), 1, "Lactic");
+    var sb2 = str_builder_new();
+    var t5, e5 = jvn_fermentation_type_to_json(sb2, 5);
+    assert(is_err_result(t5) == 1 && load64(sb2 + 8) == 0, "FermentationType 5: refused, nothing written");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_michaelis_menten_at_km();
+    test_michaelis_menten_high_substrate();
+    test_michaelis_menten_zero_substrate();
+    test_lineweaver_burk();
+    test_glycolysis_atp();
+    test_oxidative_phosphorylation_atp();
+    test_total_aerobic_atp();
+    test_competitive_inhibition();
+    test_competitive_inhibition_zero_inhibitor();
+    test_uncompetitive_inhibition_reduces_rate();
+    test_uncompetitive_inhibition_zero_inhibitor();
+    test_noncompetitive_inhibition_reduces_rate();
+    test_noncompetitive_inhibition_zero_inhibitor();
+    test_noncompetitive_does_not_change_km();
+    test_inhibition_types_differ();
+    test_fermentation_atp();
+    test_inhibition_type_serde_roundtrip();
+    test_fermentation_serde_roundtrip();
+    test_network_dimensions();
+    test_stoichiometric_matrix_values();
+    test_net_production();
+    test_steady_state_balanced();
+    test_steady_state_zero_flux();
+    test_net_atp();
+    test_net_atp_missing_metabolite();
+    test_net_production_wrong_length();
+    test_network_serde_roundtrip();
+    test_hill_n1_equals_michaelis_menten();
+    test_hill_at_k();
+    test_hill_cooperativity();
+    test_emax_at_ec50();
+    test_emax_high_concentration();
+    test_emax_zero_concentration();
+    test_duplicate_metabolite_in_reaction();
+    test_reaction_serde_roundtrip();
+    test_lineweaver_burk_line();
+    test_hill_extreme_inputs_finite();
+    test_metabolic_network_serde_roundtrip();
+    test_integration_michaelis_menten_at_km();
+    test_integration_glycolysis_2_atp();
+    test_integration_inhibition_reduces_rate();
+    test_integration_metabolic_network_steady_state();
+    test_validate_michaelis_menten_identity();
+    test_validate_competitive_inhibition_vmax_unchanged();
+    test_validate_noncompetitive_reduces_vmax();
+    test_validate_aerobic_atp_yield();
+    test_port_buffers_and_shape();
+    test_port_signed_zero_and_steady_tolerance();
+    test_port_allocator();
+    test_port_json_refusals();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -40,6 +40,8 @@ include "src/biofilm_data.cyr"
 include "src/biofilm.cyr"
 include "src/taxonomy_data.cyr"
 include "src/taxonomy.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
 include "tests/parity_systems.cyr"
 include "tests/parity_core.cyr"
 
@@ -284,15 +286,24 @@ fn _par_got_wire(): i64 {
 }
 
 # The ADR a json reader row's note names for a reading the port gives on purpose — `[ADR 007 reader limit: the port
-# reads <tokens>]` (bayan's filed limits) or `[ADR 005 row 11: the port reads <tokens>]` (the port's own error
-# variants) — accepted when, and only when, the port gave exactly those tokens: 7, 5, or 0.
+# reads <tokens>]` (bayan's filed limits), `[ADR 005 row 11: the port reads <tokens>]` (the port's own error variants)
+# or `[ADR 005 row 14: the port reads <tokens>]` (a ragged stoichiometric matrix) — accepted when, and only when, the
+# port gave exactly those tokens: 7, 5, 14 (row 14's id here), or 0.
 #must_use
 fn _par_json_mapped(fp, fl): i64 {
     if (_par_starts(fp, fl, "serde_json::from_slice<") == 0) { return 0; }
-    var adr = 7;
-    while (adr > 0) {
+    var which = 0;
+    while (which < 3) {
         var mark = "[ADR 007 reader limit: the port reads ";
-        if (adr == 5) { mark = "[ADR 005 row 11: the port reads "; }
+        var adr = 7;
+        if (which == 1) {
+            mark = "[ADR 005 row 11: the port reads ";
+            adr = 5;
+        }
+        if (which == 2) {
+            mark = "[ADR 005 row 14: the port reads ";
+            adr = 14;
+        }
         var ml = strlen(mark);
         var i = 0;
         while (i + ml <= _par_note_l) {
@@ -306,7 +317,7 @@ fn _par_json_mapped(fp, fl): i64 {
             }
             i = i + 1;
         }
-        adr = adr - 2;
+        which = which + 1;
     }
     return 0;
 }
@@ -959,6 +970,386 @@ fn _par_lp(): i64 {
     return 1;
 }
 
+# ── metabolism ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# Reads a Reaction's tokens (`s:id v:k`, then `s:name f:coeff` per entry, then `i:reversible`) from input k into *r,
+# its strings and its stoichiometry in fresh buffers; returns the index after it.
+fn _par_met_reaction(k, r: *JvnReaction): i64 {
+    r.id = _par_in_bytes(k);
+    r.id_len = _par_bytes_n;
+    var n = _par_in(k + 1);
+    k = k + 2;
+    var sp = alloc(n * 24 + 8);
+    var st: *JvnStoich = _jvn_met_stoichp(sp);
+    var j = 0;
+    while (j < n) {
+        var e: *JvnStoich = st + j;
+        e.name = _par_in_bytes(k);
+        e.name_len = _par_bytes_n;
+        var c: f64 = _par_in(k + 1);
+        e.coeff = c;
+        k = k + 2;
+        j = j + 1;
+    }
+    r.stoich = st;
+    r.n_stoich = n;
+    r.reversible = _par_in(k);
+    return k + 1;
+}
+
+# Reads a MetabolicNetwork's tokens (`v:n s:…`, `v:n` then each Reaction, `v:rows` then `v:len f:…` per row) from input
+# k into *net; returns the index after it. A ragged matrix (which every Rust computation refuses) passes the first row
+# length that differs from the reaction count, ADR 005 row 12's mapping; no rows pass the reaction count.
+fn _par_met_network(k, net: *JvnMetabolicNetwork): i64 {
+    var n_met = _par_in(k);
+    k = k + 1;
+    var mets: *Str = _jvn_met_strp(alloc(n_met * 16 + 8));
+    var i = 0;
+    while (i < n_met) {
+        var s: *Str = mets + i;
+        s.data = _par_in_bytes(k);
+        s.len = _par_bytes_n;
+        k = k + 1;
+        i = i + 1;
+    }
+    var n_rxn = _par_in(k);
+    k = k + 1;
+    var rxns: *JvnReaction = _jvn_met_rxnp(alloc(n_rxn * 40 + 8));
+    var j = 0;
+    while (j < n_rxn) {
+        k = _par_met_reaction(k, rxns + j);
+        j = j + 1;
+    }
+    var rows = _par_in(k);
+    k = k + 1;
+    var cols = 0 - 1;
+    var q = k;
+    var r = 0;
+    while (r < rows) {
+        var len = _par_in(q);
+        if (cols < 0) { cols = len; }
+        elif (len != cols && cols == n_rxn) { cols = len; }
+        q = q + 1 + len;
+        r = r + 1;
+    }
+    if (cols < 0) { cols = n_rxn; }
+    var sm: *f64 = _jvn_lp_f64p(alloc(rows * cols * 8 + 8));
+    r = 0;
+    while (r < rows) {
+        var ln = _par_in(k);
+        var c = 0;
+        while (c < ln && c < cols) {
+            store64(sm + r * cols + c, _par_in(k + 1 + c));
+            c = c + 1;
+        }
+        k = k + 1 + ln;
+        r = r + 1;
+    }
+    net.metabolites = mets;
+    net.n_metabolites = n_met;
+    net.reactions = rxns;
+    net.n_reactions = n_rxn;
+    net.s_matrix = sm;
+    net.s_rows = rows;
+    net.s_cols = cols;
+    return k;
+}
+
+# Appends a Reaction's tokens.
+fn _par_met_got_reaction(r: *JvnReaction) {
+    _par_got_text(r.id, r.id_len);
+    _par_got_seq(r.n_stoich);
+    var j = 0;
+    while (j < r.n_stoich) {
+        var e: *JvnStoich = r.stoich + j;
+        _par_got_text(e.name, e.name_len);
+        var c: f64 = e.coeff;
+        _par_got_f(c);
+        j = j + 1;
+    }
+    _par_got_i(r.reversible);
+}
+
+# Appends the metabolites' and the matrix's tokens of a network (from_reactions's output).
+fn _par_met_got_names_matrix(net: *JvnMetabolicNetwork) {
+    _par_got_seq(net.n_metabolites);
+    var i = 0;
+    while (i < net.n_metabolites) {
+        var s: *Str = net.metabolites + i;
+        _par_got_text(s.data, s.len);
+        i = i + 1;
+    }
+    _par_got_seq(net.s_rows);
+    var r = 0;
+    while (r < net.s_rows) {
+        _par_got_seq(net.s_cols);
+        var c = 0;
+        while (c < net.s_cols) {
+            var x: f64 = net.s_matrix[r * net.s_cols + c];
+            _par_got_f(x);
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+}
+
+# Appends a whole network's tokens (its fields in declaration order).
+fn _par_met_got_network(net: *JvnMetabolicNetwork) {
+    _par_got_seq(net.n_metabolites);
+    var i = 0;
+    while (i < net.n_metabolites) {
+        var s: *Str = net.metabolites + i;
+        _par_got_text(s.data, s.len);
+        i = i + 1;
+    }
+    _par_got_seq(net.n_reactions);
+    var j = 0;
+    while (j < net.n_reactions) {
+        _par_met_got_reaction(net.reactions + j);
+        j = j + 1;
+    }
+    _par_got_seq(net.s_rows);
+    var r = 0;
+    while (r < net.s_rows) {
+        _par_got_seq(net.s_cols);
+        var c = 0;
+        while (c < net.s_cols) {
+            var x: f64 = net.s_matrix[r * net.s_cols + c];
+            _par_got_f(x);
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+}
+
+# The arena every metabolism row's network arrays come from, reset per row.
+var _par_met_arena = 0;
+
+# The network rows: from_reactions, net_production, is_steady_state, net_atp. 1 when fn is one, else 0.
+fn _par_met_network_rows(fp, fl): i64 {
+    if (_par_met_arena == 0) { _par_met_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_met_arena);
+    if (_par_eq(fp, fl, "metabolism::MetabolicNetwork::from_reactions") == 1) {
+        var n = _par_in(0);
+        var rxns: *JvnReaction = _jvn_met_rxnp(alloc(n * 40 + 8));
+        var k = 1;
+        var j = 0;
+        while (j < n) {
+            k = _par_met_reaction(k, rxns + j);
+            j = j + 1;
+        }
+        var net: JvnMetabolicNetwork;
+        var tf, vf = jvn_metabolic_network_from_reactions_a(_par_met_arena, rxns, n, &net);
+        if (is_ok(tf) == 1) { _par_met_got_names_matrix(&net); } else { _par_got_err(vf); }
+        return 1;
+    }
+    var nw: JvnMetabolicNetwork;
+    var at = _par_met_network(0, &nw);
+    var nf = _par_in(at);
+    var flux = alloc(nf * 8 + 8);
+    _par_in_f64s(at, flux);
+    at = at + 1 + nf;
+    if (_par_eq(fp, fl, "metabolism::MetabolicNetwork::net_production") == 1) {
+        var out = alloc(nw.n_metabolites * 8 + 8);
+        var tp, vp = jvn_metabolic_network_net_production(&nw, flux, nf, out, nw.n_metabolites);
+        if (is_ok(tp) == 0) {
+            _par_got_err(vp);
+            return 1;
+        }
+        _par_got_seq(vp);
+        var i = 0;
+        while (i < vp) {
+            _par_got_f(load64(out + i * 8));
+            i = i + 1;
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::MetabolicNetwork::is_steady_state") == 1) {
+        var tol: f64 = _par_in(at);
+        var ts, vs = jvn_metabolic_network_is_steady_state(&nw, flux, nf, tol);
+        if (is_ok(ts) == 1) { _par_got_i(vs); } else { _par_got_err(vs); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::MetabolicNetwork::net_atp") == 1) {
+        var name = _par_in_bytes(at);
+        var ta, va = jvn_metabolic_network_net_atp(&nw, flux, nf, name, _par_bytes_n);
+        return _par_got_result_f(ta, va);
+    }
+    return 0;
+}
+
+# The JSON rows of InhibitionType, FermentationType, Reaction and MetabolicNetwork. 1 when fn is one, else 0.
+fn _par_met_json(fp, fl): i64 {
+    if (_par_starts(fp, fl, "serde_json::") == 0) { return 0; }
+    var inh = _par_starts(fp + 12, fl - 12, "to_string<InhibitionType>") | _par_starts(fp + 12, fl - 12,
+        "from_slice<InhibitionType>");
+    var fer = _par_starts(fp + 12, fl - 12, "to_string<FermentationType>") | _par_starts(fp + 12, fl - 12,
+        "from_slice<FermentationType>");
+    var bytes = &_JVN_INHIBITION_TYPE_VARIANT_BYTES;
+    var offs = &_JVN_INHIBITION_TYPE_VARIANT_OFF;
+    var count = JVN_INHIBITION_TYPE_COUNT;
+    var ename = "InhibitionType";
+    if (fer == 1) {
+        bytes = &_JVN_FERMENTATION_TYPE_VARIANT_BYTES;
+        offs = &_JVN_FERMENTATION_TYPE_VARIANT_OFF;
+        count = JVN_FERMENTATION_TYPE_COUNT;
+        ename = "FermentationType";
+    }
+    var sb = str_builder_new();
+    if (inh == 1 || fer == 1) {
+        if (_par_starts(fp, fl, "serde_json::to_string<") == 1) {
+            var k = _par_in_enum(0, ename, bytes, offs, count);
+            var tw = 0;
+            var vw = 0;
+            if (fer == 1) {
+                var tf, vf = jvn_fermentation_type_to_json(sb, k);
+                tw = tf;
+                vw = vf;
+            } else {
+                var ti, vi = jvn_inhibition_type_to_json(sb, k);
+                tw = ti;
+                vw = vi;
+            }
+            if (is_ok(tw) == 0) { return 0 - 1; }
+            _par_got_text(load64(sb), load64(sb + 8));
+            return 1;
+        }
+        var bp = _par_in_bytes(0);
+        if (bp == 0) { return 0 - 1; }
+        var tr = 0;
+        var vr = 0;
+        if (fer == 1) {
+            var tg, vg = jvn_fermentation_type_from_json(bp, _par_bytes_n);
+            tr = tg;
+            vr = vg;
+        } else {
+            var th, vh = jvn_inhibition_type_from_json(bp, _par_bytes_n);
+            tr = th;
+            vr = vh;
+        }
+        if (is_ok(tr) == 1) { _par_got_enum(ename, bytes, offs, vr); } else { _par_got_err(vr); }
+        return 1;
+    }
+    if (_par_met_arena == 0) { _par_met_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_met_arena);
+    if (_par_eq(fp, fl, "serde_json::to_string<Reaction>") == 1) {
+        var r: JvnReaction;
+        _par_met_reaction(0, &r);
+        var tj, vj = jvn_reaction_to_json(sb, &r);
+        if (is_ok(tj) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::to_string<MetabolicNetwork>") == 1) {
+        var net: JvnMetabolicNetwork;
+        _par_met_network(0, &net);
+        var tn, vn = jvn_metabolic_network_to_json(sb, &net);
+        if (is_ok(tn) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    var dp = _par_in_bytes(0);
+    if (dp == 0) { return 0 - 1; }
+    if (_par_eq(fp, fl, "serde_json::from_slice<Reaction>") == 1) {
+        var rr: JvnReaction;
+        var tx, vx = jvn_reaction_from_json_a(_par_met_arena, dp, _par_bytes_n, &rr);
+        if (is_ok(tx) == 1) { _par_met_got_reaction(&rr); } else { _par_got_err(vx); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<MetabolicNetwork>") == 1) {
+        var nr: JvnMetabolicNetwork;
+        var ty, vy = jvn_metabolic_network_from_json_a(_par_met_arena, dp, _par_bytes_n, &nr);
+        if (is_ok(ty) == 1) { _par_met_got_network(&nr); } else { _par_got_err(vy); }
+        return 1;
+    }
+    return 0;
+}
+
+# The metabolism rows (M3 part 2a).
+fn _par_metabolism(fp, fl): i64 {
+    if (_par_starts(fp, fl, "metabolism::MetabolicNetwork::") == 1) { return _par_met_network_rows(fp, fl); }
+    if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_met_json(fp, fl); }
+    if (_par_eq(fp, fl, "enum InhibitionType") == 1) {
+        var ni = _par_blob(&_JVN_INHIBITION_TYPE_VARIANT_BYTES, &_JVN_INHIBITION_TYPE_VARIANT_OFF, _par_in(0));
+        _par_got_text(ni, strlen(ni));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "enum FermentationType") == 1) {
+        var nf = _par_blob(&_JVN_FERMENTATION_TYPE_VARIANT_BYTES, &_JVN_FERMENTATION_TYPE_VARIANT_OFF, _par_in(0));
+        _par_got_text(nf, strlen(nf));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "FermentationType::atp_yield") == 1) {
+        var ft = _par_in_enum(0, "FermentationType", &_JVN_FERMENTATION_TYPE_VARIANT_BYTES,
+            &_JVN_FERMENTATION_TYPE_VARIANT_OFF, JVN_FERMENTATION_TYPE_COUNT);
+        _par_got_i(jvn_fermentation_type_atp_yield(ft));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::glycolysis_atp") == 1) {
+        _par_got_i(jvn_glycolysis_atp());
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::oxidative_phosphorylation_atp") == 1) {
+        _par_got_i(jvn_oxidative_phosphorylation_atp());
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::total_aerobic_atp") == 1) {
+        _par_got_i(jvn_total_aerobic_atp());
+        return 1;
+    }
+    var a0: f64 = _par_in(0);
+    var a1: f64 = _par_in(1);
+    var a2: f64 = _par_in(2);
+    var a3: f64 = _par_in(3);
+    var a4: f64 = _par_in(4);
+    if (_par_starts(fp, fl, "metabolism::lineweaver_burk") == 1) {
+        var lb: f64[2];
+        var tl = 0;
+        var vl = 0;
+        if (_par_eq(fp, fl, "metabolism::lineweaver_burk_line") == 1) {
+            var t1, v1 = jvn_lineweaver_burk_line(a0, a1, &lb);
+            tl = t1;
+            vl = v1;
+        } else {
+            var t2, v2 = jvn_lineweaver_burk(a0, a1, &lb);
+            tl = t2;
+            vl = v2;
+        }
+        if (is_ok(tl) == 1) {
+            _par_got_f(lb[0]);
+            _par_got_f(lb[1]);
+        } else {
+            _par_got_err(vl);
+        }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "metabolism::michaelis_menten") == 1) {
+        var tm, vm = jvn_michaelis_menten(a0, a1, a2);
+        return _par_got_result_f(tm, vm);
+    }
+    if (_par_eq(fp, fl, "metabolism::competitive_inhibition") == 1) {
+        var tc, vc = jvn_competitive_inhibition(a0, a1, a2, a3, a4);
+        return _par_got_result_f(tc, vc);
+    }
+    if (_par_eq(fp, fl, "metabolism::uncompetitive_inhibition") == 1) {
+        var tu, vu = jvn_uncompetitive_inhibition(a0, a1, a2, a3, a4);
+        return _par_got_result_f(tu, vu);
+    }
+    if (_par_eq(fp, fl, "metabolism::noncompetitive_inhibition") == 1) {
+        var tn, vn = jvn_noncompetitive_inhibition(a0, a1, a2, a3, a4);
+        return _par_got_result_f(tn, vn);
+    }
+    if (_par_eq(fp, fl, "metabolism::hill_equation") == 1) {
+        var th, vh = jvn_hill_equation(a0, a1, a2, a3);
+        return _par_got_result_f(th, vh);
+    }
+    if (_par_eq(fp, fl, "metabolism::emax_model") == 1) {
+        var te, ve = jvn_emax_model(a0, a1, a2, a3);
+        return _par_got_result_f(te, ve);
+    }
+    return 0;
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -1282,6 +1673,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "biofilm") == 1) { return _par_biofilm(fp, fl); }
     if (_par_eq(mp, ml, "taxonomy") == 1) { return _par_taxonomy(fp, fl); }
     if (_par_eq(mp, ml, "lp") == 1 && _par_eq(fp, fl, "lp::BoundedLp::maximize") == 1) { return _par_lp(); }
+    if (_par_eq(mp, ml, "metabolism") == 1) { return _par_metabolism(fp, fl); }
     return 0;
 }
 
@@ -1298,10 +1690,11 @@ fn _par_accepted(fp, fl, ip, il): i64 {
     return _par_json_mapped(fp, fl);
 }
 
-# ADR 007's reader-limit rows are counted, not printed one by one (scripts/oracle/validate.py lists them).
+# ADR 007's reader-limit rows and ADR 005 row 14's ragged matrices (14 here) are counted, not printed one by one
+# (scripts/oracle/validate.py checks each against its note).
 #must_use
 fn _par_accepted_quiet(adr): i64 {
-    if (adr == 7) { return 1; }
+    if (adr == 7 || adr == 14) { return 1; }
     return 0;
 }
 

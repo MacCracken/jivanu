@@ -14,7 +14,7 @@ with no Rust in the tooling (ADR 004).
 | M0 | Prep and scaffold: the frozen spec, `cyrius port`, ADRs 004–007, the manifest and CI, the Python + MPFR oracle, the parity harness, the three-target baselines, the probes | done 2026-12-02 |
 | M1 | Foundation: errors, correctly rounded primitives, JSON, the RK4 transcription, the LCG and Poisson samplers, constants | done 2026-12-02 |
 | M2 | Growth, biofilm, taxonomy | done 2026-12-02 |
-| M3 | Metabolism and the simplex (FBA/FVA) | part 1 done 2026-12-02 (the simplex); next: part 2 (metabolism) |
+| M3 | Metabolism and the simplex (FBA/FVA) | parts 1 and 2a done 2026-12-02 (the simplex; the kinetics, the network and its JSON); next: part 2b (FBA and FVA) |
 | M4 | Genetics | |
 | M5 | Epidemiology, pharmacokinetics, resistance | |
 | M6 | Stochastic simulation | |

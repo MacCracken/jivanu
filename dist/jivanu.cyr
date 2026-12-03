@@ -6661,3 +6661,886 @@ fn jvn_microbial_profile_from_json_a(a, buf, n, out: *JvnMicrobialProfile): Resu
 fn jvn_microbial_profile_from_json(buf, n, out: *JvnMicrobialProfile): Result {
     return jvn_microbial_profile_from_json_a(default_alloc(), buf, n, out);
 }
+
+# --- metabolism_data.cyr ---
+
+# jivanu — metabolism data: metabolism.rs's enums with their serde names, its ATP yields, its structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/metabolism.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_metabolism.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/metabolism.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# metabolism::InhibitionType: 3 variants.
+enum JvnInhibitionType {
+    JVN_INHIBITION_TYPE_COMPETITIVE = 0;
+    JVN_INHIBITION_TYPE_UNCOMPETITIVE = 1;
+    JVN_INHIBITION_TYPE_NONCOMPETITIVE = 2;
+}
+
+const JVN_INHIBITION_TYPE_COUNT = 3;
+
+# InhibitionType's serde variant names:
+# the offset of each row's C string in _JVN_INHIBITION_TYPE_VARIANT_BYTES.
+var _JVN_INHIBITION_TYPE_VARIANT_OFF: u16[3] = {
+    0,  # Competitive
+    12,  # Uncompetitive
+    26,  # Noncompetitive
+};
+
+# InhibitionType's serde variant names: each row's C string, NUL-terminated.
+var _JVN_INHIBITION_TYPE_VARIANT_BYTES: u8[41] = {
+    67, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Competitive
+    85, 110, 99, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Uncompetitive
+    78, 111, 110, 99, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Noncompetitive
+};
+
+# metabolism::FermentationType: 2 variants.
+enum JvnFermentationType {
+    JVN_FERMENTATION_TYPE_ALCOHOLIC = 0;
+    JVN_FERMENTATION_TYPE_LACTIC = 1;
+}
+
+const JVN_FERMENTATION_TYPE_COUNT = 2;
+
+# FermentationType's serde variant names:
+# the offset of each row's C string in _JVN_FERMENTATION_TYPE_VARIANT_BYTES.
+var _JVN_FERMENTATION_TYPE_VARIANT_OFF: u16[2] = {
+    0,  # Alcoholic
+    10,  # Lactic
+};
+
+# FermentationType's serde variant names: each row's C string, NUL-terminated.
+var _JVN_FERMENTATION_TYPE_VARIANT_BYTES: u8[17] = {
+    65, 108, 99, 111, 104, 111, 108, 105, 99, 0,  # Alcoholic
+    76, 97, 99, 116, 105, 99, 0,  # Lactic
+};
+
+# metabolism.rs's ATP yields: the literal body of each `const fn … -> u32`.
+const _JVN_GLYCOLYSIS_ATP = 2;
+const _JVN_OXIDATIVE_PHOSPHORYLATION_ATP = 34;
+const _JVN_TOTAL_AEROBIC_ATP = 38;
+const _JVN_FERMENTATION_ATP_YIELD = 2;
+
+# metabolism::Reaction's field names, NUL-separated in declaration order: id, stoichiometry, reversible.
+var _JVN_REACTION_FIELDS: u8[28] = {
+    105, 100, 0,  # id
+    115, 116, 111, 105, 99, 104, 105, 111, 109, 101, 116, 114, 121, 0,  # stoichiometry
+    114, 101, 118, 101, 114, 115, 105, 98, 108, 101, 0,  # reversible
+};
+
+# metabolism::MetabolicNetwork's field names, NUL-separated in declaration order: metabolites, reactions, s_matrix.
+var _JVN_METABOLIC_NETWORK_FIELDS: u8[31] = {
+    109, 101, 116, 97, 98, 111, 108, 105, 116, 101, 115, 0,  # metabolites
+    114, 101, 97, 99, 116, 105, 111, 110, 115, 0,  # reactions
+    115, 95, 109, 97, 116, 114, 105, 120, 0,  # s_matrix
+};
+
+# --- metabolism.cyr ---
+
+# metabolism.cyr — enzyme kinetics, ATP yields and metabolic networks (port of rust-old/src/metabolism.rs; M3 part 2a).
+#
+# The kinetics are metabolism.rs's expressions in its operation order, one operation per typed local in Rust's
+# grouping: Michaelis–Menten, the three inhibitions and the Lineweaver–Burk coordinates on + − × ÷ (class B), Hill and
+# Emax on the correctly rounded pow (src/mathx.cyr; class C), each validating its arguments in Rust's order (error.rs's
+# validators: JVN_ERR_COMPUTATION_ERROR). Rust's tuple results fill the caller's `out` (P12).
+# tests/golden/metabolism.tsv holds every one against the accurate value (ADR 004).
+#
+# A network is three Cyrius structs (ADR 005 row 14). A Reaction is its id and its stoichiometry, an array of
+# JvnStoich (a metabolite's name and its coefficient), with the bytes of every name and id left where the caller keeps
+# them: a name is a (pointer, length) pair of UTF-8 bytes, Rust's String. A MetabolicNetwork holds its metabolites as
+# lib/str.cyr Str records, the reactions it was built from (borrowed: Rust moves them in) and the stoichiometric matrix
+# S as one row-major buffer of s_rows × s_cols f64, Rust's `Vec<Vec<f64>>` (ADR 005 row 12). Its fields can be edited,
+# as Rust's public ones can, so each computation first checks the shape Rust checks — s_rows equal to the metabolite
+# count and, when there is a row, s_cols equal to the reaction count — and a ragged Rust matrix maps to a column count
+# that differs from the reaction count (the same error). from_reactions finds each metabolite by a linear scan of those
+# seen so far (Rust's HashMap serves lookups only; port plan §2.11) and takes its arrays from the caller's allocator.
+# `dot` folds from −0.0, as Rust's f64 Sum does. metabolism_data.cyr (generated) holds the enums, the ATP yields and
+# the structs' field names. FBA and FVA come with part 2b.
+
+# ── the kinetics ──
+
+# Michaelis–Menten v = V_max·[S] / (K_m + [S]). Ok(v), or Err(JVN_ERR_COMPUTATION_ERROR) for a negative substrate or
+# v_max or k_m not positive. Mirrors `metabolism::michaelis_menten`.
+#must_use
+fn jvn_michaelis_menten(substrate: f64, v_max: f64, k_m: f64): Result {
+    var e = _jvn_validate_non_negative(substrate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(v_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_m);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var num: f64 = v_max * substrate;
+    var den: f64 = k_m + substrate;
+    var v: f64 = num / den;
+    return Ok(v);
+}
+
+# Lineweaver–Burk double-reciprocal coordinates of one observation: fills out[0] = 1/[S] and out[1] = 1/v, Rust's
+# `(x, y)`: Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for v or s not positive, with out untouched. Mirrors
+# `metabolism::lineweaver_burk`.
+#must_use
+fn jvn_lineweaver_burk(v: f64, s: f64, out: *f64): Result {
+    var e = _jvn_validate_positive(v);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(s);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var x: f64 = 1.0 / s;
+    var y: f64 = 1.0 / v;
+    out[0] = x;
+    out[1] = y;
+    return Ok(0);
+}
+
+# The Lineweaver–Burk line 1/v = (K_m/V_max)·(1/[S]) + 1/V_max: fills out[0] = K_m/V_max (the slope) and out[1] =
+# 1/V_max (the intercept): Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for v_max or k_m not positive, with out untouched.
+# Mirrors `metabolism::lineweaver_burk_line`.
+#must_use
+fn jvn_lineweaver_burk_line(v_max: f64, k_m: f64, out: *f64): Result {
+    var e = _jvn_validate_positive(v_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k_m);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var slope: f64 = k_m / v_max;
+    var intercept: f64 = 1.0 / v_max;
+    out[0] = slope;
+    out[1] = intercept;
+    return Ok(0);
+}
+
+# The net ATP yield of glycolysis per glucose (substrate-level phosphorylation): 2. Mirrors
+# `metabolism::glycolysis_atp`.
+#must_use
+#pure
+fn jvn_glycolysis_atp(): i64 {
+    return _JVN_GLYCOLYSIS_ATP;
+}
+
+# The ATP yield of oxidative phosphorylation per glucose: 34. Mirrors `metabolism::oxidative_phosphorylation_atp`.
+#must_use
+#pure
+fn jvn_oxidative_phosphorylation_atp(): i64 {
+    return _JVN_OXIDATIVE_PHOSPHORYLATION_ATP;
+}
+
+# The total ATP yield of aerobic respiration per glucose: 38. Mirrors `metabolism::total_aerobic_atp`.
+#must_use
+#pure
+fn jvn_total_aerobic_atp(): i64 {
+    return _JVN_TOTAL_AEROBIC_ATP;
+}
+
+# The inhibitions' shared validation, in Rust's order: JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_inhibition_check(substrate: f64, v_max: f64, k_m: f64, inhibitor: f64, k_i: f64): i64 {
+    var e = _jvn_validate_non_negative(substrate);
+    if (e != JVN_ERR_NONE) { return e; }
+    e = _jvn_validate_positive(v_max);
+    if (e != JVN_ERR_NONE) { return e; }
+    e = _jvn_validate_positive(k_m);
+    if (e != JVN_ERR_NONE) { return e; }
+    e = _jvn_validate_non_negative(inhibitor);
+    if (e != JVN_ERR_NONE) { return e; }
+    return _jvn_validate_positive(k_i);
+}
+
+# Michaelis–Menten with competitive inhibition, v = V_max·[S] / (K_m·(1 + [I]/K_i) + [S]). Ok(v), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative substrate or inhibitor, or v_max, k_m or k_i not positive. Mirrors
+# `metabolism::competitive_inhibition`.
+#must_use
+fn jvn_competitive_inhibition(substrate: f64, v_max: f64, k_m: f64, inhibitor: f64, k_i: f64): Result {
+    var e = _jvn_inhibition_check(substrate, v_max, k_m, inhibitor, k_i);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ratio: f64 = inhibitor / k_i;
+    var factor: f64 = 1.0 + ratio;
+    var apparent_km: f64 = k_m * factor;
+    var num: f64 = v_max * substrate;
+    var den: f64 = apparent_km + substrate;
+    var v: f64 = num / den;
+    return Ok(v);
+}
+
+# Michaelis–Menten with uncompetitive inhibition, v = V_max·[S] / (K_m + [S]·(1 + [I]/K_i)). Ok(v), or
+# Err(JVN_ERR_COMPUTATION_ERROR) as competitive_inhibition. Mirrors `metabolism::uncompetitive_inhibition`.
+#must_use
+fn jvn_uncompetitive_inhibition(substrate: f64, v_max: f64, k_m: f64, inhibitor: f64, k_i: f64): Result {
+    var e = _jvn_inhibition_check(substrate, v_max, k_m, inhibitor, k_i);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ratio: f64 = inhibitor / k_i;
+    var alpha_prime: f64 = 1.0 + ratio;
+    var num: f64 = v_max * substrate;
+    var sa: f64 = substrate * alpha_prime;
+    var den: f64 = k_m + sa;
+    var v: f64 = num / den;
+    return Ok(v);
+}
+
+# Michaelis–Menten with noncompetitive inhibition, v = V_max·[S] / ((K_m + [S])·(1 + [I]/K_i)). Ok(v), or
+# Err(JVN_ERR_COMPUTATION_ERROR) as competitive_inhibition. Mirrors `metabolism::noncompetitive_inhibition`.
+#must_use
+fn jvn_noncompetitive_inhibition(substrate: f64, v_max: f64, k_m: f64, inhibitor: f64, k_i: f64): Result {
+    var e = _jvn_inhibition_check(substrate, v_max, k_m, inhibitor, k_i);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ratio: f64 = inhibitor / k_i;
+    var alpha: f64 = 1.0 + ratio;
+    var num: f64 = v_max * substrate;
+    var ks: f64 = k_m + substrate;
+    var den: f64 = ks * alpha;
+    var v: f64 = num / den;
+    return Ok(v);
+}
+
+# The fractional saturation S^n / (K^n + S^n), evaluated as 1 / (1 + (K/S)^n) so that a large S or n cannot overflow
+# to inf/inf; 0 for S <= 0. Mirrors metabolism.rs's private `hill_fraction`.
+fn _jvn_hill_fraction(s: f64, k: f64, n: f64): f64 {
+    if (s <= 0.0) { return 0.0; }
+    var ratio: f64 = k / s;
+    var p: f64 = _jvn_km_cr_pow(ratio, n);
+    var den: f64 = 1.0 + p;
+    var frac: f64 = 1.0 / den;
+    return frac;
+}
+
+# The Hill equation, response = V_max·[S]^n / (K^n + [S]^n) (n = 1 is Michaelis–Menten). Ok(response), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative substrate or v_max, k or n not positive. Mirrors
+# `metabolism::hill_equation`.
+#must_use
+fn jvn_hill_equation(substrate: f64, v_max: f64, k: f64, n: f64): Result {
+    var e = _jvn_validate_non_negative(substrate);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(v_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(k);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(n);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var frac: f64 = _jvn_hill_fraction(substrate, k, n);
+    var r: f64 = v_max * frac;
+    return Ok(r);
+}
+
+# The Emax pharmacodynamic model, E = E_max·C^n / (EC50^n + C^n). Ok(E), or Err(JVN_ERR_COMPUTATION_ERROR) for a
+# negative concentration or e_max, ec50 or n not positive. Mirrors `metabolism::emax_model`.
+#must_use
+fn jvn_emax_model(concentration: f64, e_max: f64, ec50: f64, n: f64): Result {
+    var e = _jvn_validate_non_negative(concentration);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(e_max);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(ec50);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_validate_positive(n);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var frac: f64 = _jvn_hill_fraction(concentration, ec50, n);
+    var r: f64 = e_max * frac;
+    return Ok(r);
+}
+
+# ── InhibitionType and FermentationType (metabolism_data.cyr's enums) ──
+
+# The net ATP yield of fermentation type `t` per glucose (both types: glycolysis's 2), or 0 for a value that is no
+# JVN_FERMENTATION_TYPE_* variant (ADR 005 row 13). Mirrors `FermentationType::atp_yield`.
+#must_use
+#pure
+fn jvn_fermentation_type_atp_yield(t): i64 {
+    match t {
+        JVN_FERMENTATION_TYPE_ALCOHOLIC => { return _JVN_FERMENTATION_ATP_YIELD; }
+        JVN_FERMENTATION_TYPE_LACTIC => { return _JVN_FERMENTATION_ATP_YIELD; }
+        _ => { return 0; }
+    }
+    return 0;
+}
+
+# InhibitionType `t`'s serde name (`"Competitive"`), or 0 when t is no JVN_INHIBITION_TYPE_* value.
+#must_use
+fn jvn_inhibition_type_name(t): i64 {
+    return _jvn_enum_name(&_JVN_INHIBITION_TYPE_VARIANT_BYTES, &_JVN_INHIBITION_TYPE_VARIANT_OFF,
+        JVN_INHIBITION_TYPE_COUNT, t);
+}
+
+# Appends InhibitionType `t` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_inhibition_type_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_INHIBITION_TYPE_VARIANT_BYTES, &_JVN_INHIBITION_TYPE_VARIANT_OFF,
+        JVN_INHIBITION_TYPE_COUNT, t);
+}
+
+# jvn_inhibition_type_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_inhibition_type_to_json(sb, t): Result {
+    return jvn_inhibition_type_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads an InhibitionType from the `n`-byte document at `buf` by serde's rules (its name, or `{"Name":null}`; the tree
+# on allocator `a`, which the caller resets): Ok(the JVN_INHIBITION_TYPE_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_inhibition_type_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_INHIBITION_TYPE_VARIANT_BYTES, &_JVN_INHIBITION_TYPE_VARIANT_OFF,
+        JVN_INHIBITION_TYPE_COUNT);
+}
+
+# jvn_inhibition_type_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_inhibition_type_from_json(buf, n): Result {
+    return jvn_inhibition_type_from_json_a(default_alloc(), buf, n);
+}
+
+# FermentationType `t`'s serde name (`"Lactic"`), or 0 when t is no JVN_FERMENTATION_TYPE_* value.
+#must_use
+fn jvn_fermentation_type_name(t): i64 {
+    return _jvn_enum_name(&_JVN_FERMENTATION_TYPE_VARIANT_BYTES, &_JVN_FERMENTATION_TYPE_VARIANT_OFF,
+        JVN_FERMENTATION_TYPE_COUNT, t);
+}
+
+# Appends FermentationType `t` as serde_json writes it, on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) for a
+# value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_fermentation_type_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_FERMENTATION_TYPE_VARIANT_BYTES, &_JVN_FERMENTATION_TYPE_VARIANT_OFF,
+        JVN_FERMENTATION_TYPE_COUNT, t);
+}
+
+# jvn_fermentation_type_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_fermentation_type_to_json(sb, t): Result {
+    return jvn_fermentation_type_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads a FermentationType from the `n`-byte document at `buf` by serde's rules (the tree on allocator `a`): Ok(the
+# JVN_FERMENTATION_TYPE_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_fermentation_type_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_FERMENTATION_TYPE_VARIANT_BYTES,
+        &_JVN_FERMENTATION_TYPE_VARIANT_OFF, JVN_FERMENTATION_TYPE_COUNT);
+}
+
+# jvn_fermentation_type_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_fermentation_type_from_json(buf, n): Result {
+    return jvn_fermentation_type_from_json_a(default_alloc(), buf, n);
+}
+
+# ── the network ──
+
+# One entry of a Reaction's stoichiometry, Rust's `(String, f64)`: the metabolite's name (`name_len` UTF-8 bytes at
+# `name`) and its coefficient (negative consumed, positive produced).
+struct JvnStoich {
+    name;
+    name_len;
+    coeff: f64;
+}
+
+# metabolism::Reaction: its id (`id_len` UTF-8 bytes at `id`), its `n_stoich` stoichiometry entries at `stoich`, and
+# whether it is reversible (1 or 0).
+struct JvnReaction {
+    id;
+    id_len;
+    stoich: *JvnStoich;
+    n_stoich;
+    reversible;
+}
+
+# metabolism::MetabolicNetwork: its `n_metabolites` metabolite names (Str records, row order of S), its `n_reactions`
+# reactions (column order of S), and the stoichiometric matrix S, `s_rows` × `s_cols` f64 row-major (S[i][j] the
+# coefficient of metabolite i in reaction j).
+struct JvnMetabolicNetwork {
+    metabolites: *Str;
+    n_metabolites;
+    reactions: *JvnReaction;
+    n_reactions;
+    s_matrix: *f64;
+    s_rows;
+    s_cols;
+}
+
+# A word as a typed pointer to Str records.
+fn _jvn_met_strp(p): *Str {
+    return p;
+}
+
+# A word as a typed pointer to JvnStoich entries.
+fn _jvn_met_stoichp(p): *JvnStoich {
+    return p;
+}
+
+# A word as a typed pointer to JvnReaction records.
+fn _jvn_met_rxnp(p): *JvnReaction {
+    return p;
+}
+
+# 1 when a `rows` × `cols` f64 matrix fits a word count the allocator can be asked for (no product past 2^59), else 0.
+fn _jvn_met_fits(rows, cols): i64 {
+    if (rows < 0 || cols < 0) { return 0; }
+    if (rows > 0 && cols > 576460752303423487 / rows) { return 0; }
+    return 1;
+}
+
+# The index of the metabolite named by the `len` bytes at `p` among the `count` Str records at `names`, or -1.
+fn _jvn_met_find(names: *Str, count, p, len): i64 {
+    var i = 0;
+    while (i < count) {
+        var s: *Str = names + i;
+        if (s.len == len) {
+            if (memeq(s.data, p, len) == 1) { return i; }
+        }
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+# Builds a network from the `n` reactions at `reactions`, as `MetabolicNetwork::from_reactions`: the metabolites in
+# order of first appearance (each a Str over the reaction's own name bytes, not a copy), S with one row per metabolite
+# and one column per reaction, repeated entries of a metabolite within a reaction summed in order. The network keeps
+# `reactions` (Rust moves them in), so the caller keeps them, and their names, alive with it; its two arrays and a
+# scratch index come from allocator `a`. Ok(0) with *out filled; Err(JVN_ERR_COMPUTATION_ERROR) for a negative count or
+# name length (no Rust value holds one: ADR 005 row 14); Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused, with *out
+# untouched.
+#must_use
+fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *JvnMetabolicNetwork): Result {
+    if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var total = 0;
+    var j = 0;
+    while (j < n) {
+        var rj: *JvnReaction = reactions + j;
+        if (rj.n_stoich < 0 || rj.n_stoich > 576460752303423487 - total) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        var q = 0;
+        while (q < rj.n_stoich) {
+            var sq: *JvnStoich = rj.stoich + q;
+            if (sq.name_len < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+            q = q + 1;
+        }
+        total = total + rj.n_stoich;
+        j = j + 1;
+    }
+    if (total > 36028797018963967) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var np = alloc_via(a, total * sizeof(Str) + 8);
+    var ip = alloc_via(a, total * 8 + 8);
+    if (np == 0 || ip == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var names: *Str = _jvn_met_strp(np);
+    var idx: *i64 = _jvn_lp_i64p(ip);
+    var n_met = 0;
+    var e = 0;
+    j = 0;
+    while (j < n) {
+        var r: *JvnReaction = reactions + j;
+        var k = 0;
+        while (k < r.n_stoich) {
+            var st: *JvnStoich = r.stoich + k;
+            var i = _jvn_met_find(names, n_met, st.name, st.name_len);
+            if (i < 0) {
+                var s: *Str = names + n_met;
+                s.data = st.name;
+                s.len = st.name_len;
+                i = n_met;
+                n_met = n_met + 1;
+            }
+            idx[e] = i;
+            e = e + 1;
+            k = k + 1;
+        }
+        j = j + 1;
+    }
+    if (_jvn_met_fits(n_met, n) == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var sp = _jvn_lp_zeroed(a, n_met * n);
+    if (sp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var sm: *f64 = _jvn_lp_f64p(sp);
+    e = 0;
+    j = 0;
+    while (j < n) {
+        var rr: *JvnReaction = reactions + j;
+        var kk = 0;
+        while (kk < rr.n_stoich) {
+            var se: *JvnStoich = rr.stoich + kk;
+            var cell = idx[e] * n + j;
+            var c: f64 = se.coeff;
+            var cur: f64 = sm[cell];
+            sm[cell] = cur + c;
+            e = e + 1;
+            kk = kk + 1;
+        }
+        j = j + 1;
+    }
+    out.metabolites = names;
+    out.n_metabolites = n_met;
+    out.reactions = reactions;
+    out.n_reactions = n;
+    out.s_matrix = sm;
+    out.s_rows = n_met;
+    out.s_cols = n;
+    return Ok(0);
+}
+
+# jvn_metabolic_network_from_reactions_a on the default allocator (never freed: for a network built once).
+#must_use
+fn jvn_metabolic_network_from_reactions(reactions: *JvnReaction, n, out: *JvnMetabolicNetwork): Result {
+    return jvn_metabolic_network_from_reactions_a(default_alloc(), reactions, n, out);
+}
+
+# The number of metabolites (rows of S). Mirrors `MetabolicNetwork::n_metabolites`.
+#must_use
+fn jvn_metabolic_network_n_metabolites(net: *JvnMetabolicNetwork): i64 {
+    return net.n_metabolites;
+}
+
+# The number of reactions (columns of S). Mirrors `MetabolicNetwork::n_reactions`.
+#must_use
+fn jvn_metabolic_network_n_reactions(net: *JvnMetabolicNetwork): i64 {
+    return net.n_reactions;
+}
+
+# MetabolicNetwork's private `validate_shape`: S must be n_metabolites × n_reactions (a matrix with no row has no
+# column count to check, as Rust's `any` over no rows). JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR; a negative count,
+# which no Rust network has, is refused too.
+fn _jvn_met_shape(net: *JvnMetabolicNetwork): i64 {
+    if (net.n_metabolites < 0 || net.n_reactions < 0 || net.s_cols < 0) { return JVN_ERR_COMPUTATION_ERROR; }
+    if (net.s_rows != net.n_metabolites) { return JVN_ERR_COMPUTATION_ERROR; }
+    if (net.s_rows > 0 && net.s_cols != net.n_reactions) { return JVN_ERR_COMPUTATION_ERROR; }
+    return JVN_ERR_NONE;
+}
+
+# MetabolicNetwork's private `check_fluxes`: one flux per reaction, then the shape. JVN_ERR_NONE or
+# JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_met_check_fluxes(net: *JvnMetabolicNetwork, n_fluxes): i64 {
+    if (n_fluxes != net.n_reactions) { return JVN_ERR_COMPUTATION_ERROR; }
+    return _jvn_met_shape(net);
+}
+
+# metabolism.rs's private `dot`: Σ a[i]·b[i] over n terms, folded from −0.0 as Rust's f64 Sum (so an empty or all −0
+# sum is −0.0).
+fn _jvn_met_dot(a: *f64, b: *f64, n): f64 {
+    var z: f64 = 0.0;
+    var acc: f64 = -z;
+    var i = 0;
+    while (i < n) {
+        var x: f64 = a[i];
+        var y: f64 = b[i];
+        var p: f64 = x * y;
+        acc = acc + p;
+        i = i + 1;
+    }
+    return acc;
+}
+
+# The net production rate of each metabolite, S·v, into `out` (cap f64): Ok(n_metabolites), positive a net
+# production; Err(JVN_ERR_COMPUTATION_ERROR) when `n_fluxes` is not the reaction count or S is out of shape,
+# Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_metabolites, with out untouched. Mirrors
+# `MetabolicNetwork::net_production`.
+#must_use
+fn jvn_metabolic_network_net_production(net: *JvnMetabolicNetwork, fluxes: *f64, n_fluxes, out: *f64, cap): Result {
+    var e = _jvn_met_check_fluxes(net, n_fluxes);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var m = net.n_metabolites;
+    if (cap < m) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var i = 0;
+    while (i < m) {
+        var row: *f64 = net.s_matrix + i * net.s_cols;
+        out[i] = _jvn_met_dot(row, fluxes, n_fluxes);
+        i = i + 1;
+    }
+    return Ok(m);
+}
+
+# Whether flux vector v holds steady-state mass balance, |S·v|_∞ < tolerance (every metabolite's accumulation strictly
+# within tolerance of zero). Ok(1) or Ok(0); Err(JVN_ERR_COMPUTATION_ERROR) for a negative or non-finite tolerance, a
+# flux count that is not the reaction count, or S out of shape. Mirrors `MetabolicNetwork::is_steady_state`.
+#must_use
+fn jvn_metabolic_network_is_steady_state(net: *JvnMetabolicNetwork, fluxes: *f64, n_fluxes, tolerance: f64): Result {
+    var e = _jvn_validate_non_negative(tolerance);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    e = _jvn_met_check_fluxes(net, n_fluxes);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var i = 0;
+    while (i < net.n_metabolites) {
+        var row: *f64 = net.s_matrix + i * net.s_cols;
+        var d: f64 = _jvn_met_dot(row, fluxes, n_fluxes);
+        var ad: f64 = f64_abs(d);
+        if ((ad < tolerance) == 0) { return Ok(0); }
+        i = i + 1;
+    }
+    return Ok(1);
+}
+
+# The net ATP yield of a flux distribution: the row of the metabolite named by the `atp_len` bytes at `atp` (the
+# first with that name), dotted with v; 0.0 when no metabolite has that name. Ok(the yield), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a flux count that is not the reaction count or S out of shape. Mirrors
+# `MetabolicNetwork::net_atp`.
+#must_use
+fn jvn_metabolic_network_net_atp(net: *JvnMetabolicNetwork, fluxes: *f64, n_fluxes, atp, atp_len): Result {
+    var e = _jvn_met_check_fluxes(net, n_fluxes);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var i = _jvn_met_find(net.metabolites, net.n_metabolites, atp, atp_len);
+    if (i < 0) { return Ok(0.0); }
+    var row: *f64 = net.s_matrix + i * net.s_cols;
+    var y: f64 = _jvn_met_dot(row, fluxes, n_fluxes);
+    return Ok(y);
+}
+
+# ── the JSON (ADR 007) ──
+
+# The k-th C string of the NUL-separated list `names` (a struct's field names).
+fn _jvn_met_field(names, k): i64 {
+    var p = names;
+    while (k > 0) {
+        p = p + strlen(p) + 1;
+        k = k - 1;
+    }
+    return p;
+}
+
+# 1 when Reaction `r` is one a Rust Reaction can be — its id and every name valid UTF-8 (a Rust String always is),
+# its counts not negative, `reversible` 0 or 1 (a bool) — else 0.
+fn _jvn_met_reaction_ok(r: *JvnReaction): i64 {
+    if (r.id_len < 0 || r.n_stoich < 0) { return 0; }
+    if (r.reversible != 0 && r.reversible != 1) { return 0; }
+    if (_jvn_utf8_valid(r.id, r.id_len) == 0) { return 0; }
+    var k = 0;
+    while (k < r.n_stoich) {
+        var st: *JvnStoich = r.stoich + k;
+        if (st.name_len < 0) { return 0; }
+        if (_jvn_utf8_valid(st.name, st.name_len) == 0) { return 0; }
+        k = k + 1;
+    }
+    return 1;
+}
+
+# Appends Reaction `r`, `{"id":…,"stoichiometry":[[name,coeff],…],"reversible":…}` (no check): 0, or -1.
+fn _jvn_met_jw_reaction(a, sb, r: *JvnReaction): i64 {
+    var names = &_JVN_REACTION_FIELDS;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, names, 1);
+    e = e | _jvn_jw_str(a, sb, r.id, r.id_len);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 1), 0);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    var k = 0;
+    while (k < r.n_stoich) {
+        var st: *JvnStoich = r.stoich + k;
+        if (k > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_byte(a, sb, 91);
+        e = e | _jvn_jw_str(a, sb, st.name, st.name_len);
+        e = e | _jvn_jw_byte(a, sb, 44);
+        e = e | _jvn_jw_f64(a, sb, st.coeff);
+        e = e | _jvn_jw_byte(a, sb, 93);
+        k = k + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 2), 0);
+    e = e | _jvn_jw_bool(a, sb, r.reversible);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    return e;
+}
+
+# Appends Reaction `r` as serde_json writes it, `{"id":…,"stoichiometry":[["A",-1.0],…],"reversible":false}`, on
+# allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing nothing, for an id or name that is not UTF-8, a
+# negative count or a `reversible` other than 0 or 1 (no Rust Reaction holds one: ADR 005 row 14);
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_reaction_to_json_a(a, sb, r: *JvnReaction): Result {
+    if (_jvn_met_reaction_ok(r) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_met_jw_reaction(a, sb, r) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_reaction_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_reaction_to_json(sb, r: *JvnReaction): Result {
+    return jvn_reaction_to_json_a(default_alloc(), sb, r);
+}
+
+# Appends MetabolicNetwork `net` as serde_json writes it, `{"metabolites":[…],"reactions":[…],"s_matrix":[[…],…]}`
+# (S as its s_rows rows of s_cols, whatever its shape), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR),
+# writing nothing, for a reaction the Reaction writer refuses, a metabolite that is not UTF-8 or a negative count
+# (ADR 005 row 14);
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_metabolic_network_to_json_a(a, sb, net: *JvnMetabolicNetwork): Result {
+    if (net.n_metabolites < 0 || net.n_reactions < 0 || net.s_rows < 0 || net.s_cols < 0) {
+        return Err(JVN_ERR_COMPUTATION_ERROR);
+    }
+    var i = 0;
+    while (i < net.n_metabolites) {
+        var s: *Str = net.metabolites + i;
+        if (s.len < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        if (_jvn_utf8_valid(s.data, s.len) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        i = i + 1;
+    }
+    var j = 0;
+    while (j < net.n_reactions) {
+        if (_jvn_met_reaction_ok(net.reactions + j) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = j + 1;
+    }
+    var names = &_JVN_METABOLIC_NETWORK_FIELDS;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, names, 1);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    i = 0;
+    while (i < net.n_metabolites) {
+        var m: *Str = net.metabolites + i;
+        if (i > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_str(a, sb, m.data, m.len);
+        i = i + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 1), 0);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    j = 0;
+    while (j < net.n_reactions) {
+        if (j > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_met_jw_reaction(a, sb, net.reactions + j);
+        j = j + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 2), 0);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    var r = 0;
+    while (r < net.s_rows) {
+        if (r > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_f64_array(a, sb, net.s_matrix + r * net.s_cols, net.s_cols);
+        r = r + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_metabolic_network_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_metabolic_network_to_json(sb, net: *JvnMetabolicNetwork): Result {
+    return jvn_metabolic_network_to_json_a(default_alloc(), sb, net);
+}
+
+# A Reaction read from tree node `v` by serde's rules into *out, its stoichiometry array on allocator `a` and its
+# strings in the tree: 1; 0 when serde refuses it; -1 when `a` refused the array.
+fn _jvn_met_jr_reaction(a, v, out: *JvnReaction): i64 {
+    var names = &_JVN_REACTION_FIELDS;
+    var form = _jvn_jr_form(v, 3);
+    if (form == 0) { return 0; }
+    var idp = 0;
+    var idn = 0;
+    if (_jvn_jr_str(_jvn_jr_at(v, form, 0, names), &idp, &idn) == 0) { return 0; }
+    var sv = _jvn_jr_at(v, form, 1, _jvn_met_field(names, 1));
+    var n = _jvn_jr_arr(sv);
+    if (n < 0) { return 0; }
+    var rev = 0;
+    if (_jvn_jr_bool(_jvn_jr_at(v, form, 2, _jvn_met_field(names, 2)), &rev) == 0) { return 0; }
+    var sp = alloc_via(a, n * sizeof(JvnStoich) + 8);
+    if (sp == 0) { return 0 - 1; }
+    var st: *JvnStoich = _jvn_met_stoichp(sp);
+    var k = 0;
+    while (k < n) {
+        var pair = bayan_json_v_arr_get(sv, k);
+        if (_jvn_jr_arr(pair) != 2) { return 0; }
+        var e: *JvnStoich = st + k;
+        var np = 0;
+        var nn = 0;
+        var cw: f64 = 0.0;
+        if (_jvn_jr_str(bayan_json_v_arr_get(pair, 0), &np, &nn) == 0) { return 0; }
+        if (_jvn_jr_f64(bayan_json_v_arr_get(pair, 1), &cw) == 0) { return 0; }
+        e.name = np;
+        e.name_len = nn;
+        e.coeff = cw;
+        k = k + 1;
+    }
+    out.id = idp;
+    out.id_len = idn;
+    out.stoich = st;
+    out.n_stoich = n;
+    out.reversible = rev;
+    return 1;
+}
+
+# Reads a Reaction from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[id,
+# stoichiometry, reversible]`; each entry exactly `[name, coefficient]`): Ok(0) with *out filled, its stoichiometry
+# array on allocator `a` and its id and names pointing into the tree (also on `a`: keep `a` while the reaction lives);
+# Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array.
+#must_use
+fn jvn_reaction_from_json_a(a, buf, n, out: *JvnReaction): Result {
+    var v = _jvn_jr_parse(a, buf, n);
+    var r = _jvn_met_jr_reaction(a, v, out);
+    if (r < 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (r == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    return Ok(0);
+}
+
+# jvn_reaction_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_reaction_from_json(buf, n, out: *JvnReaction): Result {
+    return jvn_reaction_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Reads a MetabolicNetwork from the `n`-byte document at `buf` by serde's rules (an object by field name, or
+# `[metabolites, reactions, s_matrix]`): Ok(0) with *out filled, its arrays on allocator `a` and its strings in the tree
+# (also on `a`: keep `a` while the network lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a`
+# refused an array. An `s_matrix` whose rows differ in length is refused (ADR 005 row 14: S is one row-major buffer;
+# serde reads it, and every computation on it fails); a rectangular one of any size reads, as Rust's does.
+#must_use
+fn jvn_metabolic_network_from_json_a(a, buf, n, out: *JvnMetabolicNetwork): Result {
+    var names = &_JVN_METABOLIC_NETWORK_FIELDS;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 3);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var mv = _jvn_jr_at(v, form, 0, names);
+    var rv = _jvn_jr_at(v, form, 1, _jvn_met_field(names, 1));
+    var sv = _jvn_jr_at(v, form, 2, _jvn_met_field(names, 2));
+    var n_met = _jvn_jr_arr(mv);
+    var n_rxn = _jvn_jr_arr(rv);
+    var rows = _jvn_jr_arr(sv);
+    if (n_met < 0 || n_rxn < 0 || rows < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var cols = 0;
+    if (rows > 0) { cols = _jvn_jr_arr(bayan_json_v_arr_get(sv, 0)); }
+    if (cols < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var r = 1;
+    while (r < rows) {
+        if (_jvn_jr_arr(bayan_json_v_arr_get(sv, r)) != cols) { return Err(JVN_ERR_DESERIALIZE); }
+        r = r + 1;
+    }
+    if (_jvn_met_fits(rows, cols) == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var mp = alloc_via(a, n_met * sizeof(Str) + 8);
+    var rp = alloc_via(a, n_rxn * sizeof(JvnReaction) + 8);
+    var sp = alloc_via(a, rows * cols * 8 + 8);
+    if (mp == 0 || rp == 0 || sp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var mets: *Str = _jvn_met_strp(mp);
+    var i = 0;
+    while (i < n_met) {
+        var p = 0;
+        var len = 0;
+        if (_jvn_jr_str(bayan_json_v_arr_get(mv, i), &p, &len) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+        var s: *Str = mets + i;
+        s.data = p;
+        s.len = len;
+        i = i + 1;
+    }
+    var rxns: *JvnReaction = _jvn_met_rxnp(rp);
+    var j = 0;
+    while (j < n_rxn) {
+        var got = _jvn_met_jr_reaction(a, bayan_json_v_arr_get(rv, j), rxns + j);
+        if (got < 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+        if (got == 0) { return Err(JVN_ERR_DESERIALIZE); }
+        j = j + 1;
+    }
+    var sm: *f64 = _jvn_lp_f64p(sp);
+    r = 0;
+    while (r < rows) {
+        if (_jvn_jr_f64_array(bayan_json_v_arr_get(sv, r), sm + r * cols, cols) == 0) {
+            return Err(JVN_ERR_DESERIALIZE);
+        }
+        r = r + 1;
+    }
+    out.metabolites = mets;
+    out.n_metabolites = n_met;
+    out.reactions = rxns;
+    out.n_reactions = n_rxn;
+    out.s_matrix = sm;
+    out.s_rows = rows;
+    out.s_cols = cols;
+    return Ok(0);
+}
+
+# jvn_metabolic_network_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_metabolic_network_from_json(buf, n, out: *JvnMetabolicNetwork): Result {
+    return jvn_metabolic_network_from_json_a(default_alloc(), buf, n, out);
+}

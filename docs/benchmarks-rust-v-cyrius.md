@@ -19,11 +19,14 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | growth/competition_step (RK4) | 132.5 ns | 273 ns | 2.1× | M2 part 1b |
 | growth/n_strain_step_5 (RK4) | 195.5 ns | 1.16 µs | 5.9× | M2 part 1b |
 | growth/gillespie_birth_death_100 | 813 ns | 7.7 µs | 9.5× | M2 part 1b |
+| metabolism/michaelis_menten | 4.13 ns | 16 ns | 3.9× | M3 part 2a |
+| metabolism/hill_equation | 18.57 ns | 170 ns | 9.2× | M3 part 2a |
+| metabolism/net_production | 19.34 ns | 59 ns | 3.1× | M3 part 2a |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 22 join with their modules: metabolism at M3;
-genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. The other 19 join with their modules: FBA and FVA at M3
+part 2b; genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -50,3 +53,16 @@ Three runs each, within a few ns (the table above).
   to look if this path matters to a consumer.
 - **competition_step:** the RK4 twin is 2.1× Rust's; the stage loop of `src/numerics.cyr` is the same code M1 measured
   bit-identical against hisab 1.4.0.
+
+## M3 part 2a (2026-12-02): the kinetics and the network
+
+Five runs each (the gates', the audit's and three alone), within 2 ns for michaelis_menten and net_production and
+165–186 ns for hill_equation; the table gives the median.
+- **michaelis_menten** is monod_kinetics's shape (three validations, a multiply, an add, a divide, the Result): 16 ns
+  against monod's 15.
+- **hill_equation:** the correctly rounded `pow` (`_jvn_km_cr_pow`, ADR 006) costs 136 ns alone at the bench's
+  (2/3)^2.5; the rest is four validations, the divide, the add, the reciprocal and the Result. Rust's glibc `powf`
+  (not correctly rounded) takes a few ns: the accuracy reference's cost, kept.
+- **net_production** (4 metabolites × 2 reactions) writes into a reused caller buffer where Rust allocates its
+  `Vec<f64>` per call. Writing the per-row `dot` out in the loop instead of calling the shared helper measured 55 ns
+  against 59, three runs each: too small a win to duplicate a loop three functions share, so the helper stays.

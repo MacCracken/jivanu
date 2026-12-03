@@ -12,7 +12,8 @@
 # doesn't have. M2 part 1a: growth/monod_kinetics and growth/exponential_growth. Part 1b: growth/competition_step,
 # growth/n_strain_step_5 and growth/gillespie_birth_death_100. Rust's record ran `cargo bench --all-features`, so its
 # competition_step and n_strain_step_5 are the `hisab` build's RK4: the `_rk4` twins are their counterparts, and the
-# Euler functions (Rust's default build) run beside them.
+# Euler functions (Rust's default build) run beside them. M3 part 2a: metabolism/michaelis_menten,
+# metabolism/hill_equation and metabolism/net_production (FBA's and FVA's at part 2b).
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -26,6 +27,9 @@ include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "src/lp.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -173,6 +177,98 @@ fn bench_gillespie(n) {
     return 0;
 }
 
+# metabolism/michaelis_menten: michaelis_menten(5.0, 10.0, 1.0), as Rust's bench_michaelis_menten.
+fn bench_michaelis_menten(n) {
+    var b = bench_new("metabolism/michaelis_menten");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_michaelis_menten(5.0, 10.0, 1.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# metabolism/hill_equation: hill_equation(3.0, 10.0, 2.0, 2.5), as Rust's bench_hill.
+fn bench_hill(n) {
+    var b = bench_new("metabolism/hill_equation");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_hill_equation(3.0, 10.0, 2.0, 2.5);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# metabolism/net_production: r1 A → 2 B + C, r2 B → D, fluxes (1, 2), as Rust's bench_net_production; the four rates
+# go into one reused caller buffer, where Rust allocates a Vec per call.
+fn bench_net_production(n) {
+    var st: *JvnStoich = _jvn_met_stoichp(alloc(5 * sizeof(JvnStoich)));
+    var names = "A\0B\0C\0B\0D\0";
+    var k = 0;
+    while (k < 5) {
+        var e: *JvnStoich = st + k;
+        e.name = names + 2 * k;
+        e.name_len = 1;
+        k = k + 1;
+    }
+    var e0: *JvnStoich = st;
+    var e1: *JvnStoich = st + 1;
+    var e2: *JvnStoich = st + 2;
+    var e3: *JvnStoich = st + 3;
+    var e4: *JvnStoich = st + 4;
+    e0.coeff = -1.0;
+    e1.coeff = 2.0;
+    e2.coeff = 1.0;
+    e3.coeff = -1.0;
+    e4.coeff = 1.0;
+    var rx: *JvnReaction = _jvn_met_rxnp(alloc(2 * sizeof(JvnReaction)));
+    var r1: *JvnReaction = rx + 1;
+    rx.id = "r1";
+    rx.id_len = 2;
+    rx.stoich = st;
+    rx.n_stoich = 3;
+    rx.reversible = 0;
+    r1.id = "r2";
+    r1.id_len = 2;
+    r1.stoich = st + 3;
+    r1.n_stoich = 2;
+    r1.reversible = 0;
+    var net: JvnMetabolicNetwork;
+    var tn, vn = jvn_metabolic_network_from_reactions(rx, 2, &net);
+    var fl: f64[2];
+    fl[0] = 1.0;
+    fl[1] = 2.0;
+    var out: f64[4];
+    var b = bench_new("metabolism/net_production");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_metabolic_network_net_production(&net, &fl, 2, &out, 4);
+        var x: f64 = out[1];
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -192,6 +288,9 @@ fn main(): i64 {
     bench_n_strain(1000000, 1);
     bench_n_strain(1000000, 0);
     bench_gillespie(100000);
+    bench_michaelis_menten(1000000);
+    bench_hill(1000000);
+    bench_net_production(1000000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

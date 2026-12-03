@@ -150,17 +150,7 @@ STRUCTS = [("TwoStrainState", "_JVN_TWO_STRAIN_STATE_FIELDS"), ("CompetitionPara
 
 def struct_fields(name):
     """[(field, Rust type)] of `pub struct <name>` in growth.rs, in declaration order."""
-    lines = rustsrc.library_lines(rustsrc.SRC / "growth.rs")
-    k = lines.index(next(l for l in lines if l.startswith(f"pub struct {name} {{")))
-    out = []
-    for l in lines[k + 1:]:
-        if l.startswith("}"):
-            return out
-        s = l.strip()
-        if s.startswith("pub "):
-            f, ty = s[4:].rstrip(",").split(": ")
-            out.append((f, ty))
-    raise ValueError(name)
+    return rustsrc.struct_fields("growth", name)
 
 
 def data_file(enums):

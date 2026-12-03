@@ -354,3 +354,34 @@ CLAUDE.md's f64 rules stand as written.
   Gaussian elimination, vertex enumeration). A lesson for the tests: a Cyrius stack array is not zeroed, so every one
   is zeroed first (the `src/` code zeroes its scratch explicitly). The Rust-test ledger: 116 of 393.
 
+
+### 6b. Part 2a: the kinetics, the network and its JSON (2026-12-02)
+
+- `src/metabolism.cyr`: Michaelis–Menten, the three inhibitions, Lineweaver–Burk's point and line (class B), Hill and
+  Emax on the correctly rounded `pow` (class C), the ATP yields, InhibitionType and FermentationType with their codecs
+  (`src/metabolism_data.cyr`, generated, holding the ATP literals read from their `const fn`s too); Reaction and
+  MetabolicNetwork as Cyrius structs (ADR 005 row 14): `from_reactions` on the caller's allocator, `net_production`
+  into a caller buffer, `is_steady_state`, `net_atp`, and both codecs. `dot` folds from −0.0 (a row of −0 fluxes gives
+  −0, as Rust's Sum).
+- **Golden rows** (`metabolism.tsv`, 6,775: C 568, B 4,607, A 1,600): every kinetics function over 200 seeded points, every special value per
+  argument and its edges; `from_reactions` on 138 networks (the Rust tests' and benches', 13 edge networks — no
+  reactions, empty stoichiometries, cancelling and repeated entries, −0, NaN and ±inf coefficients, names differing in
+  case or holding escapes — and 120 seeded ones); the three methods on each and on its misshapen copies (a row short,
+  long or missing, an extra row, every row too long); the JSON. A NaN output is written as the canonical quiet NaN, so
+  the digests do not depend on the host's default NaN. A network row's note names its network (`<network core>`)
+  rather than spelling it out (`golden.note`'s `brief`): the file is 4.9 MB, not 31.
+- **Model 2:** exact rationals with the decimal `pow`; `from_reactions` by a list scan, each cell folded per
+  metabolite; the struct fields, the `const fn` literals and the enums from its own line scans; the JSON by
+  `check_json.py`'s reader of the fields' Rust type text (`Vec<(String, f64)>`, independent of model 1's kinds).
+  12 of 12 planted mutations fail validation.
+- **Replay: every row on the first run once two harness bugs were fixed** (typed-pointer arithmetic: `e + 16` on a
+  `*JvnStoich` steps 16 entries; the same slip was in `src/`'s Reaction reader, caught by the same rows). Kinetics at
+  0 ulp; 34 reader rows accepted against their notes — 7 ADR 007 reader limits (an integer `-0`, integers past i64,
+  a repeated unknown key) and 27 ragged matrices (ADR 005 row 14).
+- **Tests:** 38 of metabolism.rs's 52 (the 14 FBA and FVA tests come with part 2b), integration.rs's 4 and
+  validation.rs's 4, and the port's contracts (buffers, a failing allocator, edited shapes, the −0 fold, the UTF-8
+  and ragged refusals, out-of-range enums); 118 assertions. The fuzz harness reads the new codecs (1,531 of its
+  50,000 inputs accepted as a Reaction or a network and round-tripped bit for bit). The ledger: 162 of 393.
+- **Review:** two values no Rust one holds slipped past the first draft and are now refused — a negative name length
+  in `from_reactions`, a `reversible` other than 0 or 1 in the writers (ADR 005 row 14), each with a test. Writing the
+  per-row `dot` out in `net_production` instead of calling the shared helper measured 55 ns against 59: kept shared.

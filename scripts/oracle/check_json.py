@@ -14,6 +14,9 @@ Independent of model_json.py (the emitter's model): nothing here calls `repr`, `
 - The port's view from the same parse: bayan's ADR 007 limits (an integer literal outside i64 anywhere, or a key
   repeated in any object, refuses the document; an integer `-0` is +0) and ADR 005 row 11 (a JivanuError reader also takes the port's own three variant
   names). A golden row's note names the port's tokens, and which ADR, exactly where that view differs.
+- Nested types (M3, metabolism's Reaction and MetabolicNetwork): read by their Rust type text (`Vec<(String, f64)>`),
+  parsed here, with a struct's fields from the caller's reading of the source; the port reads a `Vec<Vec<f64>>` only
+  when its rows have one length (ADR 005 row 14: one row-major buffer).
 """
 import math
 import re
@@ -21,7 +24,7 @@ import struct
 from fractions import Fraction
 
 M64 = (1 << 64) - 1
-MARK = re.compile(r"\[(ADR 007 reader limit|ADR 005 row 11): the port reads ([^\]]*)\]")
+MARK = re.compile(r"\[(ADR 007 reader limit|ADR 005 row 11|ADR 005 row 14): the port reads ([^\]]*)\]")
 OWN = {"BufferTooSmall", "OutOfMemory", "Deserialize"}   # ADR 005 row 11: the port's own codes, read by the port only
 
 
@@ -446,6 +449,103 @@ def read(ty, doc, port, own=False):
         return rd(ty, v, port, own)
     except Bad:
         return ["E:Deserialize"]
+
+
+# ── nested types by their Rust text (M3) ──
+
+def split_top(text):
+    """`A, B<C, D>, (E, F)` -> [A, B<C, D>, (E, F)]: the comma-separated parts at depth 0."""
+    parts, depth, cur = [], 0, ""
+    for ch in text:
+        if ch in "<(":
+            depth += 1
+        elif ch in ">)":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += ch
+    return parts + [cur.strip()] if cur.strip() else parts
+
+
+def rd_type(ty, structs, v, port):
+    """Value node v read as Rust type `ty` (text) by serde's derive rules: its tokens, or raises Bad. `structs` maps a
+    struct's name to its [(field, type text)]. With `port` True a Vec<Vec<f64>> of rows of different lengths refuses
+    (ADR 005 row 14); "bayan" applies bayan's limits only."""
+    ty = ty.strip()
+    if ty in ("f64", "u64", "i64", "bool", "String"):
+        return rd(ty, v, port)
+    if ty.startswith("Vec<") and ty.endswith(">"):
+        if not isinstance(v, list):
+            raise Bad("not a sequence")
+        out = [f"v:{len(v)}"]
+        for x in v:
+            out += rd_type(ty[4:-1], structs, x, port)
+        if port is True and ty[4:-1].strip() == "Vec<f64>" and len(set(map(len, v))) > 1:
+            raise Bad("ragged: the port's matrix is one row-major buffer")
+        return out
+    if ty.startswith("(") and ty.endswith(")"):
+        parts = split_top(ty[1:-1])
+        if not isinstance(v, list) or len(v) != len(parts):
+            raise Bad("a tuple is a sequence of its length")
+        out = []
+        for p, x in zip(parts, v):
+            out += rd_type(p, structs, x, port)
+        return out
+    fields = structs[ty]
+    if isinstance(v, Obj):
+        got = {}
+        names = [f for f, _ in fields]
+        for k, val in v.members:
+            if not k.valid:
+                raise Bad("key")
+            name = k.raw.decode("utf-8")
+            if name in names:
+                if name in got:
+                    raise Bad("repeated field")
+                got[name] = val
+        if len(got) != len(fields):
+            raise Bad("missing field")
+        vals = [got[f] for f in names]
+    elif isinstance(v, list) and len(v) == len(fields):
+        vals = v
+    else:
+        raise Bad("not a struct")
+    out = []
+    for (_, fty), x in zip(fields, vals):
+        out += rd_type(fty, structs, x, port)
+    return out
+
+
+def read_type(ty, structs, doc, port):
+    try:
+        p = Parser(doc)
+        v = p.document()
+        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
+                                       for n in p.ints)):
+            return ["E:Deserialize"]
+        return rd_type(ty, structs, v, port)
+    except Bad:
+        return ["E:Deserialize"]
+
+
+def text_type(ty, structs, x):
+    """serde_json's text of value x of Rust type `ty`: an f64 given as its bits, a String as its UTF-8 bytes, a bool
+    as 0/1, a Vec or tuple as a list, a struct as the list of its fields' values."""
+    ty = ty.strip()
+    if ty == "f64":
+        return text_f64(x).encode()
+    if ty == "bool":
+        return b"true" if x else b"false"
+    if ty == "String":
+        return text_str(x)
+    if ty.startswith("Vec<") and ty.endswith(">"):
+        return b"[" + b",".join(text_type(ty[4:-1], structs, e) for e in x) + b"]"
+    if ty.startswith("(") and ty.endswith(")"):
+        return b"[" + b",".join(text_type(p, structs, e) for p, e in zip(split_top(ty[1:-1]), x)) + b"]"
+    return b"{" + b",".join(text_str(f.encode()) + b":" + text_type(fty, structs, e)
+                            for (f, fty), e in zip(structs[ty], x)) + b"}"
 
 
 # ── the check ──

@@ -1,0 +1,74 @@
+# jivanu — metabolism data: metabolism.rs's enums with their serde names, its ATP yields, its structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/metabolism.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_metabolism.py). Do not edit. Checked by validate.py (every name against the source),
+# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/metabolism.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# metabolism::InhibitionType: 3 variants.
+enum JvnInhibitionType {
+    JVN_INHIBITION_TYPE_COMPETITIVE = 0;
+    JVN_INHIBITION_TYPE_UNCOMPETITIVE = 1;
+    JVN_INHIBITION_TYPE_NONCOMPETITIVE = 2;
+}
+
+const JVN_INHIBITION_TYPE_COUNT = 3;
+
+# InhibitionType's serde variant names:
+# the offset of each row's C string in _JVN_INHIBITION_TYPE_VARIANT_BYTES.
+var _JVN_INHIBITION_TYPE_VARIANT_OFF: u16[3] = {
+    0,  # Competitive
+    12,  # Uncompetitive
+    26,  # Noncompetitive
+};
+
+# InhibitionType's serde variant names: each row's C string, NUL-terminated.
+var _JVN_INHIBITION_TYPE_VARIANT_BYTES: u8[41] = {
+    67, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Competitive
+    85, 110, 99, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Uncompetitive
+    78, 111, 110, 99, 111, 109, 112, 101, 116, 105, 116, 105, 118, 101, 0,  # Noncompetitive
+};
+
+# metabolism::FermentationType: 2 variants.
+enum JvnFermentationType {
+    JVN_FERMENTATION_TYPE_ALCOHOLIC = 0;
+    JVN_FERMENTATION_TYPE_LACTIC = 1;
+}
+
+const JVN_FERMENTATION_TYPE_COUNT = 2;
+
+# FermentationType's serde variant names:
+# the offset of each row's C string in _JVN_FERMENTATION_TYPE_VARIANT_BYTES.
+var _JVN_FERMENTATION_TYPE_VARIANT_OFF: u16[2] = {
+    0,  # Alcoholic
+    10,  # Lactic
+};
+
+# FermentationType's serde variant names: each row's C string, NUL-terminated.
+var _JVN_FERMENTATION_TYPE_VARIANT_BYTES: u8[17] = {
+    65, 108, 99, 111, 104, 111, 108, 105, 99, 0,  # Alcoholic
+    76, 97, 99, 116, 105, 99, 0,  # Lactic
+};
+
+# metabolism.rs's ATP yields: the literal body of each `const fn … -> u32`.
+const _JVN_GLYCOLYSIS_ATP = 2;
+const _JVN_OXIDATIVE_PHOSPHORYLATION_ATP = 34;
+const _JVN_TOTAL_AEROBIC_ATP = 38;
+const _JVN_FERMENTATION_ATP_YIELD = 2;
+
+# metabolism::Reaction's field names, NUL-separated in declaration order: id, stoichiometry, reversible.
+var _JVN_REACTION_FIELDS: u8[28] = {
+    105, 100, 0,  # id
+    115, 116, 111, 105, 99, 104, 105, 111, 109, 101, 116, 114, 121, 0,  # stoichiometry
+    114, 101, 118, 101, 114, 115, 105, 98, 108, 101, 0,  # reversible
+};
+
+# metabolism::MetabolicNetwork's field names, NUL-separated in declaration order: metabolites, reactions, s_matrix.
+var _JVN_METABOLIC_NETWORK_FIELDS: u8[31] = {
+    109, 101, 116, 97, 98, 111, 108, 105, 116, 101, 115, 0,  # metabolites
+    114, 101, 97, 99, 116, 105, 111, 110, 115, 0,  # reactions
+    115, 95, 109, 97, 116, 114, 105, 120, 0,  # s_matrix
+};

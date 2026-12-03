@@ -192,8 +192,13 @@ def human_list(toks):
     return ", ".join(t.human for t in toks)
 
 
-def note(func, ins, outs, extra=None):
-    text = f"{func}({human_list(ins)}) -> {human_list(outs)}"
+def note(func, ins, outs, extra=None, brief=None):
+    """The row's human note. `brief` stands in for the inputs (a network row's would otherwise spell out the whole
+    network), and then an output of more than 12 tokens is only counted."""
+    if brief is None:
+        text = f"{func}({human_list(ins)}) -> {human_list(outs)}"
+    else:
+        text = f"{func}({brief}) -> " + (human_list(outs) if len(outs) <= 12 else f"<{len(outs)} tokens>")
     return f"{text} [{extra}]" if extra else text
 
 
@@ -210,10 +215,10 @@ class Module:
         self.name = name
         self.rows = []
 
-    def row(self, func, cls, ins, outs, extra=None):
+    def row(self, func, cls, ins, outs, extra=None, brief=None):
         if cls not in CLASSES:
             raise ValueError(f"class {cls}")
-        self.rows.append(f"{func}\t{cls}\t{wire_list(ins)}\t{wire_list(outs)}\t{note(func, ins, outs, extra)}")
+        self.rows.append(f"{func}\t{cls}\t{wire_list(ins)}\t{wire_list(outs)}\t{note(func, ins, outs, extra, brief)}")
 
     def __len__(self):
         return len(self.rows)

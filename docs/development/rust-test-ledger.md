@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 116 ported; 60 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 162 ported; 14 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -18,15 +18,15 @@
 | `src/genetics.rs` | 59 | 0 | 0 | 59 (M4) |
 | `src/growth.rs` | 64 | 64 | 0 | — |
 | `src/lp.rs` | 7 | 7 | 0 | — |
-| `src/metabolism.rs` | 52 | 0 | 0 | 52 (M3) |
+| `src/metabolism.rs` | 52 | 38 | 0 | 14 (M3) |
 | `src/pharmacokinetics.rs` | 29 | 0 | 0 | 29 (M5) |
 | `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
-| `tests/integration.rs` | 22 | 7 | 0 | 4 (M3), 4 (M4), 7 (M5) |
-| `tests/validation.rs` | 18 | 2 | 0 | 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **116** | **0** | |
+| `tests/integration.rs` | 22 | 11 | 0 | 4 (M4), 7 (M5) |
+| `tests/validation.rs` | 18 | 6 | 0 | 4 (M4), 7 (M5), 1 (M7) |
+| **Total** | **393** | **162** | **0** | |
 
 ## Where each is ported
 
@@ -118,6 +118,44 @@
 | `src/lp.rs` `test_random_lps_match_vertex_enumeration` | `tests/lp.tcyr` `test_random_lps_match_vertex_enumeration` |
 | `src/lp.rs` `test_redundant_rows` | `tests/lp.tcyr` `test_redundant_rows` |
 | `src/lp.rs` `test_textbook_lp` | `tests/lp.tcyr` `test_textbook_lp` |
+| `src/metabolism.rs` `test_competitive_inhibition` | `tests/metabolism.tcyr` `test_competitive_inhibition` |
+| `src/metabolism.rs` `test_competitive_inhibition_zero_inhibitor` | `tests/metabolism.tcyr` `test_competitive_inhibition_zero_inhibitor` |
+| `src/metabolism.rs` `test_duplicate_metabolite_in_reaction` | `tests/metabolism.tcyr` `test_duplicate_metabolite_in_reaction` |
+| `src/metabolism.rs` `test_emax_at_ec50` | `tests/metabolism.tcyr` `test_emax_at_ec50` |
+| `src/metabolism.rs` `test_emax_high_concentration` | `tests/metabolism.tcyr` `test_emax_high_concentration` |
+| `src/metabolism.rs` `test_emax_zero_concentration` | `tests/metabolism.tcyr` `test_emax_zero_concentration` |
+| `src/metabolism.rs` `test_fermentation_atp` | `tests/metabolism.tcyr` `test_fermentation_atp` |
+| `src/metabolism.rs` `test_fermentation_serde_roundtrip` | `tests/metabolism.tcyr` `test_fermentation_serde_roundtrip` |
+| `src/metabolism.rs` `test_glycolysis_atp` | `tests/metabolism.tcyr` `test_glycolysis_atp` |
+| `src/metabolism.rs` `test_hill_at_k` | `tests/metabolism.tcyr` `test_hill_at_k` |
+| `src/metabolism.rs` `test_hill_cooperativity` | `tests/metabolism.tcyr` `test_hill_cooperativity` |
+| `src/metabolism.rs` `test_hill_extreme_inputs_finite` | `tests/metabolism.tcyr` `test_hill_extreme_inputs_finite` |
+| `src/metabolism.rs` `test_hill_n1_equals_michaelis_menten` | `tests/metabolism.tcyr` `test_hill_n1_equals_michaelis_menten` |
+| `src/metabolism.rs` `test_inhibition_type_serde_roundtrip` | `tests/metabolism.tcyr` `test_inhibition_type_serde_roundtrip` |
+| `src/metabolism.rs` `test_inhibition_types_differ` | `tests/metabolism.tcyr` `test_inhibition_types_differ` |
+| `src/metabolism.rs` `test_lineweaver_burk` | `tests/metabolism.tcyr` `test_lineweaver_burk` |
+| `src/metabolism.rs` `test_lineweaver_burk_line` | `tests/metabolism.tcyr` `test_lineweaver_burk_line` |
+| `src/metabolism.rs` `test_metabolic_network_serde_roundtrip` | `tests/metabolism.tcyr` `test_metabolic_network_serde_roundtrip` |
+| `src/metabolism.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_michaelis_menten_at_km` |
+| `src/metabolism.rs` `test_michaelis_menten_high_substrate` | `tests/metabolism.tcyr` `test_michaelis_menten_high_substrate` |
+| `src/metabolism.rs` `test_michaelis_menten_zero_substrate` | `tests/metabolism.tcyr` `test_michaelis_menten_zero_substrate` |
+| `src/metabolism.rs` `test_net_atp` | `tests/metabolism.tcyr` `test_net_atp` |
+| `src/metabolism.rs` `test_net_atp_missing_metabolite` | `tests/metabolism.tcyr` `test_net_atp_missing_metabolite` |
+| `src/metabolism.rs` `test_net_production` | `tests/metabolism.tcyr` `test_net_production` |
+| `src/metabolism.rs` `test_net_production_wrong_length` | `tests/metabolism.tcyr` `test_net_production_wrong_length` |
+| `src/metabolism.rs` `test_network_dimensions` | `tests/metabolism.tcyr` `test_network_dimensions` |
+| `src/metabolism.rs` `test_network_serde_roundtrip` | `tests/metabolism.tcyr` `test_network_serde_roundtrip` |
+| `src/metabolism.rs` `test_noncompetitive_does_not_change_km` | `tests/metabolism.tcyr` `test_noncompetitive_does_not_change_km` |
+| `src/metabolism.rs` `test_noncompetitive_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_noncompetitive_inhibition_reduces_rate` |
+| `src/metabolism.rs` `test_noncompetitive_inhibition_zero_inhibitor` | `tests/metabolism.tcyr` `test_noncompetitive_inhibition_zero_inhibitor` |
+| `src/metabolism.rs` `test_oxidative_phosphorylation_atp` | `tests/metabolism.tcyr` `test_oxidative_phosphorylation_atp` |
+| `src/metabolism.rs` `test_reaction_serde_roundtrip` | `tests/metabolism.tcyr` `test_reaction_serde_roundtrip` |
+| `src/metabolism.rs` `test_steady_state_balanced` | `tests/metabolism.tcyr` `test_steady_state_balanced` |
+| `src/metabolism.rs` `test_steady_state_zero_flux` | `tests/metabolism.tcyr` `test_steady_state_zero_flux` |
+| `src/metabolism.rs` `test_stoichiometric_matrix_values` | `tests/metabolism.tcyr` `test_stoichiometric_matrix_values` |
+| `src/metabolism.rs` `test_total_aerobic_atp` | `tests/metabolism.tcyr` `test_total_aerobic_atp` |
+| `src/metabolism.rs` `test_uncompetitive_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_uncompetitive_inhibition_reduces_rate` |
+| `src/metabolism.rs` `test_uncompetitive_inhibition_zero_inhibitor` | `tests/metabolism.tcyr` `test_uncompetitive_inhibition_zero_inhibitor` |
 | `src/rng.rs` `test_ln_factorial_matches_direct_sum` | `tests/rng.tcyr` `test_ln_factorial_matches_direct_sum` |
 | `src/rng.rs` `test_matches_original_inline_generator` | `tests/rng.tcyr` `test_matches_original_inline_generator` |
 | `src/rng.rs` `test_poisson_large_lambda_not_capped` | `tests/rng.tcyr` `test_poisson_large_lambda_not_capped` |
@@ -143,8 +181,16 @@
 | `tests/integration.rs` `test_diffusion_proportional_to_nutrient` | `tests/biofilm.tcyr` `integration_diffusion_proportional_to_nutrient` |
 | `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
 | `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
+| `tests/integration.rs` `test_glycolysis_2_atp` | `tests/metabolism.tcyr` `test_integration_glycolysis_2_atp` |
+| `tests/integration.rs` `test_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_integration_inhibition_reduces_rate` |
+| `tests/integration.rs` `test_metabolic_network_steady_state` | `tests/metabolism.tcyr` `test_integration_metabolic_network_steady_state` |
+| `tests/integration.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_integration_michaelis_menten_at_km` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
 | `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
 | `tests/integration.rs` `test_taxonomy_serde_roundtrip` | `tests/taxonomy.tcyr` `integration_taxonomy_serde_roundtrip` |
+| `tests/validation.rs` `validate_aerobic_atp_yield` | `tests/metabolism.tcyr` `test_validate_aerobic_atp_yield` |
+| `tests/validation.rs` `validate_competitive_inhibition_vmax_unchanged` | `tests/metabolism.tcyr` `test_validate_competitive_inhibition_vmax_unchanged` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
+| `tests/validation.rs` `validate_michaelis_menten_identity` | `tests/metabolism.tcyr` `test_validate_michaelis_menten_identity` |
 | `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |
+| `tests/validation.rs` `validate_noncompetitive_reduces_vmax` | `tests/metabolism.tcyr` `test_validate_noncompetitive_reduces_vmax` |

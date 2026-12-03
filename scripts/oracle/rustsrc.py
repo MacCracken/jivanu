@@ -87,6 +87,37 @@ def enum_variants(module, enum):
     return names
 
 
+def struct_fields(module, name):
+    """[(field, Rust type)] of `pub struct <name>` in <module>.rs, in declaration order (every field `pub`; extracted at
+    its third user, metabolism, from growth's and taxonomy's emitters)."""
+    lines = library_lines(SRC / f"{module}.rs")
+    k = lines.index(next(l for l in lines if l.startswith(f"pub struct {name} {{")))
+    out = []
+    for l in lines[k + 1:]:
+        if l.startswith("}"):
+            return out
+        s = l.split("//")[0].strip()
+        if s.startswith("pub "):
+            f, ty = s[4:].rstrip(",").split(": ", 1)
+            out.append((f, ty))
+        elif s and not s.startswith("#["):
+            raise ValueError(f"{module}::{name}: a field this reader does not parse: {s!r}")
+    raise ValueError(f"{module}::{name}: unterminated")
+
+
+def const_fn_values(module):
+    """{name: value} of every `pub const fn <name>(…) -> u32` in <module>.rs whose body is one integer literal (comments
+    removed); a `const fn -> u32` with any other body raises."""
+    code = _code(module)
+    out = {}
+    for m in re.finditer(r"pub const fn (\w+)\((?:self)?\) -> u32\s*\{", code):
+        body = _block(code, m.end() - 1).strip()
+        if not re.fullmatch(r"[0-9]+", body):
+            raise ValueError(f"{module}::{m.group(1)}: a const fn body that is no literal: {body!r}")
+        out[m.group(1)] = int(body)
+    return out
+
+
 def method_match(module, ty, method):
     """`match self { Self::A | Self::B => value, … }` in `impl <ty>`'s `fn <method>(self)`: {variant: value text}.
     Every arm must name variants by `Self::`; a wildcard arm raises."""
