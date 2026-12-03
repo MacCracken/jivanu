@@ -707,3 +707,34 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   harness reads both structs.
 - **Benchmarks:** biofilm_kill_curve 22 ns, iv_time_kill_100 26.6 µs, multi_dose_concentration_30 407 ns (Rust
   11.39 ns, 2.65 µs, 47.51 ns); all 27 of Rust's benchmarks now have their twins.
+
+### 10b. Part 2: the kimiya bridges (2026-12-02; M7 done)
+
+- `src/bridge_kimiya.cyr`: bridge.rs's four `#[cfg(feature = "kimiya")]` functions, the `[lib.kimiya]` bundle's only
+  addition, on kimiya 2.0.1's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order` (probe 6: equal
+  to kimiya 1.2.0's formulas, correctly rounded). A kimiya refusal is `JVN_ERR_COMPUTATION_ERROR`, as Rust's
+  `map_err(|e| ComputationError(e.to_string()))` (ADR 005 row 10). `cyrius distlib` names the three kimiya functions as
+  the bundle's undefined names, which a consumer's `[deps.kimiya]` supplies (rasayan's optional-dependency profiles
+  carry the same note).
+- **A second harness.** Linked with kimiya, the full [lib] holds 131,472 bytes of static data — the two copies of the
+  correctly rounded tables (§4a) — past the compiler's 131,072-byte advisory, a warning `cyrius test` may not print. So
+  the kimiya rows are their own golden module, `bridge_kimiya.tsv`, replayed by `tests/parity_kimiya.tcyr`, which links
+  kimiya and only the modules the bridges call (no warning); `tests/parity.tcyr` stays [lib] and skips that module
+  (parity_core's `_par_skip`, first used here). The gates and CI require one clean summary per harness, the same pair on
+  every target; CI's aarch64 and PE jobs run both.
+- **Golden rows:** `bridge_kimiya.tsv`, 1,064 (C 838, B 226), from `emit/m_bridge_kimiya.py`: kimiya 1.2.0's three
+  functions as the spec writes them (its expressions asserted, GAS_CONSTANT read from `element.rs`), 200 seeded points
+  per bridge, every special value per argument and the edges. **Model 2** reads the spec on its own (GAS_CONSTANT by a
+  line scan) and agrees on every row; **replay: every row on the first run**, every value at 0 ulp, on ELF, PE and
+  aarch64. 8 of 8 golden mutations fail model 2, 4 of 4 shared misreadings fail `closed_forms.py`, and 7 of 7 port bugs
+  fail the replay (the zero-rate guard strict, the ratio inverted, kimiya's code passed through, the pH negated, V_max
+  divided by the modifier, the half-life returned, T_ref's rate taken at T).
+- **Accuracy (ADR 006, its M7 part 2 amendment):** 879 values within their bounds (worst c 0.869); 19 counted outside
+  where the source's own exponent leaves the normal range (`SOURCE_RANGE`). Finding: the Arrhenius ratio of two
+  exponentials returns 0 at T = T_ref when k(T_ref) underflows (Ea = 10⁷ J/mol), NaN when both overflow, and is
+  2.8·10⁴ ulp off on a subnormal k(T); one exponential of the difference avoids all three (a 2.1.x candidate).
+- **Tests:** bridge.rs's 6 kimiya tests in `tests/bridge_kimiya.tcyr` with the contracts (each kimiya refusal mapped,
+  the zero-rate guard at T = T_ref, cardinal_ph's refusal, a modifier of 0 refused by michaelis_menten, a half-life that
+  overflows); 15 assertions. **The ledger: 393 of 393.** Surface parity 25 of 25 for bridge, and a feature's functions
+  must live only in its profile's file (`FEATURE_FILES`: a planted copy in [lib] fails it). bridge.rs has no benchmark
+  for these four.

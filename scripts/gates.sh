@@ -11,7 +11,8 @@
 # - everything is written under the repo (build/ is gitignored), never /tmp;
 # - steps run one at a time: never two wine or qemu processes at once;
 # - a wine run can be truncated under load and still exit 0, so every test log must carry its summary lines, and the
-#   parity summary must be the same line on every target;
+#   parity summaries — one per harness: tests/parity.tcyr ([lib]) and tests/parity_kimiya.tcyr ([lib.kimiya]'s
+#   bridges, which link kimiya; M7 part 2) — must be the same lines on every target;
 # - nothing is staged: the maintainer does all git.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,6 +30,8 @@ cd "$ROOT" || exit 2
 
 # Diagnostics that come from vendored lib/ (none at the pin so far). Anything else is jivanu's and fails the count.
 KNOWN='^warning:lib/'
+# The parity harnesses: [lib]'s and [lib.kimiya]'s (M7 part 2); each prints one summary line.
+HARNESSES=2
 # The generated sources gen.py writes (committed; the corpus beside them is not).
 GENERATED='src/constants.cyr src/genetics_data.cyr src/growth_data.cyr src/biofilm_data.cyr src/taxonomy_data.cyr
            src/metabolism_data.cyr src/epidemiology_data.cyr src/pharmacokinetics_data.cyr
@@ -100,15 +103,18 @@ for t in '' --bounds --win --aarch64; do
     warns=$(grep -i warning "$log" | grep -viE "$KNOWN" | wc -l)
     echo "jivanu warning lines: $warns"
     [ "$rc" -eq 0 ] || FAILED+=("cyrius test $t (exit $rc)")
-    grep -qE 'parity summary: .* 0 failing' "$log" || FAILED+=("cyrius test $t (no clean parity summary)")
+    nsum=$(grep -cE 'parity summary' "$log")
+    badsum=$(grep -E 'parity summary' "$log" | grep -vcE ' 0 failing')
+    [ "$nsum" -eq "$HARNESSES" ] && [ "$badsum" -eq 0 ] || FAILED+=("cyrius test $t (parity summaries)")
     grep -qE '^[1-9][0-9]* passed, 0 failed' "$log" || FAILED+=("cyrius test $t (no clean file summary)")
     [ "$warns" -eq 0 ] || FAILED+=("cyrius test $t ($warns jivanu warning lines)")
 done
 # The same corpus result on every target: one summary line, and the same per-function lines apart from the ungated
 # f64_exp / f64_ln builtin shadow lines (x87 on x86_64, the polyfills on aarch64: port-parity.md §2).
 echo "=== three targets: parity summaries and per-function lines"
-sums=$(for t in _elf --bounds --win --aarch64; do grep -E 'parity summary' "$OUT/test$t.log"; done | sort -u | wc -l)
-echo "distinct parity summary lines across ELF, --bounds, PE, aarch64: $sums"
+sums=$(for t in _elf --bounds --win --aarch64; do grep -E 'parity summary' "$OUT/test$t.log" | sort | tr '\n' ' '; echo; done |
+       sort -u | wc -l)
+echo "distinct sets of parity summary lines across ELF, --bounds, PE, aarch64: $sums"
 [ "$sums" -eq 1 ] || FAILED+=("parity summaries differ across targets ($sums distinct)")
 gated() { grep -vE '^note:|^ +note: CYRIUS_TARGET_WIN|^warning:lib/|~ f64_(exp|ln) builtin|\([0-9.]+ ?m?s\)' "$1"; }
 for t in --bounds --win --aarch64; do

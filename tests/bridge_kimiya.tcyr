@@ -1,0 +1,152 @@
+# bridge_kimiya.tcyr — bridge.rs's kimiya tests, ported (M7 part 2; scripts/rust_test_ledger.py tracks each).
+#
+# The six tests behind bridge.rs's `kimiya` feature, with the same inputs and tolerances, on src/bridge_kimiya.cyr and
+# kimiya 2.0.1 (lib/kimiya.cyr, committed, as `[deps.kimiya]` resolves it). Then the contracts: every kimiya refusal is
+# JVN_ERR_COMPUTATION_ERROR (Rust's map_err), the guard of a zero reference rate, a scaled V_max that
+# michaelis_menten refuses, a half-life that overflows.
+
+include "lib/kimiya.cyr"
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
+include "src/lp.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
+include "src/pharmacokinetics_data.cyr"
+include "src/pharmacokinetics.cyr"
+include "src/bridge_kimiya.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# core::f64::consts::LN_2.
+fn ln2(): f64 {
+    var x: f64 = 0x3FE62E42FEFA39EF;
+    return x;
+}
+
+# 1e-7 (no exponent literals at the pin: its bits).
+fn h_ph7(): f64 {
+    var x: f64 = 0x3E7AD7F29ABCAF48;
+    return x;
+}
+
+# rust src/bridge.rs: test_arrhenius_growth_modifier_at_reference
+fn test_arrhenius_growth_modifier_at_reference() {
+    test_group("bridge: the Arrhenius modifier at T = T_ref is 1");
+    var t, v = jvn_arrhenius_growth_modifier(50000.0, 310.15, 310.15);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_arrhenius_growth_modifier_higher_temp
+fn test_arrhenius_growth_modifier_higher_temp() {
+    test_group("bridge: a higher temperature, a modifier above 1");
+    var t, v = jvn_arrhenius_growth_modifier(50000.0, 320.0, 310.15);
+    var m: f64 = okf(t, v);
+    assert(m > 1.0, "above 1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_arrhenius_growth_modifier_lower_temp
+fn test_arrhenius_growth_modifier_lower_temp() {
+    test_group("bridge: a lower temperature, a modifier below 1");
+    var t, v = jvn_arrhenius_growth_modifier(50000.0, 300.0, 310.15);
+    var m: f64 = okf(t, v);
+    assert(m < 1.0, "below 1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_h_concentration_to_growth_modifier
+fn test_h_concentration_to_growth_modifier() {
+    test_group("bridge: pH 7 at the cardinal optimum 4 / 7 / 9");
+    var t, v = jvn_h_concentration_to_growth_modifier(h_ph7(), 4.0, 7.0, 9.0);
+    assert_eq(ok_near(t, v, 1.0, 0.01), 1, "about 1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_temperature_adjusted_mm
+fn test_temperature_adjusted_mm() {
+    test_group("bridge: at T = T_ref, the adjusted rate is Michaelis–Menten's");
+    var tr, vr = jvn_michaelis_menten(5.0, 10.0, 1.0);
+    var ta, va = jvn_temperature_adjusted_michaelis_menten(5.0, 10.0, 1.0, 50000.0, 310.15, 310.15);
+    assert_eq(ok_near(ta, va, okf(tr, vr), 0.000001), 1, "the same rate");
+    return 0;
+}
+
+# rust src/bridge.rs: test_chemical_half_life_to_pk
+fn test_chemical_half_life_to_pk() {
+    test_group("bridge: k = ln 2 gives t½ = 1 and k_e = ln 2");
+    var t, v = jvn_chemical_half_life_to_pk(ln2());
+    assert_eq(ok_near(t, v, ln2(), 0.0000000001), 1, "ln 2");
+    return 0;
+}
+
+# ADR 005 rows 1 and 10: kimiya's refusals as JVN_ERR_COMPUTATION_ERROR; the bridges' own edges.
+fn test_port_contracts() {
+    test_group("bridge: the kimiya bridges' contracts");
+    var zero: f64 = 0.0;
+    var inf: f64 = 1.0 / zero;
+    var nan: f64 = zero / zero;
+    var t1, v1 = jvn_arrhenius_growth_modifier(inf, 300.0, 310.0);
+    assert(is_err_result(t1) == 1 && v1 == JVN_ERR_COMPUTATION_ERROR, "Ea = ∞: kimiya's InvalidInput, mapped");
+    var t2, v2 = jvn_arrhenius_growth_modifier(50000.0, 0.0, 310.0);
+    assert(is_err_result(t2) == 1 && v2 == JVN_ERR_COMPUTATION_ERROR, "T = 0: refused");
+    var t3, v3 = jvn_arrhenius_growth_modifier(10000000.0, 310.0, 310.0);
+    var m3: f64 = okf(t3, v3);
+    assert(is_ok(t3) == 1 && m3 == 0.0, "k(T_ref) underflows to 0: the guard's 0, though T = T_ref");
+    var t4, v4 = jvn_h_concentration_to_growth_modifier(zero, 4.0, 7.0, 9.0);
+    assert(is_err_result(t4) == 1 && v4 == JVN_ERR_COMPUTATION_ERROR, "[H+] = 0: kimiya's InvalidConcentration");
+    var t5, v5 = jvn_h_concentration_to_growth_modifier(h_ph7(), 7.0, 7.0, 9.0);
+    assert(is_err_result(t5) == 1 && v5 == JVN_ERR_COMPUTATION_ERROR, "pH_min = pH_opt: cardinal_ph refuses");
+    var t6, v6 = jvn_temperature_adjusted_michaelis_menten(5.0, 10.0, 1.0, 10000000.0, 310.0, 310.0);
+    assert(is_err_result(t6) == 1 && v6 == JVN_ERR_COMPUTATION_ERROR, "a modifier of 0: V_max refused");
+    var t7, v7 = jvn_temperature_adjusted_michaelis_menten(5.0, nan, 1.0, 50000.0, 300.0, 310.0);
+    assert(is_err_result(t7) == 1, "a NaN V_max,ref: refused");
+    var tiny: f64 = 0.0;
+    store64(&tiny, 1);                       # 5e-324, the least subnormal
+    var t8, v8 = jvn_chemical_half_life_to_pk(tiny);
+    assert(is_err_result(t8) == 1 && v8 == JVN_ERR_COMPUTATION_ERROR, "k = 5e-324: t½ = ∞, elimination_rate refuses");
+    var t9, v9 = jvn_chemical_half_life_to_pk(-1.0);
+    assert(is_err_result(t9) == 1 && v9 == JVN_ERR_COMPUTATION_ERROR, "k < 0: kimiya's InvalidInput");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_arrhenius_growth_modifier_at_reference();
+    test_arrhenius_growth_modifier_higher_temp();
+    test_arrhenius_growth_modifier_lower_temp();
+    test_h_concentration_to_growth_modifier();
+    test_temperature_adjusted_mm();
+    test_chemical_half_life_to_pk();
+    test_port_contracts();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

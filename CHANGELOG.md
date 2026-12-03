@@ -135,6 +135,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   [ADR 005](docs/adr/005-port-api-divergences.md) row 18. ADR 006 adds bridge's 11 closed forms (every value within
   its bound) and the time-kill trapezoid's observed order (2.000), and records that `steady_state_trough` cancels for
   small k_e·τ. The four kimiya bridges follow in part 2.
+- M7 part 2 (M7 done): the four kimiya bridges in `src/bridge_kimiya.cyr`, the `[lib.kimiya]` bundle's addition —
+  `arrhenius_growth_modifier`, `h_concentration_to_growth_modifier`, `temperature_adjusted_michaelis_menten` and
+  `chemical_half_life_to_pk` — on kimiya 2.0.1's `arrhenius_rate`, `ph_from_h_concentration` and
+  `half_life_first_order`, a kimiya refusal mapped to `JVN_ERR_COMPUTATION_ERROR` as Rust's `map_err`
+  ([ADR 005](docs/adr/005-port-api-divergences.md) row 10). A golden `bridge_kimiya.tsv` of 1,064 rows against kimiya
+  1.2.0's formulas, replayed at 0 ulp on three targets by a second harness that links kimiya
+  (`tests/parity_kimiya.tcyr`: a program holding both bundles in full passes the compiler's static-data advisory);
+  bridge.rs's 6 kimiya tests, so every one of the spec's 393 tests is ported. ADR 006 adds the four closed forms and
+  records that the Arrhenius ratio of two exponentials gives 0 or NaN where its exponents leave binary64's range.
 
 ### Fixed
 

@@ -1,0 +1,115 @@
+# parity_kimiya.tcyr — replays tests/golden/bridge_kimiya.tsv: the [lib.kimiya] profile's four bridges (M7 part 2).
+#
+# The second harness on tests/parity_core.cyr. It links kimiya 2.0.1 (lib/kimiya.cyr, committed as `[deps.kimiya]`
+# resolves it) and only the modules the four bridges call: kimiya's bundle and jivanu's [lib] in full each carry the
+# correctly rounded tables, and the two copies together pass the compiler's 128 KiB static-data advisory
+# (port-parity.md §4a; ADR 006's accepted duplication until a shared tier hosts them), so tests/parity.tcyr replays
+# every other module and skips this one, and this harness skips the rest. Rules and outcomes: tests/parity.tcyr.
+
+include "tests/ulp.cyr"
+include "lib/kimiya.cyr"
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
+include "src/lp.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
+include "src/pharmacokinetics_data.cyr"
+include "src/pharmacokinetics.cyr"
+include "src/bridge_kimiya.cyr"
+include "tests/parity_core.cyr"
+
+# The Rust variant name of a JVN_ERR_* code (src/error.cyr).
+#must_use
+fn _par_error_name(code): i64 {
+    var name = jvn_error_name(code);
+    return name;
+}
+
+# Appends a Result: its f64 on Ok, `E:<Variant>` on Err. Returns 1 (the row is handled).
+fn _par_got_result_f(t, v): i64 {
+    if (is_ok(t) == 1) { _par_got_f(v); } else { _par_got_err(v); }
+    return 1;
+}
+
+# One row of bridge_kimiya: the four kimiya bridges on their f64 inputs.
+fn _par_dispatch(mp, ml, fp, fl): i64 {
+    _par_got_n = 0;
+    if (_par_eq(mp, ml, "bridge_kimiya") != 1) { return 0; }
+    var a: f64[6];
+    var j = 0;
+    while (j < 6) {
+        store64(&a + j * 8, _par_in(j));
+        j = j + 1;
+    }
+    if (_par_eq(fp, fl, "bridge::arrhenius_growth_modifier") == 1) {
+        var t1, v1 = jvn_arrhenius_growth_modifier(a[0], a[1], a[2]);
+        return _par_got_result_f(t1, v1);
+    }
+    if (_par_eq(fp, fl, "bridge::h_concentration_to_growth_modifier") == 1) {
+        var t2, v2 = jvn_h_concentration_to_growth_modifier(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(t2, v2);
+    }
+    if (_par_eq(fp, fl, "bridge::temperature_adjusted_michaelis_menten") == 1) {
+        var t3, v3 = jvn_temperature_adjusted_michaelis_menten(a[0], a[1], a[2], a[3], a[4], a[5]);
+        return _par_got_result_f(t3, v3);
+    }
+    if (_par_eq(fp, fl, "bridge::chemical_half_life_to_pk") == 1) {
+        var t4, v4 = jvn_chemical_half_life_to_pk(a[0]);
+        return _par_got_result_f(t4, v4);
+    }
+    return 0;
+}
+
+# Class-C bounds: 0 ulp (ADR 006), as tests/parity.tcyr.
+#must_use
+fn _par_c_bound(fp, fl): i64 {
+    return 0;
+}
+
+# No row of this module diverges under an ADR.
+#must_use
+fn _par_accepted(fp, fl, ip, il): i64 {
+    return 0;
+}
+
+# No accepted rows to count quietly.
+#must_use
+fn _par_accepted_quiet(adr): i64 {
+    return 0;
+}
+
+# No accepted rows to print bits for.
+#must_use
+fn _par_accepted_bits(adr): i64 {
+    return 0;
+}
+
+# No shadow comparisons here.
+fn _par_shadows(mp, ml, fp, fl, cls) {
+    return 0;
+}
+
+# No module-specific summary lines.
+fn _par_module_done(mp, ml) {
+    return 0;
+}
+
+# Every module but bridge_kimiya is tests/parity.tcyr's.
+#must_use
+fn _par_skip(mp, ml): i64 {
+    return 1 - _par_eq(mp, ml, "bridge_kimiya");
+}
+
+alloc_init();
+var exit_code = _par_main();
+sys_exit_group(exit_code);

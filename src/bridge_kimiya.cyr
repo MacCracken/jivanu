@@ -1,0 +1,67 @@
+# bridge_kimiya.cyr — the four chemistry bridges (port of rust-old/src/bridge.rs's `kimiya` feature; M7 part 2): the
+# Arrhenius growth modifier, the pH growth modifier from [H⁺], the temperature-adjusted Michaelis–Menten rate and a
+# chemical half-life as a PK elimination rate. In the [lib.kimiya] bundle only (P7: dist/jivanu-kimiya.cyr is [lib]
+# and this file), on kimiya 2.0.1's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order`, which a
+# consumer resolves with `[deps.kimiya]` (`cyrius deps --features chemistry`; probe 6: kimiya 2.0.1 equals kimiya
+# 1.2.0's formulas, correctly rounded).
+#
+# Each function is bridge.rs's in its operation order. A kimiya error becomes JVN_ERR_COMPUTATION_ERROR, as Rust's
+# `.map_err(|e| JivanuError::ComputationError(e.to_string()))` (the kimiya code, like Rust's message, is not carried:
+# ADR 005 rows 1 and 10); jivanu's own functions keep their errors. tests/golden/bridge.tsv holds every function against
+# kimiya 1.2.0's formulas evaluated accurately (ADR 004); tests/parity.tcyr links kimiya to replay them.
+
+# The growth rate multiplier from the Arrhenius equation, k(T) / k(T_ref) with k = arrhenius_rate(1, Ea, ·) =
+# exp(−Ea / (R·T)), or 0 when k(T_ref) is 0 (its exponent underflows). Ok(modifier), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a temperature not positive and finite, or an activation energy that is not finite
+# (kimiya's refusal). Mirrors `bridge::arrhenius_growth_modifier`.
+#must_use
+fn jvn_arrhenius_growth_modifier(activation_energy_j: f64, temperature_k: f64, reference_temp_k: f64): Result {
+    var e = _jvn_validate_positive(temperature_k) | _jvn_validate_positive(reference_temp_k);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t1, v1 = arrhenius_rate(1.0, activation_energy_j, temperature_k);
+    if (is_ok(t1) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t2, v2 = arrhenius_rate(1.0, activation_energy_j, reference_temp_k);
+    if (is_ok(t2) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var k_ref: f64 = v2;
+    var zero: f64 = 0.0;
+    if (k_ref <= 0.0) { return Ok(zero); }
+    var k_t: f64 = v1;
+    var m: f64 = k_t / k_ref;
+    return Ok(m);
+}
+
+# The cardinal pH growth modifier at the pH of [H⁺] = h_molar mol/L: cardinal_ph(−log₁₀[H⁺], ph_min, ph_opt, ph_max).
+# Ok(modifier), or Err(JVN_ERR_COMPUTATION_ERROR) for an [H⁺] not positive and finite (kimiya's refusal) or
+# cardinal_ph's refusals. Mirrors `bridge::h_concentration_to_growth_modifier`.
+#must_use
+fn jvn_h_concentration_to_growth_modifier(h_molar: f64, ph_min: f64, ph_opt: f64, ph_max: f64): Result {
+    var t, v = ph_from_h_concentration(h_molar);
+    if (is_ok(t) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var ph: f64 = v;
+    return jvn_cardinal_ph(ph, ph_min, ph_opt, ph_max);
+}
+
+# Michaelis–Menten with V_max scaled by the Arrhenius modifier: michaelis_menten(S, V_max,ref·m, K_m), m =
+# arrhenius_growth_modifier(Ea, T, T_ref). Ok(v), or the modifier's Err(JVN_ERR_COMPUTATION_ERROR), or
+# michaelis_menten's — among them a scaled V_max not positive and finite (a modifier of 0, a V_max,ref not positive).
+# Mirrors `bridge::temperature_adjusted_michaelis_menten`.
+#must_use
+fn jvn_temperature_adjusted_michaelis_menten(substrate: f64, v_max_ref: f64, k_m: f64, activation_energy_j: f64,
+    temperature_k: f64, reference_temp_k: f64): Result {
+    var t, v = jvn_arrhenius_growth_modifier(activation_energy_j, temperature_k, reference_temp_k);
+    if (is_ok(t) == 0) { return Err(v); }
+    var modifier: f64 = v;
+    var v_max_adj: f64 = v_max_ref * modifier;
+    return jvn_michaelis_menten(substrate, v_max_adj, k_m);
+}
+
+# A chemical first-order rate constant as a PK elimination rate: elimination_rate(half_life_first_order(k)), ln 2 /
+# (ln 2 / k). Ok(k_e), or Err(JVN_ERR_COMPUTATION_ERROR) for k not positive and finite (kimiya's refusal) or a
+# half-life elimination_rate refuses (∞, for k below ln 2 / f64::MAX). Mirrors `bridge::chemical_half_life_to_pk`.
+#must_use
+fn jvn_chemical_half_life_to_pk(rate_constant: f64): Result {
+    var t, v = half_life_first_order(rate_constant);
+    if (is_ok(t) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t_half: f64 = v;
+    return jvn_elimination_rate(t_half);
+}

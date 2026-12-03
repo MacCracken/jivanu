@@ -41,7 +41,7 @@ bound the algorithm itself.
 | FBA objective | exact rational optimum z*; the float solution's objective evaluated exactly | relative error ≤ 10⁻¹¹ | M0 probe 3: worst 7.1·10⁻¹³ (the degenerate family) |
 | FBA feasibility | every row's residual and the extra constraint's shortfall, evaluated exactly | ≤ 10⁻¹⁰ (absolute, at the data's unit scale) | M0 probe 3: worst 1.6·10⁻¹¹ |
 | FVA endpoints | exact rational min and max of each flux under the threshold FVA computes (Z − (1 − fraction)·|Z| − 10⁻⁹·(1 + |Z|), a binary64 value taken exactly), each LP's exact status agreeing with the float one or inside lp.rs's tolerances | relative error ≤ 10⁻¹¹ (|e − e*| / max(1, |e*|)); ±inf exactly where that LP is unbounded | M3 part 2b, 2026-12-02: worst 9.7·10⁻¹⁴ over 135 FVA problems (1,594 exact LPs with the FBA rows), 0 status differences; the FBA rows' worst objective error 8.7·10⁻¹⁵, residual 2.9·10⁻¹⁴ |
-| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves: every closed form of M2–M5; bridge.rs's PK/PD indices, multi-dosing, the trough, the biofilm bridges and the ODE step since M7 part 1) | the exact formula at the row's inputs (`closed_forms.py`): fractions for a rational one; `decimal` from 60 digits for exp, ln and real powers, the precision doubled until two evaluations agree to 40 digits (mpmath is not in the stdlib-only tooling) | per function, on c = e / (1 + κ + A), with e the golden value's error in ulp, κ the formula's componentwise condition number and A the source form's own amplification: 0.5, 1, 2 or 5 (amendment below); ≤ 0.5 ulp for the four single divisions | M5 part 4, 2026-12-02: 47 functions, 13,348 values, 79.0 % correctly rounded, every one within its bound; worst c 2.70 (cardinal_temperature); 374 outside the reference's domain (subnormal inputs or values, overflows, an intermediate out of range at an edge input); M7 part 1: bridge's 11 more, 2,459 values, 72.3 % correctly rounded, every one within its bound, worst c 0.746 (biofilm_limited_growth; amendment below) |
+| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves: every closed form of M2–M5; bridge.rs's PK/PD indices, multi-dosing, the trough, the biofilm bridges and the ODE step since M7 part 1) | the exact formula at the row's inputs (`closed_forms.py`): fractions for a rational one; `decimal` from 60 digits for exp, ln and real powers, the precision doubled until two evaluations agree to 40 digits (mpmath is not in the stdlib-only tooling) | per function, on c = e / (1 + κ + A), with e the golden value's error in ulp, κ the formula's componentwise condition number and A the source form's own amplification: 0.5, 1, 2 or 5 (amendment below); ≤ 0.5 ulp for the four single divisions | M5 part 4, 2026-12-02: 47 functions, 13,348 values, 79.0 % correctly rounded, every one within its bound; worst c 2.70 (cardinal_temperature); 374 outside the reference's domain (subnormal inputs or values, overflows, an intermediate out of range at an edge input); M7 part 1: bridge's 11 more, 2,459 values, 72.3 % correctly rounded, every one within its bound, worst c 0.746 (biofilm_limited_growth; amendment below); M7 part 2: the 4 kimiya bridges, 879 values, every one within its bound, worst c 0.869 (temperature_adjusted_michaelis_menten); 62 functions, 16,686 values in all |
 | Euler / RK4 trajectories | a reference solution: classical RK4 in Python's `decimal` at 50 digits with 8,192 steps (and 4,096, whose difference bounds its own error; mpmath is not in the stdlib-only tooling), against the golden trajectories of one SIR and one SEIR problem at 8, 16, 32, 64 and 128 steps over the same span; and the Kermack–McKendrick final size (a unit test on both twins) | observed order of each halving past the first: Euler in [0.9, 1.1], RK4 in [3.8, 4.2]; the finest error at least 1,000× the reference's | M5 part 1, 2026-12-02: SIR Euler 0.93, 0.96, 0.98 (error 2.3·10⁻³ at 128 steps), RK4 3.92, 3.96, 3.98 (1.8·10⁻¹⁰); SEIR Euler 0.97, 0.99, 0.99 (4.0·10⁻⁴), RK4 3.88, 3.91, 3.94 (1.7·10⁻¹²); final-size residual below 5·10⁻³. At 256 steps SEIR's RK4 error (7·10⁻¹⁴) is rounding, not truncation, so the family stops at 128. M5 part 2, the two-compartment model, which has a step and no trajectory: one step at dt = 1/2 … 1/32 against the exact biexponential solution (Sylvester's formula, decimal at 50 digits) gives the local order — bounds Euler [1.8, 2.2], RK4 [4.6, 5.4] — measured Euler 1.95, 1.97, 1.99 and RK4 4.97, 4.99, 4.99 (one-step error 1.8·10⁻¹ and 7.5·10⁻⁸ at 1/32). Growth's competition has no trajectory function either; its RK4 step is hisab's, which the numerics rows pin |
 | Poisson samplers, SSA | the exact law (`stats.py`): Poisson(λ) for the samplers; for the SSA's and growth's Gillespie's final population, binomial (pure death, so the analytic mean n₀e^(−dt) too), negative binomial (pure birth) and Kendall's birth–death law | per histogram row, at its fixed seed (deterministic: a pass stays a pass), Pearson's χ² p ≥ 10⁻³ and the mean's and variance's z-scores within ±4 | M6 part 2, 2026-12-02: 12 Poisson histograms of 20,000 draws (λ = 0.5 to 10⁹, both sides of PTRS_THRESHOLD) p 0.033–0.979, |z| ≤ 1.92; 5 final-population histograms of 2,000 runs p 0.39–0.95, |z| ≤ 1.16 (amendment below) |
 | Time-kill survival | the exact log-survival integral of an IV run above the MIC throughout, ln S(T) = −k·[C₀/(MIC·k_e)·(1 − e^(−k_e·T)) − T] (decimal, 50 digits), against the golden curve's last point at 8, 16, 32, 64 and 128 steps over T = 5 h | the trapezoid's observed order of each halving past the first in [1.9, 2.1] | M7 part 1, 2026-12-02: 2.000, 2.000, 2.000, 2.000 (log-survival error 2.6·10⁻³ at 8 steps, 1.0·10⁻⁵ at 128, far above the golden value's own rounding); Rust's own test (500 steps within 10⁻⁵) passes on the port |
@@ -173,6 +173,37 @@ bound the algorithm itself.
 - **Checked.** Six shared misreadings each fail it alone: T>MIC's ln off by 10⁻⁴, the trough without its e^(−k_e·τ)
   factor, a superposition's first dose dropped, the PAE on log₁₀, the ODE step's growth sign, and the trapezoid read as
   the left rectangle rule (observed order 1).
+
+## Amendment (M7 part 2, 2026-12-02): the kimiya bridges
+
+- **The closed forms.** `closed_forms.py` adds the four bridges of `[lib.kimiya]` (their rows in `bridge_kimiya.tsv`,
+  `GOLDEN`): arrhenius_growth_modifier as exp(−Ea/R·(T_ref − T)/(T·T_ref)), with kimiya 1.2.0's R = 8.314462618, the
+  difference written so it cannot cancel; h_concentration_to_growth_modifier as the cardinal pH model at −log₁₀[H⁺], its
+  bounds decided on the source's rounded pH (the M7 part 1 rule); temperature_adjusted_michaelis_menten as Monod on the
+  scaled V_max; chemical_half_life_to_pk as k itself (ln 2 / (ln 2 / k)). kimiya 2.0.1 computes 1.2.0's formulas with
+  correct rounding (probe 6), so the golden values are 1.2.0's algorithm evaluated accurately, like every other row.
+- **The source form's intermediates.** arrhenius_growth_modifier is k(T) / k(T_ref) of two exponentials. Where the
+  source's exponent −Ea/(R·T), rounded as it rounds it, leaves [ln 2⁻¹⁰²², ln f64::MAX], its k is subnormal, 0 or ∞
+  though the modifier need not be; such a value is counted outside the domain (`SOURCE_RANGE`; 19 values), as the
+  trough's cancellation is.
+- **Measured:**
+
+| Function | Values | Correctly rounded | Worst c | Bound |
+|---|---|---|---|---|
+| arrhenius_growth_modifier | 218 | 20 | 0.843 | 2 |
+| h_concentration_to_growth_modifier | 224 | 163 | 0.769 | 2 |
+| temperature_adjusted_michaelis_menten | 224 | 38 | 0.869 | 2 |
+| chemical_half_life_to_pk | 213 | 190 | 0.500 | 1 |
+
+- **Finding** (the source's behaviour, transcribed by P10): the ratio form rounds each exponent before exponentiating,
+  so its error grows with Ea/(R·T) — 128 ulp at κ 172; within the bound, because κ carries the same factor, but only
+  20 of 218 values are correctly rounded. Outside the normal range it gives wrong answers where the modifier is
+  ordinary: at Ea = 10⁷ J/mol and T = T_ref the modifier is 0, not 1 (k(T_ref) underflows and the guard returns 0); at
+  Ea = −6·10⁶ it is ∞ / ∞ = NaN; at Ea = 1.8·10⁶, T = 300 K, T_ref = 310 K, the subnormal k(T) leaves it 2.8·10⁴ ulp
+  off. exp(−Ea/R·(1/T − 1/T_ref)) as one exponential avoids all three; it changes values, so it is a post-port change
+  with an ADR 005 row (the roadmap's 2.1.x candidates).
+- **Checked.** Four shared misreadings each fail it alone: GAS_CONSTANT read as 8.314, the pH as −ln[H⁺], the half-life
+  as 1/k, the scaled V_max with the modifier inverted.
 
 ## Consequences
 

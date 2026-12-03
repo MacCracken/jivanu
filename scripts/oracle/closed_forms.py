@@ -148,6 +148,7 @@ RATIONAL = {
     "bridge::auc_mic_ratio": lambda dose, v_d, k_e, mic: dose / (v_d * k_e * mic),
     "bridge::dose_for_cmax_mic": lambda ratio, v_d, mic: ratio * v_d * mic,
     "bridge::biofilm_limited_growth": lambda mu, k_s, s, dz, dif: _monod(dif * s / dz, mu, k_s),
+    "bridge::chemical_half_life_to_pk": lambda k: k,          # ln 2 / (ln 2 / k)
 }
 
 _LN2 = {}
@@ -255,6 +256,25 @@ def _biofilm_kill(c, mic, k, mult):
     return (-k * _dq(Q(c) - eff) / _dq(eff)).exp()
 
 
+GAS_CONSTANT = D("8.314462618")              # kimiya 1.2.0's GAS_CONSTANT (J/(mol·K)), its literal
+
+
+def _arrhenius(ea, t, t_ref):
+    """k(T) / k(T_ref) = exp(−Ea/R·(1/T − 1/T_ref)), the difference written (T_ref − T)/(T·T_ref)."""
+    return (-ea / GAS_CONSTANT * (t_ref - t) / (t * t_ref)).exp()
+
+
+def _h_cpm(h, lo, opt, hi):
+    """The cardinal pH model at pH = −log₁₀[H⁺], its bounds decided on the source's rounded pH (as `_at_most`)."""
+    ph = -h.log10()
+    ph_src = _fl(Q(ph))
+    if Q(ph_src) <= Q(lo) or Q(ph_src) >= Q(hi):
+        return D(0)
+    num = (ph - lo) * (ph - hi)
+    den = num - (ph - opt) ** 2
+    return D(0) if abs(den) < D(1e-15) else _clamp01(num / den)
+
+
 def _tk_ode(n, cap, r, c, e_max, ec50, h, dt):
     """One forward-Euler step of dN/dt = r·N·(1 − N/K) − Emax(C)·N, at least 0."""
     return _max0(n + (r * n * (1 - n / cap) - _hill(c, e_max, ec50, h) * n) * dt)
@@ -284,7 +304,25 @@ TRANSCENDENTAL = {
     "bridge::steady_state_trough": lambda dose, v_d, k_e, tau: dose / v_d / _em1(k_e * tau),
     "bridge::biofilm_kill_curve": _biofilm_kill,
     "bridge::time_kill_ode_step": _tk_ode,
+    "bridge::arrhenius_growth_modifier": _arrhenius,
+    "bridge::h_concentration_to_growth_modifier": _h_cpm,
+    "bridge::temperature_adjusted_michaelis_menten": lambda s, v, k_m, ea, t, t_ref: _monod(
+        s, v * _arrhenius(ea, t, t_ref), k_m),
 }
+
+_LN_MIN_NORMAL, _LN_MAX = -708.3964185322641, 709.782712893384   # ln 2⁻¹⁰²², ln f64::MAX
+
+
+def _arrhenius_out(ea, t, t_ref):
+    """The source's k(T) or k(T_ref) is subnormal, 0 or ∞: its exponent −Ea / (R·T), rounded as the source rounds it
+    (binary64 R), outside [ln 2⁻¹⁰²², ln f64::MAX]."""
+    return any(not _LN_MIN_NORMAL <= -ea / (8.314462618 * temp) <= _LN_MAX for temp in (t, t_ref))
+
+
+# Rows where the source form's own intermediate leaves binary64's normal range though the value need not: counted, not
+# bounded (the Arrhenius ratio of two exponentials, ADR 006's M7 part 2 amendment).
+SOURCE_RANGE = {"bridge::arrhenius_growth_modifier": lambda x: _arrhenius_out(*x),
+                "bridge::temperature_adjusted_michaelis_menten": lambda x: _arrhenius_out(*x[3:6])}
 
 # Inputs held fixed in κ: a count and a stage's multiplier are no measured quantity.
 FIXED = {"bridge::multi_dose_concentration": {4}, "bridge::biofilm_kill_curve": {3}}
@@ -310,7 +348,7 @@ AMPLIFY = {
 CORRECTLY_ROUNDED = {"metabolism::lineweaver_burk", "metabolism::lineweaver_burk_line", "epidemiology::r_naught",
                      "pharmacokinetics::plasma_concentration"}
 
-# c = e / (1 + κ + A) per function: ADR 006's bounds, fixed at M5 part 4 (bridge's at M7 part 1) as the first step of
+# c = e / (1 + κ + A) per function: ADR 006's bounds, fixed at M5 part 4 (bridge's at M7 parts 1–2) as the first step of
 # 0.5, 1, 2, 5 at or above 1.5 times the worst measured c. A bound may only tighten.
 BOUND = {
     "growth::exponential_growth": 1, "growth::logistic_growth": 2, "growth::doubling_time": 1,
@@ -335,9 +373,22 @@ BOUND = {
     "bridge::auc_mic_ratio": 0.5, "bridge::dose_for_cmax_mic": 0.5, "bridge::multi_dose_concentration": 1,
     "bridge::steady_state_trough": 1, "bridge::biofilm_limited_growth": 2, "bridge::biofilm_kill_curve": 0.5,
     "bridge::post_antibiotic_effect": 1, "bridge::time_kill_ode_step": 0.5,
+    "bridge::arrhenius_growth_modifier": 2, "bridge::h_concentration_to_growth_modifier": 2,
+    "bridge::temperature_adjusted_michaelis_menten": 2, "bridge::chemical_half_life_to_pk": 1,
 }
 
-MODULES = sorted({fn.split("::")[0] for fn in list(RATIONAL) + list(TRANSCENDENTAL)})
+# The golden module holding each function's rows: its Rust module, but for the four kimiya bridges (bridge_kimiya.tsv,
+# replayed by the harness that links kimiya; M7 part 2).
+GOLDEN = {f"bridge::{fn}": "bridge_kimiya" for fn in (
+    "arrhenius_growth_modifier", "h_concentration_to_growth_modifier", "temperature_adjusted_michaelis_menten",
+    "chemical_half_life_to_pk")}
+
+
+def golden_module(fn):
+    return GOLDEN.get(fn, fn.split("::")[0])
+
+
+MODULES = sorted({golden_module(fn) for fn in list(RATIONAL) + list(TRANSCENDENTAL)})
 
 
 # ── exact evaluation ──
@@ -485,7 +536,10 @@ def check(module, rows):
             if any(isinstance(x, float) and not math.isfinite(x) for x in xs):
                 continue
             st = stats.setdefault(fn, {"n": 0, "cr": 0, "worst": (0.0, 0.0, 0.0), "c": 0.0, "sub_in": 0, "big": 0,
-                                       "tiny": 0, "range": 0, "cancelled": 0})
+                                       "tiny": 0, "range": 0, "cancelled": 0, "source": 0})
+            if fn in SOURCE_RANGE and SOURCE_RANGE[fn](xs):
+                st["source"] += 1
+                continue
             try:
                 want, prec = exact(fn, xs)
             except (ArithmeticError, ZeroDivisionError) as exc:
@@ -531,14 +585,15 @@ def check(module, rows):
         bound = "≤ 0.5 ulp" if fn in CORRECTLY_ROUNDED else f"c ≤ {BOUND.get(fn)}"
         out = [f"{st[x]} {label}" for x, label in (("sub_in", "subnormal input"), ("tiny", "subnormal value"),
                                                    ("big", "overflow"), ("range", "intermediate out of range"),
-                                                   ("cancelled", "the source form cancelled"))
+                                                   ("cancelled", "the source form cancelled"),
+                                                   ("source", "the source form's intermediate out of range"))
                if st[x]]
         e, kp, amp = st["worst"]
         print(f"    {fn.split('::')[1]:30} {st['n']:5} values, {st['cr']:5} correctly rounded, worst {e:9.3g} ulp "
               f"(κ {kp:.3g}{f', A {amp:.3g}' if fn in AMPLIFY else ''}), c {st['c']:.3f} ({bound})"
               + (f"; outside: {', '.join(out)}" if out else ""))
     missing = sorted(fn for fn in list(RATIONAL) + list(TRANSCENDENTAL)
-                     if fn.split("::")[0] == module and fn not in stats)
+                     if golden_module(fn) == module and fn not in stats)
     for fn in missing:
         bad += 1
         print(f"  closed form {fn}: no golden row")

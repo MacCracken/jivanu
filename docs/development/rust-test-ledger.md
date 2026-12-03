@@ -7,12 +7,12 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 387 ported; 6 at M7 part 2.
+**393 Rust tests:** 393 ported; none left.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
 | `src/biofilm.rs` | 8 | 8 | 0 | — |
-| `src/bridge.rs` | 37 | 31 | 0 | 6 (M7 part 2) |
+| `src/bridge.rs` | 37 | 37 | 0 | — |
 | `src/epidemiology.rs` | 31 | 31 | 0 | — |
 | `src/error.rs` | 7 | 7 | 0 | — |
 | `src/genetics.rs` | 59 | 59 | 0 | — |
@@ -26,7 +26,7 @@
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
 | `tests/integration.rs` | 22 | 22 | 0 | — |
 | `tests/validation.rs` | 18 | 18 | 0 | — |
-| **Total** | **393** | **387** | **0** | |
+| **Total** | **393** | **393** | **0** | |
 
 ## Where each is ported
 
@@ -40,14 +40,19 @@
 | `src/biofilm.rs` `test_quorum_sensing_above` | `tests/biofilm.tcyr` `test_quorum_sensing_above` |
 | `src/biofilm.rs` `test_quorum_sensing_at_threshold` | `tests/biofilm.tcyr` `test_quorum_sensing_at_threshold` |
 | `src/biofilm.rs` `test_quorum_sensing_below` | `tests/biofilm.tcyr` `test_quorum_sensing_below` |
+| `src/bridge.rs` `test_arrhenius_growth_modifier_at_reference` | `tests/bridge_kimiya.tcyr` `test_arrhenius_growth_modifier_at_reference` |
+| `src/bridge.rs` `test_arrhenius_growth_modifier_higher_temp` | `tests/bridge_kimiya.tcyr` `test_arrhenius_growth_modifier_higher_temp` |
+| `src/bridge.rs` `test_arrhenius_growth_modifier_lower_temp` | `tests/bridge_kimiya.tcyr` `test_arrhenius_growth_modifier_lower_temp` |
 | `src/bridge.rs` `test_auc_mic_ratio` | `tests/bridge.tcyr` `test_auc_mic_ratio` |
 | `src/bridge.rs` `test_biofilm_kill_curve_dispersal_equals_planktonic` | `tests/bridge.tcyr` `test_biofilm_kill_curve_dispersal_equals_planktonic` |
 | `src/bridge.rs` `test_biofilm_kill_curve_protection` | `tests/bridge.tcyr` `test_biofilm_kill_curve_protection` |
 | `src/bridge.rs` `test_biofilm_limited_growth` | `tests/bridge.tcyr` `test_biofilm_limited_growth` |
 | `src/bridge.rs` `test_biofilm_mic_multiplier` | `tests/bridge.tcyr` `test_biofilm_mic_multiplier` |
 | `src/bridge.rs` `test_biofilm_stage_growth_modifier` | `tests/bridge.tcyr` `test_biofilm_stage_growth_modifier` |
+| `src/bridge.rs` `test_chemical_half_life_to_pk` | `tests/bridge_kimiya.tcyr` `test_chemical_half_life_to_pk` |
 | `src/bridge.rs` `test_cmax_mic_ratio` | `tests/bridge.tcyr` `test_cmax_mic_ratio` |
 | `src/bridge.rs` `test_dose_for_cmax_mic` | `tests/bridge.tcyr` `test_dose_for_cmax_mic` |
+| `src/bridge.rs` `test_h_concentration_to_growth_modifier` | `tests/bridge_kimiya.tcyr` `test_h_concentration_to_growth_modifier` |
 | `src/bridge.rs` `test_iv_time_kill_below_mic` | `tests/bridge.tcyr` `test_iv_time_kill_below_mic` |
 | `src/bridge.rs` `test_iv_time_kill_matches_analytic_integral` | `tests/bridge.tcyr` `test_iv_time_kill_matches_analytic_integral` |
 | `src/bridge.rs` `test_iv_time_kill_trajectory` | `tests/bridge.tcyr` `test_iv_time_kill_trajectory` |
@@ -63,6 +68,7 @@
 | `src/bridge.rs` `test_regrowth_time_never_exceeds` | `tests/bridge.tcyr` `test_regrowth_time_never_exceeds` |
 | `src/bridge.rs` `test_steady_state_trough` | `tests/bridge.tcyr` `test_steady_state_trough` |
 | `src/bridge.rs` `test_steady_state_trough_short_interval` | `tests/bridge.tcyr` `test_steady_state_trough_short_interval` |
+| `src/bridge.rs` `test_temperature_adjusted_mm` | `tests/bridge_kimiya.tcyr` `test_temperature_adjusted_mm` |
 | `src/bridge.rs` `test_time_above_mic` | `tests/bridge.tcyr` `test_time_above_mic` |
 | `src/bridge.rs` `test_time_above_mic_below_threshold` | `tests/bridge.tcyr` `test_time_above_mic_below_threshold` |
 | `src/bridge.rs` `test_time_kill_absurd_steps_is_error` | `tests/bridge.tcyr` `test_time_kill_absurd_steps_is_error` |

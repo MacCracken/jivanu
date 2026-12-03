@@ -122,6 +122,9 @@ CLASS.update({f"bridge::{fn}": "C" for fn in ("time_above_mic", "regrowth_time",
 CLASS.update({f"bridge::{fn}": "B" for fn in ("cmax_mic_ratio", "auc_mic_ratio", "dose_for_cmax_mic",
                                                "biofilm_limited_growth")})
 CLASS.update({"bridge::biofilm_stage_growth_modifier": "A", "bridge::biofilm_mic_multiplier": "A"})
+CLASS.update({f"bridge::{fn}": "C" for fn in ("arrhenius_growth_modifier", "h_concentration_to_growth_modifier",
+                                               "temperature_adjusted_michaelis_menten")})
+CLASS.update({"bridge::chemical_half_life_to_pk": "B"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("TimeKillPoint", "OralTimeKillParams")})
 
@@ -3164,7 +3167,9 @@ def check_stochastic(root, rows):
 # with them in biofilm.rs's variant order. The time-kill rows run the trapezoid on the log-survival rate from +0.0, point
 # by point. Then the convergence family, one IV problem above the MIC throughout at steps 8 … 128 over t ∈ [0, 5],
 # against the exact integral ln S(T) = −k·[C₀/(MIC·k_e)·(1 − e^(−k_e·T)) − T] (decimal, 50 digits): the trapezoid's
-# global error falls as dt², an observed order within ADR 006's bounds.
+# global error falls as dt², an observed order within ADR 006's bounds. The four kimiya bridges (M7 part 2,
+# bridge_kimiya.tsv) run on this file's own kimiya 1.2.0: its three functions as rust-old/spec/kimiya-1.2.0 writes them, GAS_CONSTANT by a line scan of
+# element.rs, exp and log10 the decimal model's; every kimiya refusal is Rust's ComputationError.
 
 _BR_CAP = ((1 << 63) - 1) // 64              # error.rs's trajectory_capacity: steps + 1 ≤ isize::MAX / 64
 BR_ORDER = (1.9, 2.1)
@@ -3194,7 +3199,49 @@ def _br_c0(a):
     return x_div(cr_ln(x_div(c0, a[3])), a[2])
 
 
+_BR_GAS = []                                 # kimiya 1.2.0's GAS_CONSTANT, read by check_bridge
+
+
+def _br_kimiya_gas(root):
+    """GAS_CONSTANT's literal in kimiya 1.2.0's element.rs, and a check that the three functions read as modelled."""
+    spec = root / "rust-old" / "spec" / "kimiya-1.2.0" / "src"
+    gas = None
+    for line in (spec / "element.rs").read_text(encoding="utf-8").split("\n"):
+        if line.startswith("pub const GAS_CONSTANT: f64 = "):
+            gas = float(line.split("=", 1)[1].strip().rstrip(";"))
+    kin = (spec / "kinetics.rs").read_text(encoding="utf-8")
+    sol = (spec / "solution.rs").read_text(encoding="utf-8")
+    if "(-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp()" not in kin or \
+            "std::f64::consts::LN_2 / rate_constant" not in kin or "-h_molar.log10()" not in sol:
+        raise ValueError("kimiya 1.2.0's source reads otherwise than this model")
+    return gas
+
+
+def _br_arrhenius(ea, t):
+    """kimiya 1.2.0's arrhenius_rate(1.0, ea, t): t positive and finite, then ea finite (pre-exponential 1 is)."""
+    _pos(t)
+    _fin(ea)
+    return x_mul(1.0, cr_exp(x_div(x_neg(ea), x_mul(_BR_GAS[0], t))))
+
+
 def _br_eval(fn, a):
+    if fn == "arrhenius_growth_modifier":
+        ea, t, t_ref = a
+        _pos(t, t_ref)
+        k_t = _br_arrhenius(ea, t)
+        k_ref = _br_arrhenius(ea, t_ref)
+        if _rs_key(k_ref) <= 0:
+            return 0.0
+        return x_div(k_t, k_ref)
+    if fn == "h_concentration_to_growth_modifier":
+        _pos(a[0])
+        return _gr_eval("cardinal_ph", [x_neg(cr_log10(a[0]))] + list(a[1:]))
+    if fn == "temperature_adjusted_michaelis_menten":
+        s_, v_ref, k_m = a[:3]
+        return _mb_eval("michaelis_menten", [s_, x_mul(v_ref, _br_eval("arrhenius_growth_modifier", a[3:])), k_m])
+    if fn == "chemical_half_life_to_pk":
+        _pos(a[0])
+        return _pk_eval("elimination_rate", [x_div(_PK_LN2, a[0])])
     if fn in ("time_above_mic", "regrowth_time"):
         v = _br_c0(a)
         return v if v is not None else (0.0 if fn == "time_above_mic" else "n:")
@@ -3306,6 +3353,22 @@ def _br_same(o, w):
     if isinstance(w, str):
         return o == w
     return o.startswith("f:") and len(o) == 18 and same_f(o, w)
+
+
+def check_bridge_kimiya(root, rows):
+    """bridge_kimiya.tsv (M7 part 2): the four kimiya bridges against this file's own kimiya 1.2.0."""
+    _BR_GAS[:] = [_br_kimiya_gas(root)]
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        try:
+            ok = len(outs) == 1 and _br_same(outs[0], _br_eval(fn.split("::", 1)[1], [fbits(tok_f(x)) for x in ins]))
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED bridge_kimiya: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    return bad
 
 
 def check_bridge(root, rows):
@@ -3429,6 +3492,8 @@ def main(argv):
             bad += check_stochastic(root, rows)
         if name == "bridge":
             bad += check_bridge(root, rows)
+        if name == "bridge_kimiya":
+            bad += check_bridge_kimiya(root, rows)
         if name in closed_forms.MODULES:
             print(f"  {name}: closed forms against their exact formulas (ADR 006, c = e / (1 + κ + A)):")
             bad += closed_forms.check(name, rows)

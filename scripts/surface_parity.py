@@ -19,9 +19,9 @@ the name the port's rules (P8, the written `jvn_` prefix) give:
 Where the rules give no single name, MAPPED lists the names that carry the item, and they are checked too: there are
 no exemptions (`stdlib <file> <decl>` names a declaration of the vendored stdlib, lib/<file>.cyr). Every file under
 rust-old/src is PORTED, SCHEDULED (its milestone not yet come; counted) or WIRING (module declarations, which Cyrius's
-flat namespace and the [lib] module lists replace); a PORTED module's `pub fn` behind a `#[cfg(feature = …)]` in
-SCHEDULED_FEATURES is counted under that feature's milestone (bridge.rs's kimiya bridges, M7 part 2). The crate-private modules (`rng`, `lp`) have no public item; their
-functions are checked by the golden corpus and the Rust-test ledger. Exits 1 on a missing name, an unaccounted file or
+flat namespace and the [lib] module lists replace); a `pub fn` behind a `#[cfg(feature = …)]` must be defined in that
+feature's profile file (FEATURE_FILES) and in no file of `[lib]` (bridge.rs's kimiya bridges, M7 part 2). The
+crate-private modules (`rng`, `lp`) have no public item; their functions are checked by the golden corpus and the Rust-test ledger. Exits 1 on a missing name, an unaccounted file or
 a MAPPED entry that names no Rust item.
 """
 import re
@@ -35,9 +35,9 @@ PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "
           "resistance", "stochastic", "bridge"]
 # The rest, with their milestone (port plan §3.1).
 SCHEDULED = {}
-# A Rust feature whose items port after the rest of their module, with its milestone: bridge.rs's four
-# `#[cfg(feature = "kimiya")]` functions are src/bridge_kimiya.cyr, the [lib.kimiya] bundle's (P7). Counted, not missing.
-SCHEDULED_FEATURES = {"kimiya": "M7 part 2"}
+# A Rust feature's items and the profile file that carries them (P7): bridge.rs's four `#[cfg(feature = "kimiya")]`
+# functions must be defined in src/bridge_kimiya.cyr — the [lib.kimiya] bundle's addition — and in no file of [lib].
+FEATURE_FILES = {"kimiya": "src/bridge_kimiya.cyr"}
 WIRING = {
     "lib": "module declarations, the `pub use` re-export and the features: the [lib] / [lib.kimiya] lists",
 }
@@ -161,7 +161,8 @@ cyr = "\n".join(p.read_text() for p in sorted((root / "src").glob("*.cyr")))
 
 
 def feature_gated(module):
-    """{fn name: feature} of the `pub fn`s right after a `#[cfg(feature = "<feature>")]` (attributes between allowed)."""
+    """{fn name: feature} of the `pub fn`s right after a `#[cfg(feature = "<feature>")]` (attributes between
+    allowed)."""
     out, feature = {}, None
     for line in rust_source(module).splitlines():
         s = line.strip()
@@ -227,17 +228,28 @@ def variant_defined(spec, enum="JvnError"):
     return m is not None and re.search(rf"\b{name}\s*=", m.group(1)) is not None
 
 
+lib_files = re.search(r"^\[lib\]\nmodules = \[(.*?)\]", (root / "cyrius.cyml").read_text(), re.M | re.S).group(1)
+lib_cyr = "\n".join((root / f).read_text() for f in re.findall(r'"([^"]+)"', lib_files))
 missing = 0
 seen_mapped = set()
-later = {}
+gated_seen = {}
 for module in PORTED:
     items = rust_items(module)
     gated = feature_gated(module)
     found = 0
     for label, kind, ty, name in items:
         key = f"{module}::{label}"
-        if kind == "fn" and gated.get(name) in SCHEDULED_FEATURES:
-            later.setdefault((module, gated[name]), []).append(name)
+        if kind == "fn" and name in gated:
+            feature = gated[name]
+            home = (root / FEATURE_FILES[feature]).read_text() if feature in FEATURE_FILES else ""
+            where = [] if re.search(rf"^fn jvn_{name}\(", home, re.M) else [f"not in {FEATURE_FILES.get(feature)}"]
+            where += [f"in [lib]"] if re.search(rf"^fn jvn_{name}\(", lib_cyr, re.M) else []
+            if where:
+                missing += 1
+                print(f"MISSING  {key} (feature `{feature}`): fn jvn_{name} " + ", ".join(where))
+            else:
+                found += 1
+                gated_seen.setdefault((module, feature), []).append(name)
             continue
         names = MAPPED.get(key)
         if names is not None:
@@ -254,9 +266,7 @@ for module in PORTED:
             print(f"MISSING  {key}: {', '.join(absent)}")
         else:
             found += 1
-    n_later = sum(len(v) for (m, _), v in later.items() if m == module)
-    print(f"{module:<20} {found}/{len(items) - n_later} Rust public items have their Cyrius names"
-          + (f" (and {n_later} behind a feature, below)" if n_later else ""))
+    print(f"{module:<20} {found}/{len(items)} Rust public items have their Cyrius names")
 for key in MAPPED:
     module, label = key.split("::", 1)
     if key in seen_mapped:
@@ -278,8 +288,8 @@ for module in SCHEDULED:
 print(f"{'constants':<20} {consts} public scalar constants of the scheduled modules have their Cyrius names")
 for module, ms in SCHEDULED.items():
     print(f"{module:<20} {len(rust_items(module))} Rust public items, scheduled for {ms}")
-for (module, feature), names in sorted(later.items()):
-    print(f"{module:<20} {len(names)} behind feature `{feature}`, scheduled for {SCHEDULED_FEATURES[feature]}: "
+for (module, feature), names in sorted(gated_seen.items()):
+    print(f"{module:<20} {len(names)} behind feature `{feature}`, in {FEATURE_FILES[feature]} only: "
           + ", ".join(names))
 known = set(PORTED) | set(SCHEDULED) | set(WIRING)
 for path in sorted((root / "rust-old/src").rglob("*.rs")):

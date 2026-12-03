@@ -19,6 +19,8 @@
 #   builtin, floor and abs on the builtins; class C (exp, exp_m1, ln, ln_1p, powf) on src/mathx.cyr's vendored
 #   correctly rounded primitives, gated at 0 ulp. The stdlib's f64_exp and f64_ln stay as ungated shadow lines, the
 #   baseline of port-parity.md §2b.
+# Each module since joins with its milestone. This harness is [lib]'s: bridge_kimiya (M7 part 2) is
+# tests/parity_kimiya.tcyr's, which links kimiya (`_par_skip`).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
@@ -3068,10 +3070,11 @@ fn _par_module_done(mp, ml) {
     return 0;
 }
 
-# jivanu has one harness: no module is skipped.
+# bridge_kimiya's rows are tests/parity_kimiya.tcyr's: that harness links kimiya ([lib.kimiya], M7 part 2), this one is
+# [lib]'s.
 #must_use
 fn _par_skip(mp, ml): i64 {
-    return 0;
+    return _par_eq(mp, ml, "bridge_kimiya");
 }
 
 alloc_init();

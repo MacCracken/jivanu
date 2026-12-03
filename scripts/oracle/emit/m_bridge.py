@@ -1,5 +1,5 @@
-"""tests/golden/bridge.tsv and src/bridge_data.cyr: bridge.rs's bridges (M7 part 1; the four kimiya bridges at part 2),
-read from rust-old's text.
+"""tests/golden/bridge.tsv and src/bridge_data.cyr: bridge.rs's bridges (M7 part 1), read from rust-old's text. The
+four kimiya bridges are emit/m_bridge_kimiya.py's (tests/golden/bridge_kimiya.tsv, M7 part 2).
 
 Rows (model written here: Rust's expressions in its grouping on Python's binary64 operators, exp and ln correctly
 rounded from MPFR, `max` with Rust's NaN rule; what bridge.rs calls is its module's model, imported):

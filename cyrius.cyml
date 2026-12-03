@@ -83,9 +83,10 @@ modules = [
     "src/bridge.cyr",
 ]
 
-# The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
-# consumer that also resolves kimiya (`cyrius deps --features chemistry`). Until M7 it is [lib]'s list, so the bundle
-# and its name exist from the start. Never two bundles defining one name differently (P6): this one only adds.
+# The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, since M7 part 2),
+# for a consumer that also resolves kimiya (`cyrius deps --features chemistry`), whose arrhenius_rate,
+# ph_from_h_concentration and half_life_first_order it calls. Never two bundles defining one name differently (P6):
+# this one only adds.
 [lib.kimiya]
 modules = [
     "src/constants.cyr",
@@ -119,6 +120,7 @@ modules = [
     "src/stochastic.cyr",
     "src/bridge_data.cyr",
     "src/bridge.cyr",
+    "src/bridge_kimiya.cyr",
 ]
 
 [test]

@@ -135,7 +135,8 @@ jobs:
       fail-fast: false
       matrix:
         # The whole suite on x86_64 ELF, plain and bounds-checked; then the parity replay on the other two targets:
-        # the same inputs must give the same bits everywhere.
+        # the same inputs must give the same bits everywhere. Two harnesses: [lib]'s (tests/parity.tcyr) and the one
+        # linking kimiya for [lib.kimiya]'s bridges (tests/parity_kimiya.tcyr, M7 part 2).
         include:
           - mode: plain
             flags: ''
@@ -145,10 +146,10 @@ jobs:
             files: ''
           - mode: aarch64 parity, qemu
             flags: '--aarch64'
-            files: tests/parity.tcyr
+            files: tests/parity.tcyr tests/parity_kimiya.tcyr
           - mode: PE parity, wine
             flags: '--win'
-            files: tests/parity.tcyr
+            files: tests/parity.tcyr tests/parity_kimiya.tcyr
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4 (pinned — the release-integrity hardening item)
 
@@ -183,7 +184,10 @@ jobs:
             echo "::error::cyrius test ${{ matrix.flags }} printed the warnings above; it must be warning-free"
             exit 1
           fi
-          grep -qE 'parity summary: .* 0 failing' "$RUNNER_TEMP/test.log" || { echo "::error::no clean parity summary"; exit 1; }
+          # One summary per harness (parity.tcyr, parity_kimiya.tcyr), each with no failing module.
+          n=$(grep -cE 'parity summary' "$RUNNER_TEMP/test.log")
+          bad=$(grep -E 'parity summary' "$RUNNER_TEMP/test.log" | grep -vcE ' 0 failing')
+          [ "$n" -eq 2 ] && [ "$bad" -eq 0 ] || { echo "::error::not two clean parity summaries"; exit 1; }
 
   probes:
     # The M0 step 9 probes (scripts/probes/run.sh --gate): u64 streams on three targets, the simplex against exact
