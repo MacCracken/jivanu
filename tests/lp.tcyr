@@ -1,0 +1,557 @@
+# lp.tcyr — lp.rs's tests, ported (M3 part 1; scripts/rust_test_ledger.py tracks each).
+#
+# All 7 of lp.rs's tests, with the same problems and tolerances (every stack array zeroed first, as Rust's vectors
+# are). test_random_lps_match_vertex_enumeration keeps its helpers as lp.rs writes them: the same 400 problems from the
+# LCG seeded 2026 (`lo + (u·(hi − lo + 1)) as i32`), the rank test that skips rank-deficient rows, Gaussian elimination
+# pivoting on the last largest |a| (`max_by` with `total_cmp`), and brute-force vertex enumeration within 1e-7 of the
+# bounds. The golden rows (tests/golden/lp.tsv) hold 1,103 problems bit for bit besides.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+include "src/lp.cyr"
+
+# maximize on the default allocator with no extra constraint: the outcome, or -1 on an error; the solution into out.
+fn solve(rows, m, row_len, rhs, lower, upper, n, c, out): i64 {
+    var g: f64[1];
+    zero(&g, 1);
+    var t, v = _jvn_lp_maximize_a(default_alloc(), rows, m, row_len, rhs, m, lower, n, upper, n, c, n, &g, 0, 0.0, 0,
+        out);
+    if (is_ok(t) == 0) { return 0 - 1; }
+    return v;
+}
+
+# Zeroes n f64 at p (a stack array starts with whatever the stack held).
+fn zero(p: *f64, n) {
+    var i = 0;
+    while (i < n) {
+        p[i] = 0.0;
+        i = i + 1;
+    }
+    return 0;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# rust src/lp.rs: test_textbook_lp
+fn test_textbook_lp() {
+    test_group("lp: the textbook LP");
+    var rows: f64[3];
+    zero(&rows, 3);
+    rows[0] = 3.0;
+    rows[1] = 2.0;
+    rows[2] = 1.0;
+    var rhs: f64[1];
+    zero(&rhs, 1);
+    rhs[0] = 18.0;
+    var lo: f64[3];
+    zero(&lo, 3);
+    var hi: f64[3];
+    zero(&hi, 3);
+    hi[0] = 4.0;
+    hi[1] = 6.0;
+    hi[2] = 0x7FF0000000000000;
+    var c: f64[3];
+    zero(&c, 3);
+    c[0] = 3.0;
+    c[1] = 5.0;
+    var v: f64[3];
+    zero(&v, 3);
+    assert_eq(solve(&rows, 1, 3, &rhs, &lo, &hi, 3, &c, &v), _JVN_LP_OPTIMAL, "optimal");
+    assert_eq(near(v[0], 2.0, 0.000000001), 1, "x = 2");
+    assert_eq(near(v[1], 6.0, 0.000000001), 1, "y = 6");
+    return 0;
+}
+
+# rust src/lp.rs: test_free_and_reflected_variables
+fn test_free_and_reflected_variables() {
+    test_group("lp: free and reflected variables");
+    var rows: f64[2];
+    zero(&rows, 2);
+    rows[0] = -1.0;
+    rows[1] = 1.0;
+    var rhs: f64[1];
+    zero(&rhs, 1);
+    var lo: f64[2];
+    zero(&lo, 2);
+    var hi: f64[2];
+    zero(&hi, 2);
+    lo[0] = 0xFFF0000000000000;
+    lo[1] = 0xFFF0000000000000;
+    hi[0] = 3.0;
+    hi[1] = 0x7FF0000000000000;
+    var c: f64[2];
+    zero(&c, 2);
+    c[1] = 1.0;
+    var v: f64[2];
+    zero(&v, 2);
+    assert_eq(solve(&rows, 1, 2, &rhs, &lo, &hi, 2, &c, &v), _JVN_LP_OPTIMAL, "max y is optimal");
+    assert_eq(near(v[1], 3.0, 0.000000001), 1, "y = 3");
+    c[1] = -1.0;
+    assert_eq(solve(&rows, 1, 2, &rhs, &lo, &hi, 2, &c, &v), _JVN_LP_UNBOUNDED, "min y is unbounded");
+    return 0;
+}
+
+# rust src/lp.rs: test_infeasible
+fn test_infeasible() {
+    test_group("lp: infeasible");
+    var rows: f64[2];
+    zero(&rows, 2);
+    rows[0] = 1.0;
+    rows[1] = 1.0;
+    var rhs: f64[1];
+    zero(&rhs, 1);
+    rhs[0] = 10.0;
+    var lo: f64[2];
+    zero(&lo, 2);
+    var hi: f64[2];
+    zero(&hi, 2);
+    hi[0] = 2.0;
+    hi[1] = 2.0;
+    var c: f64[2];
+    zero(&c, 2);
+    c[0] = 1.0;
+    var v: f64[2];
+    zero(&v, 2);
+    assert_eq(solve(&rows, 1, 2, &rhs, &lo, &hi, 2, &c, &v), _JVN_LP_INFEASIBLE, "x + y = 10 within [0, 2]^2");
+    return 0;
+}
+
+# rust src/lp.rs: test_extra_ge_constraint
+fn test_extra_ge_constraint() {
+    test_group("lp: the extra >= constraint");
+    var rows: f64[2];
+    zero(&rows, 2);
+    rows[0] = 1.0;
+    rows[1] = 1.0;
+    var rhs: f64[1];
+    zero(&rhs, 1);
+    rhs[0] = 4.0;
+    var lo: f64[2];
+    zero(&lo, 2);
+    var hi: f64[2];
+    zero(&hi, 2);
+    hi[0] = 10.0;
+    hi[1] = 4.0;
+    var c: f64[2];
+    zero(&c, 2);
+    c[0] = -1.0;
+    var g: f64[2];
+    zero(&g, 2);
+    g[0] = 1.0;
+    var v: f64[2];
+    zero(&v, 2);
+    var t, r = _jvn_lp_maximize_a(default_alloc(), &rows, 1, 2, &rhs, 1, &lo, 2, &hi, 2, &c, 2, &g, 2, 1.5, 1, &v);
+    assert(is_ok(t) == 1 && r == _JVN_LP_OPTIMAL, "optimal");
+    assert_eq(near(v[0], 1.5, 0.000000001), 1, "x = 1.5");
+    return 0;
+}
+
+# rust src/lp.rs: test_redundant_rows
+fn test_redundant_rows() {
+    test_group("lp: redundant rows");
+    var rows: f64[4];
+    zero(&rows, 4);
+    rows[0] = 1.0;
+    rows[1] = -1.0;
+    rows[2] = 2.0;
+    rows[3] = -2.0;
+    var rhs: f64[2];
+    zero(&rhs, 2);
+    var lo: f64[2];
+    zero(&lo, 2);
+    var hi: f64[2];
+    zero(&hi, 2);
+    hi[0] = 5.0;
+    hi[1] = 7.0;
+    var c: f64[2];
+    zero(&c, 2);
+    c[0] = 1.0;
+    c[1] = 1.0;
+    var v: f64[2];
+    zero(&v, 2);
+    assert_eq(solve(&rows, 2, 2, &rhs, &lo, &hi, 2, &c, &v), _JVN_LP_OPTIMAL, "optimal");
+    assert_eq(near(v[0], 5.0, 0.000000001), 1, "x = 5");
+    assert_eq(near(v[1], 5.0, 0.000000001), 1, "y = 5");
+    return 0;
+}
+
+# rust src/lp.rs: test_invalid_bounds_rejected
+fn test_invalid_bounds_rejected() {
+    test_group("lp: invalid bounds");
+    var rows: f64[1];
+    zero(&rows, 1);
+    var lo: f64[1];
+    zero(&lo, 1);
+    var hi: f64[1];
+    zero(&hi, 1);
+    var c: f64[1];
+    zero(&c, 1);
+    var v: f64[1];
+    zero(&v, 1);
+    lo[0] = 1.0;
+    c[0] = 1.0;
+    assert_eq(solve(&rows, 0, 1, &rows, &lo, &hi, 1, &c, &v), 0 - 1, "lower > upper");
+    var z: f64 = 0.0;
+    var nan: f64 = z / z;
+    lo[0] = nan;
+    assert_eq(solve(&rows, 0, 1, &rows, &lo, &hi, 1, &c, &v), 0 - 1, "a NaN bound");
+    return 0;
+}
+
+# lp.rs's int: lo + (u · (hi − lo + 1)) as i32, u the LCG's next uniform (the product is non-negative: the cast floors).
+fn draw(rng: *JvnLcg, lo, hi): i64 {
+    var u: f64 = _jvn_lcg_next_f64(rng);
+    var span: f64 = f64_from(hi - lo + 1);
+    var x: f64 = u * span;
+    return lo + _jvn_f64_to_u64(x);
+}
+
+# lp.rs's rank: Gaussian elimination with the first |a| > 1e-12 as pivot, on a copy of the m × n rows.
+fn rank(rows: *f64, m, n): i64 {
+    var a: f64[64];
+    zero(&a, 64);
+    var i = 0;
+    while (i < m * n) {
+        a[i] = rows[i];
+        i = i + 1;
+    }
+    var r = 0;
+    var col = 0;
+    while (col < n) {
+        var piv = 0 - 1;
+        i = r;
+        while (i < m && piv < 0) {
+            var av: f64 = f64_abs(a[i * n + col]);
+            if (av > 0.000000000001) { piv = i; }
+            i = i + 1;
+        }
+        if (piv >= 0) {
+            var k = 0;
+            while (k < n) {
+                var tmp: f64 = a[r * n + k];
+                a[r * n + k] = a[piv * n + k];
+                a[piv * n + k] = tmp;
+                k = k + 1;
+            }
+            i = 0;
+            while (i < m) {
+                if (i != r) {
+                    var f: f64 = a[i * n + col] / a[r * n + col];
+                    k = 0;
+                    while (k < n) {
+                        var fa: f64 = f * a[r * n + k];
+                        var na: f64 = a[i * n + k] - fa;
+                        a[i * n + k] = na;
+                        k = k + 1;
+                    }
+                }
+                i = i + 1;
+            }
+            r = r + 1;
+        }
+        col = col + 1;
+    }
+    return r;
+}
+
+# lp.rs's solve_dense on the n × n system a x = b (both changed): the solution into x and 1, or 0 when a pivot's |a| is
+# below 1e-12. The pivot is the last row of the largest |a| (`max_by`).
+fn solve_dense(a: *f64, b: *f64, n, x: *f64): i64 {
+    var col = 0;
+    while (col < n) {
+        var piv = col;
+        var i = col + 1;
+        while (i < n) {
+            var ai: f64 = f64_abs(a[i * n + col]);
+            var ap: f64 = f64_abs(a[piv * n + col]);
+            if (ai >= ap) { piv = i; }
+            i = i + 1;
+        }
+        var apiv: f64 = f64_abs(a[piv * n + col]);
+        if (apiv < 0.000000000001) { return 0; }
+        var k = 0;
+        while (k < n) {
+            var tmp: f64 = a[col * n + k];
+            a[col * n + k] = a[piv * n + k];
+            a[piv * n + k] = tmp;
+            k = k + 1;
+        }
+        var tb: f64 = b[col];
+        b[col] = b[piv];
+        b[piv] = tb;
+        var row = 0;
+        while (row < n) {
+            if (row != col) {
+                var f: f64 = a[row * n + col] / a[col * n + col];
+                k = col;
+                while (k < n) {
+                    var fa: f64 = f * a[col * n + k];
+                    var na: f64 = a[row * n + k] - fa;
+                    a[row * n + k] = na;
+                    k = k + 1;
+                }
+                var fb: f64 = f * b[col];
+                var nb: f64 = b[row] - fb;
+                b[row] = nb;
+            }
+            row = row + 1;
+        }
+        col = col + 1;
+    }
+    var q = 0;
+    while (q < n) {
+        x[q] = b[q] / a[q * n + q];
+        q = q + 1;
+    }
+    return 1;
+}
+
+# lp.rs's brute_force_max: the best c·v over every vertex of {A v = b, lb <= v <= ub} (all bounds finite), into *best:
+# 1, or 0 when there is none.
+fn brute_force_max(rows: *f64, rhs: *f64, lb: *f64, ub: *f64, c: *f64, n, m, best: *f64): i64 {
+    var found = 0;
+    var z: f64 = 0.0;
+    var mask = 0;
+    while (mask < (1 << n)) {
+        var bits = 0;
+        var j = 0;
+        while (j < n) {
+            bits = bits + ((mask >> j) & 1);
+            j = j + 1;
+        }
+        if (bits == m) {
+            var basic: i64[8];
+            var nonbasic: i64[8];
+            var nb = 0;
+            var nn = 0;
+            j = 0;
+            while (j < n) {
+                if (((mask >> j) & 1) == 1) {
+                    basic[nb] = j;
+                    nb = nb + 1;
+                } else {
+                    nonbasic[nn] = j;
+                    nn = nn + 1;
+                }
+                j = j + 1;
+            }
+            var choice = 0;
+            while (choice < (1 << nn)) {
+                var v: f64[8];
+                zero(&v, 8);
+                var k = 0;
+                while (k < nn) {
+                    var jj = nonbasic[k];
+                    if (((choice >> k) & 1) == 1) { v[jj] = ub[jj]; } else { v[jj] = lb[jj]; }
+                    k = k + 1;
+                }
+                var a: f64[16];
+                zero(&a, 16);
+                var b: f64[4];
+                zero(&b, 4);
+                var i = 0;
+                while (i < m) {
+                    var q = 0;
+                    while (q < m) {
+                        a[i * m + q] = rows[i * n + basic[q]];
+                        q = q + 1;
+                    }
+                    var s: f64 = -z;
+                    k = 0;
+                    while (k < nn) {
+                        var jn = nonbasic[k];
+                        var term: f64 = rows[i * n + jn] * v[jn];
+                        s = s + term;
+                        k = k + 1;
+                    }
+                    b[i] = rhs[i] - s;
+                    i = i + 1;
+                }
+                var sol: f64[4];
+                zero(&sol, 4);
+                var ok = 1;
+                if (m > 0) { ok = solve_dense(&a, &b, m, &sol); }
+                if (ok == 1) {
+                    var q2 = 0;
+                    while (q2 < m) {
+                        v[basic[q2]] = sol[q2];
+                        q2 = q2 + 1;
+                    }
+                    var inside = 1;
+                    j = 0;
+                    while (j < n) {
+                        var lo1: f64 = lb[j] - 0.0000001;
+                        var hi1: f64 = ub[j] + 0.0000001;
+                        if (v[j] < lo1 || v[j] > hi1) { inside = 0; }
+                        j = j + 1;
+                    }
+                    if (inside == 1) {
+                        var obj: f64 = -z;
+                        j = 0;
+                        while (j < n) {
+                            var vc: f64 = v[j] * c[j];
+                            obj = obj + vc;
+                            j = j + 1;
+                        }
+                        if (found == 0) {
+                            best[0] = obj;
+                            found = 1;
+                        } else {
+                            best[0] = _jvn_max(best[0], obj);
+                        }
+                    }
+                }
+                choice = choice + 1;
+            }
+        }
+        mask = mask + 1;
+    }
+    return found;
+}
+
+# rust src/lp.rs: test_random_lps_match_vertex_enumeration
+fn test_random_lps_match_vertex_enumeration() {
+    test_group("lp: 400 random LPs against vertex enumeration");
+    var rng: JvnLcg;
+    _jvn_lcg_init(&rng, 2026);
+    var z: f64 = 0.0;
+    var checked = 0;
+    var bad = 0;
+    var it = 0;
+    while (it < 400) {
+        var n = draw(&rng, 2, 6);
+        var mm = n - 1;
+        if (mm > 3) { mm = 3; }
+        var m = draw(&rng, 0, mm);
+        var rows: f64[24];
+        zero(&rows, 24);
+        var i = 0;
+        while (i < m * n) {
+            rows[i] = f64_from(draw(&rng, 0 - 2, 2));
+            i = i + 1;
+        }
+        var lb: f64[6];
+        zero(&lb, 6);
+        var ub: f64[6];
+        zero(&ub, 6);
+        var j = 0;
+        while (j < n) {
+            lb[j] = f64_from(draw(&rng, 0 - 3, 1));
+            j = j + 1;
+        }
+        j = 0;
+        while (j < n) {
+            var w: f64 = f64_from(draw(&rng, 0, 4));
+            ub[j] = lb[j] + w;
+            j = j + 1;
+        }
+        var rhs: f64[4];
+        zero(&rhs, 4);
+        if (draw(&rng, 0, 1) == 0) {
+            var p: f64[6];
+            zero(&p, 6);
+            j = 0;
+            while (j < n) {
+                var k2: f64 = f64_from(draw(&rng, 0, 2));
+                var half: f64 = k2 * 0.5;
+                var width: f64 = ub[j] - lb[j];
+                var hw: f64 = half * width;
+                p[j] = hw + lb[j];
+                j = j + 1;
+            }
+            i = 0;
+            while (i < m) {
+                var s: f64 = -z;
+                j = 0;
+                while (j < n) {
+                    var ax: f64 = rows[i * n + j] * p[j];
+                    s = s + ax;
+                    j = j + 1;
+                }
+                rhs[i] = s;
+                i = i + 1;
+            }
+        } else {
+            i = 0;
+            while (i < m) {
+                rhs[i] = f64_from(draw(&rng, 0 - 4, 4));
+                i = i + 1;
+            }
+        }
+        var c: f64[6];
+        zero(&c, 6);
+        j = 0;
+        while (j < n) {
+            c[j] = f64_from(draw(&rng, 0 - 3, 3));
+            j = j + 1;
+        }
+        if (rank(&rows, m, n) == m) {
+            var v: f64[6];
+            zero(&v, 6);
+            var best: f64[1];
+            zero(&best, 1);
+            var has = brute_force_max(&rows, &rhs, &lb, &ub, &c, n, m, &best);
+            var res = solve(&rows, m, n, &rhs, &lb, &ub, n, &c, &v);
+            if (res == _JVN_LP_OPTIMAL && has == 1) {
+                var obj: f64 = -z;
+                j = 0;
+                while (j < n) {
+                    var vc: f64 = v[j] * c[j];
+                    obj = obj + vc;
+                    j = j + 1;
+                }
+                if (near(obj, best[0], 0.000001) == 0) { bad = bad + 1; }
+                i = 0;
+                while (i < m) {
+                    var lhs: f64 = -z;
+                    j = 0;
+                    while (j < n) {
+                        var av: f64 = rows[i * n + j] * v[j];
+                        lhs = lhs + av;
+                        j = j + 1;
+                    }
+                    if (near(lhs, rhs[i], 0.000001) == 0) { bad = bad + 1; }
+                    i = i + 1;
+                }
+                checked = checked + 1;
+            } elif (res == _JVN_LP_INFEASIBLE && has == 0) {
+                checked = checked + 0;
+            } else {
+                bad = bad + 1;
+            }
+        }
+        it = it + 1;
+    }
+    assert_eq(bad, 0, "every optimum within 1e-6 of the best vertex, every infeasibility confirmed");
+    assert(checked > 100, "more than 100 feasible cases");
+    return 0;
+}
+
+# Every test.
+fn main() {
+    alloc_init();
+    test_textbook_lp();
+    test_free_and_reflected_variables();
+    test_infeasible();
+    test_extra_ge_constraint();
+    test_redundant_rows();
+    test_invalid_bounds_rejected();
+    test_random_lps_match_vertex_enumeration();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

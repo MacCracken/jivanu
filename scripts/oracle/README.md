@@ -26,6 +26,7 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
 | constants | `rustsrc.py`'s reader of `rust-old/src` | its own reader, with its own completeness count |
 | JSON (serde_json's text and decisions) | `model_json.py`: Python's `repr` digits, `json.dumps`, the `json` module with serde's rules (rasayan's model) | `check_json.py`: shortest digits by exact-fraction search, a byte-level escaper, a hand-written RFC 8259 parser, decimal → binary64 by fractions; the reader-limit notes re-derived |
 | growth's closed forms | `model_growth.py`: Python's binary64 operators, exp and ln from MPFR | each + − × ÷ an exact rational rounded once (IEEE's zero, infinity and NaN rules written out), the decimal exp and ln, growth.rs's formulas transcribed again |
+| the simplex (lp.rs) | `model_lp.py`, lp.rs in binary64 | a second transcription (row lists, its own loops), and `exact_lp.py` for the status and ADR 006's bounds |
 | classes | as emitted | fixed per function: a row's class may not be widened |
 
 Neither imports the other's models; they share only the token codec (`golden.py`). A mutation test (an `exp` output
@@ -58,6 +59,7 @@ or an incorrect library.
 | `tests/golden/growth.tsv` | 5,671 | M2 parts 1a–1b: growth.rs's 16 closed-form functions (200 seeded points each, every special value per argument, the branch edges; 73 multi-species cases), competition_outcome, competition_step and n_strain_competition_step with their `[hisab]` RK4 rows, gillespie_birth_death (68 runs, 5,300 events), the enums' values and the four types' JSON (`emit/m_growth.py`, `model_growth.py`); classes C 1,155, B 3,744, A 772 |
 | `tests/golden/biofilm.tsv` | 754 | M2 part 2: biofilm.rs's quorum_sensing (A), diffusion_through_matrix and attachment_rate (B), over 200 seeded points each, every special value per argument and the edges; BiofilmStage's values and JSON (`emit/m_biofilm.py`, its model written there) |
 | `tests/golden/taxonomy.tsv` | 619 | M2 part 3: every taxonomy predicate on every variant and on all 120 MicrobialProfiles (read from the source's `matches!` by both models), the enums' values, and the JSON of the four enums and the profile (`emit/m_taxonomy.py`), class A |
+| `tests/golden/lp.tsv` | 1,103 | M3 part 1: lp.rs's simplex on probe 3's six families (`lp_grids.py`) and every edge (`emit/m_lp.py`, `model_lp.py`), class B; `validate.py` checks each with a second transcription and against exact rationals (ADR 006's FBA bounds) |
 | `src/constants.cyr` (committed) | 5 | the generated constants (`_JVN_<MODULE>_<NAME>`) |
 | `src/genetics_data.cyr` (committed) | 50 items | the genetics enums with their serde names, the amino-acid columns, the codon table, the one-letter lookup |
 | `src/growth_data.cyr` (committed) | 2 enums, 3 field lists | growth.rs's GrowthPhase and CompetitionOutcome as `enum` blocks with their serde names, and the three structs' field names |

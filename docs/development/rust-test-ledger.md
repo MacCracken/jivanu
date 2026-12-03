@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 109 ported; 67 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 116 ported; 60 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -17,7 +17,7 @@
 | `src/error.rs` | 7 | 7 | 0 | — |
 | `src/genetics.rs` | 59 | 0 | 0 | 59 (M4) |
 | `src/growth.rs` | 64 | 64 | 0 | — |
-| `src/lp.rs` | 7 | 0 | 0 | 7 (M3) |
+| `src/lp.rs` | 7 | 7 | 0 | — |
 | `src/metabolism.rs` | 52 | 0 | 0 | 52 (M3) |
 | `src/pharmacokinetics.rs` | 29 | 0 | 0 | 29 (M5) |
 | `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
@@ -26,7 +26,7 @@
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
 | `tests/integration.rs` | 22 | 7 | 0 | 4 (M3), 4 (M4), 7 (M5) |
 | `tests/validation.rs` | 18 | 2 | 0 | 4 (M3), 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **109** | **0** | |
+| **Total** | **393** | **116** | **0** | |
 
 ## Where each is ported
 
@@ -111,6 +111,13 @@
 | `src/growth.rs` `test_tilman_r_star` | `tests/growth.tcyr` `test_tilman_r_star` |
 | `src/growth.rs` `test_tilman_r_star_washout` | `tests/growth.tcyr` `test_tilman_r_star_washout` |
 | `src/growth.rs` `test_two_strain_state_serde_roundtrip` | `tests/growth.tcyr` `test_two_strain_state_serde_roundtrip` |
+| `src/lp.rs` `test_extra_ge_constraint` | `tests/lp.tcyr` `test_extra_ge_constraint` |
+| `src/lp.rs` `test_free_and_reflected_variables` | `tests/lp.tcyr` `test_free_and_reflected_variables` |
+| `src/lp.rs` `test_infeasible` | `tests/lp.tcyr` `test_infeasible` |
+| `src/lp.rs` `test_invalid_bounds_rejected` | `tests/lp.tcyr` `test_invalid_bounds_rejected` |
+| `src/lp.rs` `test_random_lps_match_vertex_enumeration` | `tests/lp.tcyr` `test_random_lps_match_vertex_enumeration` |
+| `src/lp.rs` `test_redundant_rows` | `tests/lp.tcyr` `test_redundant_rows` |
+| `src/lp.rs` `test_textbook_lp` | `tests/lp.tcyr` `test_textbook_lp` |
 | `src/rng.rs` `test_ln_factorial_matches_direct_sum` | `tests/rng.tcyr` `test_ln_factorial_matches_direct_sum` |
 | `src/rng.rs` `test_matches_original_inline_generator` | `tests/rng.tcyr` `test_matches_original_inline_generator` |
 | `src/rng.rs` `test_poisson_large_lambda_not_capped` | `tests/rng.tcyr` `test_poisson_large_lambda_not_capped` |

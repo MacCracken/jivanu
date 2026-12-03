@@ -30,10 +30,10 @@ from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 
 # The modules whose milestone has come.
-PORTED = ["error", "rng", "growth", "biofilm", "taxonomy"]
+PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp"]
 # The rest, with their milestone (port plan §3.1).
 SCHEDULED = {
-    "lp": "M3", "metabolism": "M3",
+    "metabolism": "M3",
     "genetics": "M4",
     "epidemiology": "M5", "pharmacokinetics": "M5", "resistance": "M5",
     "stochastic": "M6",

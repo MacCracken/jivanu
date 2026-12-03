@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   of Domain, GramStain, CellShape, OxygenRequirement and MicrobialProfile (`src/taxonomy_data.cyr`, generated); 619
   golden rows on three targets; taxonomy.rs's 14 tests and integration.rs's 1. An enum value that is no variant is
   ADR 005 row 13.
+- M3 part 1: lp.rs's dense two-phase simplex transcribed exactly (`src/lp.cyr`, crate-private): 1,103 golden problems
+  bit for bit on three targets, checked against exact rational arithmetic within ADR 006's FBA bounds (worst objective
+  error 6.9·10⁻¹⁵, worst residual 1.9·10⁻¹³); lp.rs's 7 tests, its random-LP test with its own helpers.
 
 ### Performance
 

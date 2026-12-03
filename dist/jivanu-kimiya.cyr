@@ -4177,6 +4177,506 @@ fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f6
     return Ok(steps + 1);
 }
 
+# --- lp.cyr ---
+
+# lp.cyr — the dense two-phase simplex behind flux balance and flux variability analysis (port of rust-old/src/lp.rs,
+# crate-private; M3 part 1).
+#
+# `maximize c·v subject to A v = b, lb <= v <= ub, [g·v >= h]`, converted to standard form (min f·x, M x = d, x >= 0)
+# by shifting, reflecting or splitting each variable by which of its bounds are finite, finite upper bounds as explicit
+# slack rows. Transcribed exactly (port plan P10): the same operation order, EPS (1e-9), the switch to Bland's rule
+# after DEGENERATE_SWITCH (50) consecutive degenerate pivots, the ratio test's tie-break on the basis index, the pivot's
+# clean-up of right-hand sides in (−EPS, 0), phase I's infeasibility test at 1e-7·(1 + max |d|), the iteration limit
+# 50·max(m + width, 20). Only + − × ÷ are on the path: tests/golden/lp.tsv holds 1,103 problems bit for bit, and
+# validate.py checks each against exact rationals (ADR 006's FBA bounds).
+#
+# Rust's `&[Vec<f64>]` rows are one row-major buffer of `n_rows` × `row_len` (ADR 005 row 12: a ragged Rust matrix,
+# which lp.rs refuses, has a row length that is not n). The scratch — the standard form and the tableau — comes from
+# the caller's allocator `a` (an arena reset per solve keeps FVA's 2n + 1 solves from growing the heap), in two
+# allocations; a refused one is JVN_ERR_OUT_OF_MEMORY.
+
+# The outcomes, Ok's payload (Rust's LpOutcome).
+const _JVN_LP_OPTIMAL = 0;
+const _JVN_LP_INFEASIBLE = 1;
+const _JVN_LP_UNBOUNDED = 2;
+
+# A word as a typed f64 pointer.
+fn _jvn_lp_f64p(p): *f64 {
+    return p;
+}
+
+# A word as a typed i64 pointer.
+fn _jvn_lp_i64p(p): *i64 {
+    return p;
+}
+
+# `words` zeroed words on allocator `a`, or 0 when it refused them.
+fn _jvn_lp_zeroed(a, words): i64 {
+    var p = alloc_via(a, words * 8 + 8);
+    if (p == 0) { return 0; }
+    var i = 0;
+    while (i < words) {
+        store64(p + i * 8, 0);
+        i = i + 1;
+    }
+    return p;
+}
+
+# 1 if x is finite (neither NaN nor ±inf).
+fn _jvn_lp_finite(x: f64): i64 {
+    return _jvn_is_finite(x);
+}
+
+# lp.rs's `write_form`: adds the linear form `coeffs` (n, over the original variables) into standard-form row `row` of
+# `am` (n_cols wide) through the variable maps, skipping zero coefficients; returns its constant Σ coef·offset.
+fn _jvn_lp_form(am: *f64, n_cols, row, coeffs: *f64, offset: *f64, col: *i64, sign: *f64, neg: *i64, n): f64 {
+    var constant: f64 = 0.0;
+    var j = 0;
+    while (j < n) {
+        var coef: f64 = coeffs[j];
+        if (coef != 0.0) {
+            var co: f64 = coef * offset[j];
+            constant = constant + co;
+            var idx = row * n_cols + col[j];
+            var cs: f64 = coef * sign[j];
+            var cur: f64 = am[idx];
+            am[idx] = cur + cs;
+            if (neg[j] >= 0) {
+                var idn = row * n_cols + neg[j];
+                var cn: f64 = am[idn];
+                am[idn] = cn - coef;
+            }
+        }
+        j = j + 1;
+    }
+    return constant;
+}
+
+# Tableau::pivot: row r scaled by 1/t[r][k] (then t[r][k] = 1 exactly), eliminated from every other row (a right-hand
+# side left in (−EPS, 0) snapped to 0) and from the reduced costs z; column k becomes row r's basic variable.
+fn _jvn_lp_pivot(t: *f64, z: *f64, basis: *i64, m, w, r, k) {
+    var eps: f64 = _JVN_LP_EPS;
+    var neps: f64 = -eps;
+    var base = r * w;
+    var p: f64 = t[base + k];
+    var inv: f64 = 1.0 / p;
+    var j = 0;
+    while (j < w) {
+        var sv: f64 = t[base + j] * inv;
+        t[base + j] = sv;
+        j = j + 1;
+    }
+    t[base + k] = 1.0;
+    var rr = 0;
+    while (rr < m) {
+        if (rr != r) {
+            var o = rr * w;
+            var factor: f64 = t[o + k];
+            if (factor != 0.0) {
+                j = 0;
+                while (j < w) {
+                    var fp: f64 = factor * t[base + j];
+                    var x: f64 = t[o + j] - fp;
+                    t[o + j] = x;
+                    j = j + 1;
+                }
+                t[o + k] = 0.0;
+                var last: f64 = t[o + w - 1];
+                if (last < 0.0 && last > neps) { t[o + w - 1] = 0.0; }
+            }
+        }
+        rr = rr + 1;
+    }
+    var zf: f64 = z[k];
+    if (zf != 0.0) {
+        j = 0;
+        while (j < w) {
+            var zp: f64 = zf * t[base + j];
+            var zx: f64 = z[j] - zp;
+            z[j] = zx;
+            j = j + 1;
+        }
+        z[k] = 0.0;
+    }
+    basis[r] = k;
+    return 0;
+}
+
+# Tableau::run: simplex iterations letting only columns below `allowed` enter — Dantzig's most negative reduced cost
+# (< −EPS), Bland's first such column once DEGENERATE_SWITCH consecutive pivots were degenerate; the minimum ratio
+# leaving, a tie within EPS to the row whose basic column is smaller. 0 optimal, 1 unbounded, -1 the iteration limit.
+fn _jvn_lp_run(t: *f64, z: *f64, basis: *i64, m, w, allowed): i64 {
+    var eps: f64 = _JVN_LP_EPS;
+    var neps: f64 = -eps;
+    var span = m + w;
+    if (span < 20) { span = 20; }
+    var max_iter = 50 * span;
+    var degenerate = 0;
+    var it = 0;
+    while (it < max_iter) {
+        var bland = 0;
+        if (degenerate >= _JVN_LP_DEGENERATE_SWITCH) { bland = 1; }
+        var entering = 0 - 1;
+        var best: f64 = neps;
+        var k = 0;
+        while (k < allowed) {
+            var zk: f64 = z[k];
+            if (zk < best) {
+                entering = k;
+                if (bland == 1) { break; }
+                best = zk;
+            }
+            k = k + 1;
+        }
+        if (entering < 0) { return 0; }
+        var lr = 0 - 1;
+        var lratio: f64 = 0.0;
+        var r = 0;
+        while (r < m) {
+            var coef: f64 = t[r * w + entering];
+            if (coef > eps) {
+                var ratio: f64 = t[r * w + w - 1] / coef;
+                var keep = 0;
+                if (lr >= 0) {
+                    var up: f64 = lratio + eps;
+                    var diff: f64 = ratio - lratio;
+                    var ad: f64 = f64_abs(diff);
+                    if (ratio > up || (ad <= eps && basis[r] >= basis[lr])) { keep = 1; }
+                }
+                if (keep == 0) {
+                    lr = r;
+                    lratio = ratio;
+                }
+            }
+            r = r + 1;
+        }
+        if (lr < 0) { return 1; }
+        if (lratio <= eps) {
+            degenerate = degenerate + 1;
+        } else {
+            degenerate = 0;
+        }
+        _jvn_lp_pivot(t, z, basis, m, w, lr, entering);
+        it = it + 1;
+    }
+    return 0 - 1;
+}
+
+# lp.rs's `solve_standard`: min cost·x, am x = d, x >= 0 (m rows, n columns; am and d are changed), two-phase. The
+# solution into x (n, zeroed by the caller). _JVN_LP_OPTIMAL, _INFEASIBLE or _UNBOUNDED, -1 for SimulationFailed (the
+# iteration limit, or a phase I that is unbounded), -2 when the allocator refused the tableau.
+fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
+    var r = 0;
+    while (r < m) {
+        if (d[r] < 0.0) {
+            var dr: f64 = d[r];
+            d[r] = -dr;
+            var j = 0;
+            while (j < n) {
+                var v: f64 = am[r * n + j];
+                am[r * n + j] = -v;
+                j = j + 1;
+            }
+        }
+        r = r + 1;
+    }
+    var scratch = _jvn_lp_zeroed(al, 2 * m);
+    if (scratch == 0) { return 0 - 2; }
+    var unit_basis: *i64 = _jvn_lp_i64p(scratch);
+    var basis: *i64 = _jvn_lp_i64p(scratch + m * 8);
+    r = 0;
+    while (r < m) {
+        unit_basis[r] = 0 - 1;
+        r = r + 1;
+    }
+    var k = 0;
+    while (k < n) {
+        var unit_row = 0 - 1;
+        var is_unit = 1;
+        r = 0;
+        while (r < m) {
+            var uv: f64 = am[r * n + k];
+            if (uv != 0.0) {
+                if (uv == 1.0 && unit_row < 0) {
+                    unit_row = r;
+                } else {
+                    is_unit = 0;
+                    break;
+                }
+            }
+            r = r + 1;
+        }
+        if (is_unit == 1 && unit_row >= 0) {
+            if (unit_basis[unit_row] < 0) { unit_basis[unit_row] = k; }
+        }
+        k = k + 1;
+    }
+    var n_art = 0;
+    r = 0;
+    while (r < m) {
+        if (unit_basis[r] < 0) { n_art = n_art + 1; }
+        r = r + 1;
+    }
+    var w = n + n_art + 1;
+    var block = _jvn_lp_zeroed(al, m * w + 2 * w);
+    if (block == 0) { return 0 - 2; }
+    var t: *f64 = _jvn_lp_f64p(block);
+    var z: *f64 = _jvn_lp_f64p(block + m * w * 8);
+    var z2: *f64 = _jvn_lp_f64p(block + (m * w + w) * 8);
+    r = 0;
+    while (r < m) {
+        var c2 = 0;
+        while (c2 < n) {
+            t[r * w + c2] = am[r * n + c2];
+            c2 = c2 + 1;
+        }
+        t[r * w + w - 1] = d[r];
+        if (unit_basis[r] >= 0) { basis[r] = unit_basis[r]; }
+        r = r + 1;
+    }
+    var idx = 0;
+    r = 0;
+    while (r < m) {
+        if (unit_basis[r] < 0) {
+            t[r * w + n + idx] = 1.0;
+            basis[r] = n + idx;
+            idx = idx + 1;
+        }
+        r = r + 1;
+    }
+    r = 0;
+    while (r < m) {
+        if (unit_basis[r] < 0) {
+            k = 0;
+            while (k < w) {
+                var zs: f64 = z[k] - t[r * w + k];
+                z[k] = zs;
+                k = k + 1;
+            }
+        }
+        r = r + 1;
+    }
+    k = n;
+    while (k < n + n_art) {
+        z[k] = 0.0;
+        k = k + 1;
+    }
+    if (n_art > 0) {
+        var res = _jvn_lp_run(t, z, basis, m, w, n + n_art);
+        if (res != 0) { return 0 - 1; }
+        var zl: f64 = z[w - 1];
+        var infeasibility: f64 = -zl;
+        var acc: f64 = 0.0;
+        r = 0;
+        while (r < m) {
+            var ad: f64 = f64_abs(d[r]);
+            acc = _jvn_max(acc, ad);
+            r = r + 1;
+        }
+        var scale: f64 = 1.0 + acc;
+        var tol: f64 = 0.0000001 * scale;
+        if (infeasibility > tol) { return _JVN_LP_INFEASIBLE; }
+        var eps: f64 = _JVN_LP_EPS;
+        r = 0;
+        while (r < m) {
+            if (basis[r] >= n) {
+                k = 0;
+                while (k < n) {
+                    var tk: f64 = t[r * w + k];
+                    var atk: f64 = f64_abs(tk);
+                    if (atk > eps) {
+                        _jvn_lp_pivot(t, z, basis, m, w, r, k);
+                        break;
+                    }
+                    k = k + 1;
+                }
+            }
+            r = r + 1;
+        }
+    }
+    k = 0;
+    while (k < n) {
+        z2[k] = cost[k];
+        k = k + 1;
+    }
+    r = 0;
+    while (r < m) {
+        var b = basis[r];
+        var cb: f64 = 0.0;
+        if (b < n) { cb = cost[b]; }
+        if (cb != 0.0) {
+            k = 0;
+            while (k < w) {
+                var cp: f64 = cb * t[r * w + k];
+                var zz: f64 = z2[k] - cp;
+                z2[k] = zz;
+                k = k + 1;
+            }
+        }
+        r = r + 1;
+    }
+    k = n;
+    while (k < n + n_art) {
+        z2[k] = 0.0;
+        k = k + 1;
+    }
+    var res2 = _jvn_lp_run(t, z2, basis, m, w, n);
+    if (res2 == 1) { return _JVN_LP_UNBOUNDED; }
+    if (res2 != 0) { return 0 - 1; }
+    r = 0;
+    while (r < m) {
+        var bb = basis[r];
+        if (bb < n) { x[bb] = _jvn_max(t[r * w + w - 1], 0.0); }
+        r = r + 1;
+    }
+    return _JVN_LP_OPTIMAL;
+}
+
+# BoundedLp::maximize: maximize c·v subject to rows·v = rhs and lower <= v <= upper, with the extra constraint
+# g·v >= h when `has_extra` is 1 (FVA's). `rows` is `n_rows` × `row_len`, row-major; each vector has its own count, as
+# Rust's slices, so lp.rs's checks are kept: every length, no NaN bound, no +inf lower or −inf upper bound, lower <=
+# upper, every coefficient, objective and extra term finite. Ok(_JVN_LP_OPTIMAL) with the solution in out (n), each
+# value clamped to its bounds; Ok(_JVN_LP_INFEASIBLE) or Ok(_JVN_LP_UNBOUNDED); Err(JVN_ERR_COMPUTATION_ERROR) for an
+# invalid problem, Err(JVN_ERR_SIMULATION_FAILED) at the iteration limit, Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused
+# the scratch. Mirrors `lp::BoundedLp::maximize`.
+#must_use
+fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *f64, n_lower, upper: *f64, n_upper,
+    c: *f64, n_c, g: *f64, n_g, h: f64, has_extra, out: *f64): Result {
+    var n = n_lower;
+    if (n_upper != n || n_rhs != n_rows) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (n_rows > 0 && row_len != n) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var pinf: f64 = 0x7FF0000000000000;     # f64::INFINITY
+    var ninf: f64 = 0xFFF0000000000000;     # f64::NEG_INFINITY
+    var j = 0;
+    while (j < n) {
+        var lo: f64 = lower[j];
+        var hi: f64 = upper[j];
+        if (_jvn_is_nan(lo) == 1 || _jvn_is_nan(hi) == 1 || lo == pinf || hi == ninf) {
+            return Err(JVN_ERR_COMPUTATION_ERROR);
+        }
+        if (lo > hi) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = j + 1;
+    }
+    var i = 0;
+    while (i < n_rows * n) {
+        if (_jvn_lp_finite(rows[i]) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        i = i + 1;
+    }
+    i = 0;
+    while (i < n_rows) {
+        if (_jvn_lp_finite(rhs[i]) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        i = i + 1;
+    }
+    if (n_c != n) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    j = 0;
+    while (j < n) {
+        if (_jvn_lp_finite(c[j]) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = j + 1;
+    }
+    if (has_extra == 1) {
+        if (n_g != n || _jvn_lp_finite(h) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = 0;
+        while (j < n) {
+            if (_jvn_lp_finite(g[j]) == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+            j = j + 1;
+        }
+    }
+    # The variable maps (offset, column, sign, split column) and the finite-width slack rows: n each.
+    var maps = _jvn_lp_zeroed(a, 6 * n);
+    if (maps == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var offset: *f64 = _jvn_lp_f64p(maps);
+    var sign: *f64 = _jvn_lp_f64p(maps + n * 8);
+    var ub_width: *f64 = _jvn_lp_f64p(maps + 2 * n * 8);
+    var col: *i64 = _jvn_lp_i64p(maps + 3 * n * 8);
+    var neg: *i64 = _jvn_lp_i64p(maps + 4 * n * 8);
+    var ub_col: *i64 = _jvn_lp_i64p(maps + 5 * n * 8);
+    var n_x = 0;
+    var n_ub = 0;
+    j = 0;
+    while (j < n) {
+        var l2: f64 = lower[j];
+        var h2: f64 = upper[j];
+        neg[j] = 0 - 1;
+        if (_jvn_lp_finite(l2) == 1) {
+            if (_jvn_lp_finite(h2) == 1) {
+                ub_col[n_ub] = n_x;
+                ub_width[n_ub] = h2 - l2;
+                n_ub = n_ub + 1;
+            }
+            offset[j] = l2;
+            col[j] = n_x;
+            sign[j] = 1.0;
+        } elif (_jvn_lp_finite(h2) == 1) {
+            offset[j] = h2;
+            col[j] = n_x;
+            sign[j] = -1.0;
+        } else {
+            n_x = n_x + 1;
+            offset[j] = 0.0;
+            col[j] = n_x - 1;
+            sign[j] = 1.0;
+            neg[j] = n_x;
+        }
+        n_x = n_x + 1;
+        j = j + 1;
+    }
+    var n_cols = n_x + n_ub + has_extra;
+    var nr = n_rows + n_ub + has_extra;
+    var std = _jvn_lp_zeroed(a, nr * n_cols + nr + 2 * n_cols);
+    if (std == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var am: *f64 = _jvn_lp_f64p(std);
+    var d: *f64 = _jvn_lp_f64p(std + nr * n_cols * 8);
+    var cost: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr) * 8);
+    var x: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr + n_cols) * 8);
+    i = 0;
+    while (i < n_rows) {
+        var constant: f64 = _jvn_lp_form(am, n_cols, i, rows + i * n, offset, col, sign, neg, n);
+        var dv: f64 = rhs[i] - constant;
+        d[i] = dv;
+        i = i + 1;
+    }
+    var k = 0;
+    while (k < n_ub) {
+        var row = n_rows + k;
+        am[row * n_cols + ub_col[k]] = 1.0;
+        am[row * n_cols + n_x + k] = 1.0;
+        d[row] = ub_width[k];
+        k = k + 1;
+    }
+    if (has_extra == 1) {
+        var last = nr - 1;
+        var ce: f64 = _jvn_lp_form(am, n_cols, last, g, offset, col, sign, neg, n);
+        am[last * n_cols + n_cols - 1] = -1.0;
+        var dh: f64 = h - ce;
+        d[last] = dh;
+    }
+    j = 0;
+    while (j < n) {
+        var cj: f64 = c[j];
+        var cs: f64 = cj * sign[j];
+        var cur: f64 = cost[col[j]];
+        cost[col[j]] = cur - cs;
+        if (neg[j] >= 0) {
+            var cn: f64 = cost[neg[j]];
+            cost[neg[j]] = cn + cj;
+        }
+        j = j + 1;
+    }
+    var st = _jvn_lp_solve(a, am, d, cost, nr, n_cols, x);
+    if (st == 0 - 1) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    if (st == 0 - 2) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (st != _JVN_LP_OPTIMAL) { return Ok(st); }
+    j = 0;
+    while (j < n) {
+        var sx: f64 = sign[j] * x[col[j]];
+        var value: f64 = offset[j] + sx;
+        if (neg[j] >= 0) { value = value - x[neg[j]]; }
+        out[j] = _jvn_clamp(value, lower[j], upper[j]);
+        j = j + 1;
+    }
+    return Ok(_JVN_LP_OPTIMAL);
+}
+
 # --- genetics_data.cyr ---
 
 # jivanu — genetics data: the AminoAcid table, the codon table, the one-letter lookup, the genetics enums

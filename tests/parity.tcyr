@@ -32,6 +32,7 @@ include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
 include "src/numerics.cyr"
+include "src/lp.cyr"
 include "src/genetics_data.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
@@ -871,6 +872,93 @@ fn _par_taxonomy(fp, fl): i64 {
     return 1;
 }
 
+# ── lp ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+# The arena every lp row's scratch comes from, reset per row.
+var _par_lp_arena = 0;
+
+# The lp rows (M3 part 1): `v:m` rows (`v:len f:…` each), then rhs, lower, upper and c (`v:len f:…`), then the extra
+# constraint (`v:len f:… f:h`, or `n:`). A ragged matrix (which lp.rs refuses) passes the first row length that differs
+# from n, ADR 005 row 12's mapping.
+fn _par_lp(): i64 {
+    if (_par_lp_arena == 0) { _par_lp_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_lp_arena);
+    var m = _par_in(0);
+    var k = 1;
+    var r = 0;
+    var total = 0;
+    while (r < m) {
+        total = total + _par_in(k);
+        k = k + 1 + _par_in(k);
+        r = r + 1;
+    }
+    var rows_k = 1;
+    var rhs = alloc(_par_in(k) * 8 + 8);
+    var n_rhs = _par_in_f64s(k, rhs);
+    k = k + 1 + n_rhs;
+    var lower = alloc(_par_in(k) * 8 + 8);
+    var n = _par_in_f64s(k, lower);
+    k = k + 1 + n;
+    var upper = alloc(_par_in(k) * 8 + 8);
+    var n_up = _par_in_f64s(k, upper);
+    k = k + 1 + n_up;
+    var c = alloc(_par_in(k) * 8 + 8);
+    var n_c = _par_in_f64s(k, c);
+    k = k + 1 + n_c;
+    var g = alloc(8);
+    var n_g = 0;
+    var hx: f64 = 0.0;
+    var has = 0;
+    if (load64(_par_in_k + k * 8) != 110) {
+        g = alloc(_par_in(k) * 8 + 8);
+        n_g = _par_in_f64s(k, g);
+        hx = _par_in(k + 1 + n_g);
+        has = 1;
+    }
+    var rows = alloc(total * 8 + 8);
+    var row_len = 0 - 1;
+    var off = 0;
+    k = rows_k;
+    r = 0;
+    while (r < m) {
+        var len = _par_in(k);
+        if (row_len < 0) { row_len = len; }
+        elif (len != row_len && row_len == n) { row_len = len; }
+        var j = 0;
+        while (j < len) {
+            store64(rows + off * 8, _par_in(k + 1 + j));
+            off = off + 1;
+            j = j + 1;
+        }
+        k = k + 1 + len;
+        r = r + 1;
+    }
+    if (row_len < 0) { row_len = n; }
+    var out = alloc(n * 8 + 8);
+    var t, v = _jvn_lp_maximize_a(_par_lp_arena, rows, m, row_len, rhs, n_rhs, lower, n, upper, n_up, c, n_c, g, n_g,
+        hx, has, out);
+    if (is_ok(t) == 0) {
+        _par_got_err(v);
+        return 1;
+    }
+    if (v == _JVN_LP_INFEASIBLE) {
+        _par_got_e("LpOutcome.Infeasible");
+        return 1;
+    }
+    if (v == _JVN_LP_UNBOUNDED) {
+        _par_got_e("LpOutcome.Unbounded");
+        return 1;
+    }
+    _par_got_e("LpOutcome.Optimal");
+    _par_got_seq(n);
+    var i = 0;
+    while (i < n) {
+        _par_got_f(load64(out + i * 8));
+        i = i + 1;
+    }
+    return 1;
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -1193,6 +1281,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "growth") == 1) { return _par_growth(fp, fl); }
     if (_par_eq(mp, ml, "biofilm") == 1) { return _par_biofilm(fp, fl); }
     if (_par_eq(mp, ml, "taxonomy") == 1) { return _par_taxonomy(fp, fl); }
+    if (_par_eq(mp, ml, "lp") == 1 && _par_eq(fp, fl, "lp::BoundedLp::maximize") == 1) { return _par_lp(); }
     return 0;
 }
 

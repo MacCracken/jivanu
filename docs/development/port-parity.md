@@ -332,3 +332,25 @@ CLAUDE.md's f64 rules stand as written.
 - **M2 complete:** growth, biofilm and taxonomy ported; 109 of the 393 Rust tests (every one due); harness 55,851 ok,
   84 accepted, 0 failed; 91 public functions, all executed by the tests.
 
+## 6. M3 Metabolism
+
+### 6a. Part 1: the simplex (2026-12-02)
+
+- `src/lp.cyr` transcribes lp.rs (crate-private) exactly (P10): the standard form by shifting, reflecting and splitting,
+  the unit-column start, Dantzig pricing with the switch to Bland's rule after 50 degenerate pivots, the ratio test's
+  tie-break on the basis index, the pivot's right-hand-side clean-up, phase I's infeasibility test, the artificials
+  driven out, phase II. Its scratch comes from the caller's allocator in two allocations (an arena reset per solve:
+  FVA's 2n + 1 solves never grow the heap); a refused one is `JVN_ERR_OUT_OF_MEMORY`.
+- **Golden rows** (`lp.tsv`, 1,103 problems): probe 3's six families (moved to `scripts/oracle/lp_grids.py`, now
+  shared with the probe) — 709 optimal, 285 infeasible, 94 unbounded — 8 of them switching to Bland's rule (7 of
+  Chvátal's cycling variants, 1 degenerate), and 15 invalid problems. `model_lp.py` and a second transcription in
+  `validate.py` (row lists, its own loops) agree bit for bit; 3 of 3 planted mutations fail validation.
+- **Accuracy (ADR 006):** against exact rationals (`exact_lp.py`) every status agrees, the worst objective error is
+  6.9·10⁻¹⁵ relative (bound 10⁻¹¹) and the worst residual 1.9·10⁻¹³ (bound 10⁻¹⁰), checked by `validate.py` on every
+  run.
+- **Replay: all 1,103 problems bit for bit on the first run** (4,583 solution values at 0 ulp), each on an arena reset
+  per problem, on the four test modes.
+- **Tests:** lp.rs's 7, the random-LP test with its own helpers (the same 400 problems from `Lcg(2026)`, rank,
+  Gaussian elimination, vertex enumeration). A lesson for the tests: a Cyrius stack array is not zeroed, so every one
+  is zeroed first (the `src/` code zeroes its scratch explicitly). The Rust-test ledger: 116 of 393.
+

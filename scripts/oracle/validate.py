@@ -52,6 +52,7 @@ CLASS.update({f"growth::{fn}": "B" for fn in (
     "cardinal_ph", "maintenance_substrate_rate", "apparent_yield", "tilman_r_star", "cross_feeding_growth",
     "multi_species_chemostat")})
 CLASS.update({f"growth::{fn}": "C" for fn in ("exponential_growth", "logistic_growth", "baranyi_roberts", "gompertz")})
+CLASS.update({"lp::BoundedLp::maximize": "B"})
 CLASS.update({f"enum {e}": "A" for e in ("Domain", "GramStain", "CellShape", "OxygenRequirement")})
 CLASS.update({f"{t_}::{m_}": "A" for t_, m_ in (
     ("Domain", "is_eukaryotic"), ("Domain", "is_prokaryotic"), ("GramStain", "has_outer_membrane"),
@@ -1443,6 +1444,281 @@ def check_taxonomy(root, rows):
         print("  taxonomy_data.cyr: _JVN_MICROBIAL_PROFILE_FIELDS")
     return bad
 
+
+# ── lp (M3 part 1): lp.rs transcribed a second time, and every row against exact rationals ──
+#
+# A second reading of lp.rs, written apart from model_lp.py (row lists for the tableau, its own loops), in binary64 (only
+# + − × ÷ and comparisons are on the path). Then each row's outcome against exact_lp.py (ADR 006): the status equal or
+# one of lp.rs's own tolerance cases, the objective within 1e-11 relative, every residual within 1e-10.
+
+class _LpFail(Exception):
+    def __init__(self, variant):
+        super().__init__(variant)
+        self.variant = variant
+
+
+def _lp_finite(x):
+    return not (math.isnan(x) or math.isinf(x))
+
+
+def _lp_max(a, b):
+    return fbits(max_rust(tobits(a), tobits(b)))
+
+
+def _lp2_solve(rows_a, d, cost, m, n):
+    """lp.rs's solve_standard on m rows of n coefficients (lists); ("Optimal", x) | ("Infeasible",) | ("Unbounded",)."""
+    eps = 1e-9
+    for r in range(m):
+        if d[r] < 0.0:
+            d[r] = -d[r]
+            rows_a[r] = [-v for v in rows_a[r]]
+    basis = [None] * m
+    for k in range(n):
+        unit, is_unit = None, True
+        for r in range(m):
+            v = rows_a[r][k]
+            if v == 0.0:
+                continue
+            if v == 1.0 and unit is None:
+                unit = r
+            else:
+                is_unit = False
+                break
+        if is_unit and unit is not None and basis[unit] is None:
+            basis[unit] = k
+    arts = [r for r in range(m) if basis[r] is None]
+    na = len(arts)
+    w = n + na + 1
+    tab = []
+    for r in range(m):
+        row = list(rows_a[r]) + [0.0] * na + [d[r]]
+        tab.append(row)
+    bas = [b if b is not None else 0 for b in basis]
+    for idx, r in enumerate(arts):
+        tab[r][n + idx] = 1.0
+        bas[r] = n + idx
+
+    def pivot(z, r, k):
+        inv = 1.0 / tab[r][k]
+        tab[r] = [v * inv for v in tab[r]]
+        tab[r][k] = 1.0
+        pr = tab[r]
+        for rr in range(m):
+            if rr == r:
+                continue
+            f = tab[rr][k]
+            if f != 0.0:
+                tab[rr] = [x - f * y for x, y in zip(tab[rr], pr)]
+                tab[rr][k] = 0.0
+                if tab[rr][w - 1] < 0.0 and tab[rr][w - 1] > -eps:
+                    tab[rr][w - 1] = 0.0
+        f = z[k]
+        if f != 0.0:
+            for j in range(w):
+                z[j] = z[j] - f * pr[j]
+            z[k] = 0.0
+        bas[r] = k
+
+    def run(z, allowed):
+        limit = 50 * max(m + w, 20)
+        degen = 0
+        for _ in range(limit):
+            bland = degen >= 50
+            enter, best = None, -eps
+            for k in range(allowed):
+                if z[k] < best:
+                    enter = k
+                    if bland:
+                        break
+                    best = z[k]
+            if enter is None:
+                return "Optimal"
+            lv = None
+            for r in range(m):
+                coef = tab[r][enter]
+                if coef > eps:
+                    ratio = tab[r][w - 1] / coef
+                    keep = lv is not None and (ratio > lv[1] + eps or
+                                               (abs(ratio - lv[1]) <= eps and bas[r] >= bas[lv[0]]))
+                    if not keep:
+                        lv = (r, ratio)
+            if lv is None:
+                return "Unbounded"
+            degen = degen + 1 if lv[1] <= eps else 0
+            pivot(z, lv[0], enter)
+        raise _LpFail("SimulationFailed")
+
+    z = [0.0] * w
+    for r in arts:
+        for k in range(w):
+            z[k] = z[k] - tab[r][k]
+    for k in range(n, n + na):
+        z[k] = 0.0
+    if na > 0:
+        if run(z, n + na) == "Unbounded":
+            raise _LpFail("SimulationFailed")
+        acc = 0.0
+        for v in d:
+            acc = _lp_max(acc, abs(v))
+        if -z[w - 1] > 1e-7 * (1.0 + acc):
+            return ("Infeasible",)
+        for r in range(m):
+            if bas[r] >= n:
+                for k in range(n):
+                    if abs(tab[r][k]) > eps:
+                        pivot(z, r, k)
+                        break
+    z = list(cost) + [0.0] * (w - n)
+    for r in range(m):
+        cb = cost[bas[r]] if bas[r] < n else 0.0
+        if cb != 0.0:
+            for k in range(w):
+                z[k] = z[k] - cb * tab[r][k]
+    for k in range(n, n + na):
+        z[k] = 0.0
+    if run(z, n) == "Unbounded":
+        return ("Unbounded",)
+    x = [0.0] * n
+    for r in range(m):
+        if bas[r] < n:
+            x[bas[r]] = _lp_max(tab[r][w - 1], 0.0)
+    return ("Optimal", x)
+
+
+def _lp2_maximize(rows, rhs, lo, hi, c, ex):
+    n = len(lo)
+    if len(hi) != n or len(rhs) != len(rows) or any(len(r) != n for r in rows):
+        raise _LpFail("ComputationError")
+    for a, b in zip(lo, hi):
+        if math.isnan(a) or math.isnan(b) or a == math.inf or b == -math.inf or a > b:
+            raise _LpFail("ComputationError")
+    if not all(_lp_finite(v) for r in rows for v in r) or not all(_lp_finite(v) for v in rhs):
+        raise _LpFail("ComputationError")
+    if len(c) != n or not all(_lp_finite(v) for v in c):
+        raise _LpFail("ComputationError")
+    if ex is not None and (len(ex[0]) != n or not all(_lp_finite(v) for v in ex[0]) or not _lp_finite(ex[1])):
+        raise _LpFail("ComputationError")
+    off, col, sgn, neg, ubr = [], [], [], [], []
+    nx = 0
+    for a, b in zip(lo, hi):
+        if _lp_finite(a):
+            if _lp_finite(b):
+                ubr.append((nx, b - a))
+            off.append(a); col.append(nx); sgn.append(1.0); neg.append(None)
+        elif _lp_finite(b):
+            off.append(b); col.append(nx); sgn.append(-1.0); neg.append(None)
+        else:
+            off.append(0.0); col.append(nx); sgn.append(1.0); neg.append(nx + 1)
+            nx += 1
+        nx += 1
+    ne = 1 if ex is not None else 0
+    ncols = nx + len(ubr) + ne
+    nrows = len(rows) + len(ubr) + ne
+    A = [[0.0] * ncols for _ in range(nrows)]
+    d = [0.0] * nrows
+
+    def form(r, coeffs):
+        k0 = 0.0
+        for j, cf in enumerate(coeffs):
+            if cf == 0.0:
+                continue
+            k0 = k0 + cf * off[j]
+            A[r][col[j]] = A[r][col[j]] + cf * sgn[j]
+            if neg[j] is not None:
+                A[r][neg[j]] = A[r][neg[j]] - cf
+        return k0
+
+    for i, row in enumerate(rows):
+        d[i] = rhs[i] - form(i, row)
+    for k, (cl, wd) in enumerate(ubr):
+        r = len(rows) + k
+        A[r][cl] = 1.0
+        A[r][nx + k] = 1.0
+        d[r] = wd
+    if ex is not None:
+        r = nrows - 1
+        k0 = form(r, ex[0])
+        A[r][ncols - 1] = -1.0
+        d[r] = ex[1] - k0
+    cost = [0.0] * ncols
+    for j, cj in enumerate(c):
+        cost[col[j]] = cost[col[j]] - cj * sgn[j]
+        if neg[j] is not None:
+            cost[neg[j]] = cost[neg[j]] + cj
+    res = _lp2_solve(A, d, cost, nrows, ncols)
+    if res[0] != "Optimal":
+        return res
+    x = res[1]
+    v = []
+    for j in range(n):
+        val = off[j] + sgn[j] * x[col[j]]
+        if neg[j] is not None:
+            val = val - x[neg[j]]
+        v.append(fbits(clamp_rust(tobits(val), tobits(lo[j]), tobits(hi[j]))))
+    return ("Optimal", v)
+
+
+def _lp_parse(ins):
+    k = 0
+
+    def vec():
+        nonlocal k
+        n = int(ins[k][2:])
+        out = [fbits(tok_f(x)) for x in ins[k + 1:k + 1 + n]]
+        k += 1 + n
+        return out
+    m = int(ins[0][2:])
+    k = 1
+    rows = [vec() for _ in range(m)]
+    rhs, lo, hi, c = vec(), vec(), vec(), vec()
+    if ins[k] == "n:":
+        ex = None
+    else:
+        g_ = vec()
+        ex = (g_, fbits(tok_f(ins[k])))
+    return rows, rhs, lo, hi, c, ex
+
+
+def check_lp(rows_):
+    import exact_lp
+    import lp_grids
+    bad = 0
+    worst_obj, worst_res, tol_cases = Fraction(0), Fraction(0), 0
+    for fn, cls, ins, outs in rows_:
+        rows, rhs, lo, hi, c, ex = _lp_parse(ins)
+        try:
+            res = _lp2_maximize(rows, rhs, lo, hi, c, ex)
+            if res[0] == "Optimal":
+                ok = outs[:2] == ["e:LpOutcome.Optimal", f"v:{len(res[1])}"] and len(outs) == 2 + len(res[1]) and all(
+                    same_f(o, v) for o, v in zip(outs[2:], res[1]))
+            else:
+                ok = outs == [f"e:LpOutcome.{res[0]}"]
+        except _LpFail as e:
+            res = ("Err", e.variant)
+            ok = outs == [f"E:{e.variant}"]
+        if ok and res[0] != "Err":
+            ex_res = exact_lp.exact_maximize(rows, rhs, lo, hi, c, ex)
+            if res[0] == "Optimal" and ex_res[0] == "Optimal":
+                worst_obj = max(worst_obj, lp_grids.exact_obj_err(c, res[1], ex_res[1]))
+                worst_res = max(worst_res, lp_grids.residual(rows, rhs, res[1], ex))
+            elif res[0] != ex_res[0]:
+                if lp_grids.tolerance_case(rows, rhs, ex, res, ex_res):
+                    tol_cases += 1
+                else:
+                    ok = False
+                    print(f"  lp: status {res[0]}, exactly {ex_res[0]}, outside lp.rs's tolerances")
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED lp: {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    if worst_obj > Fraction(1, 10 ** 11) or worst_res > Fraction(1, 10 ** 10):
+        bad += 1
+        print(f"  lp: past ADR 006's FBA bounds: objective {float(worst_obj):.2e}, residual {float(worst_res):.2e}")
+    print(f"  lp: against exact rationals: worst objective error {float(worst_obj):.2e} (relative; bound 1e-11), "
+          f"worst residual {float(worst_res):.2e} (bound 1e-10); {tol_cases} status differences within lp.rs's "
+          "own tolerances")
+    return bad
+
 def _unit_read(doc, names, enum):
     """serde's unit-variant rule on check_json's parser: the name as a string, or {"Name":null} with one key."""
     try:
@@ -1504,6 +1780,8 @@ def main(argv):
             bad += check_biofilm(root, rows)
         if name == "taxonomy":
             bad += check_taxonomy(root, rows)
+        if name == "lp":
+            bad += check_lp(rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json
