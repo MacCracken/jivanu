@@ -5,8 +5,8 @@
 
 ## Version
 
-**1.1.0** (`VERSION`) — the frozen Rust release; the Cyrius port ships as **2.0.0** at M8. `cyrius.cyml` reads
-`${file:VERSION}`.
+**2.0.0** (`VERSION`) — the Cyrius port of the Rust crate 1.1.0, which stays frozen in `rust-old/` and on crates.io.
+`cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
 
 ## Port progress
 
@@ -22,7 +22,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
 | M6 Stochastic | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
 | M7 Bridges | done 2026-12-02 (parts 1–2: bridge.rs's base bridges; the kimiya bridges in `[lib.kimiya]`) |
-| M8 Release 2.0.0 | parts 1–2 done 2026-12-02 (the example; the documents); part 3 (`VERSION`, the CHANGELOG's 2.0.0 section, the release workflow) next |
+| M8 Release 2.0.0 | done 2026-12-03 (parts 1–3: the example; the documents; `VERSION`, the CHANGELOG's 2.0.0 section, the release workflow, rehearsed) |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -268,6 +268,18 @@ M8 part 2 (2026-12-02):
   compiled and run as a consumer); `docs/architecture/001-the-static-data-advisory-and-kimiya.md`; the benchmark
   record's summary (27 of 27; Cyrius / Rust median 5.7×, geometric mean 5.3×, 1.9× to 14.0×).
 
+M8 part 3 (2026-12-03; M8 done, the port complete):
+- `VERSION` 2.0.0; both bundles regenerated (their headers carry it); the CHANGELOG's `[2.0.0] - 2026-12-03` section
+  (a summary, Breaking, Removed, the port milestone by milestone, Fixed, Performance).
+- `.github/workflows/release.yml`: the toolchain through the same `setup-cyrius` step as CI (the `cyrius.cyml` pin),
+  `cyrius deps --locked`, `cyrius distlib --check`; still gated on the whole CI workflow.
+- Rehearsed: Cyrius 6.7.18 installed by the canonical installer into a throwaway home is bit-identical to the local
+  toolchain (compilers, CLI, cyaudit, stdlib). On a clean copy of the tree, tagged 2.0.0 in a throwaway repository,
+  every release step passed (the version check, the locked deps, the bundles, the build, the changelog extraction,
+  the tarball and checksums). The full gates on that copy passed every step but the PE suite, which wine truncated
+  under another workload's load (a different file each run, `exit 0` with no summary); each such file then passed
+  under PE alone with ELF's counts, and the parity summaries matched on every target throughout.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -338,6 +350,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M8 parts 1–2 are done: the example, and the documents a consumer reads. Next: M8 part 3, the release — `VERSION`
-2.0.0, the CHANGELOG's 2.0.0 section, the release workflow (`cyrius deps --locked`, both bundles) checked by running its
-steps under the pinned toolchain (port plan §6). Tagging is the maintainer's.
+The port is complete: jivanu 2.0.0 is ready to tag (the maintainer's step: `git tag 2.0.0` and push, which runs the CI
+gate and then `release.yml`). After the tag: 2.0.x (no API change) — retire `rust-old/`, file the upstream drafts in
+`issues/`, bhava and kiran move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.

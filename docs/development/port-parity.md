@@ -772,3 +772,25 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   so the README says what holds instead, and SECURITY states the one global.
 - `docs/architecture/001-the-static-data-advisory-and-kimiya.md` records why the kimiya rows have their own harness.
   The benchmark record's summary: 27 of 27, Cyrius / Rust median 5.7×, geometric mean 5.3×.
+
+### 11c. Part 3: the release (2026-12-03; M8 done)
+
+- `VERSION` 2.0.0, read by `cyrius.cyml` (`${file:VERSION}`); `cyrius distlib --all` rewrote both bundles' headers to
+  v2.0.0 (`distlib --check` fails until it does). The CHANGELOG's `[2.0.0] - 2026-12-03` section is what `release.yml`
+  extracts for the release body.
+- `release.yml` now installs Cyrius through `.github/actions/setup-cyrius` (CI's one install step, reading the
+  `cyrius.cyml` pin), resolves with `cyrius deps --locked`, and checks `cyrius distlib --check` before the build.
+- **Rehearsal** (the release path is checked by running it, not by reading it). The canonical installer, fetched and
+  read first, installed Cyrius 6.7.18 into a throwaway `CYRIUS_HOME`. Its `cycc`, `cycc_aarch64`, `cycc_win`, `cyrius`
+  and `cyaudit` are bit-identical to the local toolchain's and its stdlib identical, so the local gates are CI's. A
+  copy of exactly the tracked tree, committed and tagged `2.0.0` in a throwaway repository, then ran `release.yml`'s
+  steps in order under that toolchain: the version check (`2.0.0`, cyml `${file:VERSION}`), `deps --locked` (lib/
+  untouched), `distlib --check`, the build, the changelog extraction (189 lines), `git archive` and `SHA256SUMS`.
+- **The full gates on the clean copy** passed every step but one: `cyrius test --win`. The machine was running another
+  project's workload (load average 9: qemu, cycc_aarch64, an encoder), and wine truncated a test's output — `exit 0`,
+  no assert summary — on a different file each run: lp (once with `run_wineboot boot event wait timed out`), then
+  five others, then biofilm after the load fell to 3. The per-harness summary check failed the step each time, as it
+  should; both parity summaries were identical on ELF, `--bounds`, PE and aarch64 in every run. Each truncated file
+  then passed under PE on its own (lp 16, resistance 50, pharmacokinetics 44, metabolism 190, epidemiology 69, bridge
+  56, biofilm 17 assertions: ELF's counts), and the main repository's gates had passed PE in full twice that day on the
+  bit-identical toolchain. A wine truncation in CI is the same: rerun the job.

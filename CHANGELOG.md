@@ -7,9 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-03
+
+jivanu 2.0.0 is the Cyrius port of the Rust crate 1.1.0 ([port plan](docs/development/jivanu-port-plan.md)). Every Rust
+module, public function (118 of 118), test (393 of 393, with the doc test and the example) and benchmark (27 of 27)
+has a Cyrius counterpart. The golden corpus — about 80,000 rows, each the Rust source's algorithm evaluated accurately
+(binary64 with correctly rounded primitives, MPFR; [ADR 004](docs/adr/004-cyrius-port-accuracy-reference.md)) and
+checked by a second, independent model — is matched by the port on x86_64 ELF, PE and aarch64. The Rust crate stays on
+crates.io at 1.1.0, frozen in `rust-old/` as the functional spec.
+
+### Breaking
+
+- **The library is Cyrius.** Rust consumers (bhava, kiran) stay on 1.1.0. Cyrius consumers declare jivanu
+  (`[deps.jivanu]`) with a profile's bundle: `dist/jivanu.cyr`, or `dist/jivanu-kimiya.cyr` beside kimiya 2.0.1. Names
+  carry `jvn_`; errors are `JVN_ERR_*` codes in a value-form `Result`; wide results fill the caller's record and `Vec`
+  results a caller buffer; JSON stays serde_json's byte for byte. [ADR 005](docs/adr/005-port-api-divergences.md) lists
+  every difference, and the [migration guide](docs/guides/migration-2.0.md) maps the API.
+- **Transcendentals are correctly rounded** ([ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)): a result
+  can differ from 1.1.0's in its last bit wherever glibc misrounds, and is the same on every target. The seeded
+  streams are 1.1.0's.
+- **Features are profiles.** `hisab`'s RK4 is the `jvn_*_rk4` twin of each of its eight functions, in every bundle;
+  `kimiya` and `full` are the `[lib.kimiya]` profile.
+
+### Removed
+
+- The deprecated `logging` and `pramana` features, no-ops since 1.1.0 (ADR 005 row 8).
+
 ### Changed
 
-- **jivanu is being ported to Cyrius** (2.0.0); the plan of record is
+The port, milestone by milestone:
+
+- **jivanu is ported to Cyrius**; the plan of record is
   [`docs/development/jivanu-port-plan.md`](docs/development/jivanu-port-plan.md), its decisions in
   [ADR 004](docs/adr/004-cyrius-port-accuracy-reference.md) and ADRs 005–007. The Rust crate 1.1.0 is frozen in
   `rust-old/` as the functional spec (read as text, never run), with the hisab 1.4.0 and kimiya 1.2.0 source it
@@ -151,6 +179,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   consumer's `[deps.jivanu]`, checked on a scratch consumer of each profile), the README, the getting-started guide,
   CONTRIBUTING and SECURITY; the first architecture note (the compiler's static-data advisory with kimiya); the
   benchmark record's summary (27 of 27, median 5.7× Rust's time).
+- M8 part 3 (M8 done): `VERSION` 2.0.0; the release workflow installs the toolchain through CI's own step, resolves
+  with `cyrius deps --locked` and checks the bundles; every step rehearsed on a clean tagged copy with the toolchain
+  the installer gives CI.
 
 ### Fixed
 

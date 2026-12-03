@@ -37,17 +37,16 @@ jobs:
           echo "Version verified: $TAG (cyml: $CYML_RAW)"
 
       - name: Install Cyrius toolchain
-        # Canonical installer — see ci.yml for rationale.
-        run: |
-          set -e
-          CYRIUS_VERSION="$(grep '^cyrius = ' cyrius.cyml | head -1 | sed 's/cyrius = "\(.*\)"/\1/')"
-          echo "Installing Cyrius $CYRIUS_VERSION"
-          curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-            CYRIUS_VERSION="$CYRIUS_VERSION" sh
-          echo "$HOME/.cyrius/bin" >> "$GITHUB_PATH"
+        # The same step every CI job runs: the cyrius.cyml pin, through the canonical upstream installer.
+        uses: ./.github/actions/setup-cyrius
 
       - name: Resolve dependencies
-        run: cyrius deps
+        # --locked: the release builds from the committed lib/ and cyrius.lock, as CI does; it writes nothing.
+        run: cyrius deps --locked
+
+      - name: Bundles current
+        # dist/jivanu.cyr and dist/jivanu-kimiya.cyr are what a consumer's `cyrius deps` vendors from this tag.
+        run: cyrius distlib --check
 
       - name: Build
         run: |

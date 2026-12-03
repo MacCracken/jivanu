@@ -19,7 +19,7 @@ with no Rust in the tooling (ADR 004).
 | M5 | Epidemiology, pharmacokinetics, resistance | done 2026-12-02 (parts 1–4: epidemiology, pharmacokinetics, resistance, ADR 006's closed-form accuracy reference) |
 | M6 | Stochastic simulation | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
 | M7 | Bridges, with `[lib.kimiya]` | done 2026-12-02 (parts 1–2: bridge.rs's base bridges, the kimiya bridges) |
-| M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | parts 1–2 done 2026-12-02 (the example; the documents); part 3 (the release) next |
+| M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | done 2026-12-03 (parts 1–3: the example; the documents; the release, rehearsed) |
 
 ## After 2.0.0
 
