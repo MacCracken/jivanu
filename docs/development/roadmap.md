@@ -20,16 +20,31 @@
 
 ## 2.0.x — upkeep (no API change, bit-identical values)
 
-- **Stand the reference on its own, then retire `rust-old/`.**
-  - 30 scripts read the frozen crate as text: the oracle's models and emitters, the probes, surface parity, the
-    Rust-test ledger, the gates and CI.
-  - Before the maintainer deletes it, each needs what it reads kept in the repository, or its check retired with the
-    spec it checks against.
-- **CI upkeep.**
-  - The pinned actions (`checkout`, `upload-artifact`, `download-artifact`, `action-gh-release`) target Node.js 20,
-    which GitHub now runs on Node 24 with a deprecation warning.
-  - Re-pin each to a current release by SHA.
-- **Upstream: filed, then adopted as each ships.** The maintainer files the drafts in [`issues/`](issues/):
+- **Stand the reference on its own, then retire `rust-old/`.** The inventory (2026-12-03):
+  - The tooling reads 25 files of the frozen crate as text: its 14 sources, its two test files, the example, hisab
+    1.4.0's `ode.rs` and four kimiya 1.2.0 files.
+  - Through imports, `gen.py --write` and `--check`, `validate.py`, four probes, surface parity and the Rust-test
+    ledger all need them.
+  - What they extract: the named constants; enum variants; struct fields and their Rust types; the genetics, ATP and
+    biofilm-stage tables; taxonomy's predicates; JivanuError's messages; kimiya 1.2.0's gas constant; the public API
+    surface; the 393 test names; plus verbatim expressions asserted as drift guards.
+
+  The plan:
+  1. A spec snapshot. A freeze script writes what the tooling extracts, once, while `rust-old/` exists. Both
+     readers check it (gen.py's and validate.py's), and it is committed as data, not Rust text.
+  2. The readers read the snapshot. The golden digests prove the corpus unchanged.
+  3. The drift guards, which assert Rust text verbatim, go.
+  4. Surface parity and the ledger become frozen checks:
+     - every `jvn_` name in the snapshot's surface stays defined (API stability);
+     - every ledgered test stays in `tests/`.
+  5. Proven on a copy of the tree without `rust-old/`: `gen.py --check`, the digests, `validate.py`, the probes, the
+     gates.
+  6. Then the maintainer deletes `rust-old/`, and CLAUDE.md's references to it change.
+- **CI upkeep.** `checkout` (v7.0.1) and `action-gh-release` (v3.0.4) are re-pinned to Node 24 releases, unreleased.
+  CI on the push verifies checkout, and the next release verifies action-gh-release; the item goes when both have run.
+- **Upstream: filed, then adopted as each ships.** As of 2026-12-03 none has shipped: every sibling's latest release
+  is the version jivanu pins, and hisab 3.5.0, the one newer, still has only a scalar `num_rk4`. The maintainer files
+  the drafts in [`issues/`](issues/):
   - cyrius: unsigned 64-bit support, a feature named like its dependency, `_sb_grow_a`'s wrap;
   - bayan: integers at or past 2⁶³;
   - ganita: correctly rounded `exp`, `sin`, `cos`, `hypot`;

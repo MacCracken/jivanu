@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **CI:** `actions/checkout` and `softprops/action-gh-release` are re-pinned, by commit, to releases that run on Node
+  24: checkout v7.0.1 (from v4) and action-gh-release v3.0.4 (from v2). GitHub had warned that the Node 20 actions
+  were being forced onto Node 24. The artifact actions already ran on Node 24.
+
 ## [2.0.1] - 2026-12-03
 
 2.0.1 is the P(-1) audit of 2.0.0 ([record](docs/development/audit-2.0.1.md)). It changes no golden value and no
