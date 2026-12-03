@@ -107,6 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   JSON codecs of AntibioticClass, DrugInteraction and CheckerboardResult; a document whose FIC grid is ragged is
   refused by the reader ([ADR 005](docs/adr/005-port-api-divergences.md) row 16). 2,019 golden rows checked by two
   models and replayed on three targets; resistance.rs's 21 tests, integration.rs's 2 and validation.rs's 1.
+- M5 part 4 (M5 done): [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s closed-form accuracy
+  reference (`scripts/oracle/closed_forms.py`, run by `validate.py`). Every golden value of the 47 closed forms of
+  M2–M5 (13,348) is set against its formula evaluated exactly (fractions, or `decimal` at adaptive precision); its
+  error in ulp, over 1 + κ + A (the condition number plus the source form's own amplification), is within a fixed
+  bound per function, and the four single divisions are correctly rounded. It finds that logistic_growth and
+  baranyi_roberts lose up to 1.4·10⁵ ulp when n₀ > K, a cancellation in the 1.x formula that the port transcribes
+  (a 2.1.x candidate on the roadmap).
 
 ### Fixed
 

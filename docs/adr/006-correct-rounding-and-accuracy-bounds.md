@@ -41,7 +41,7 @@ bound the algorithm itself.
 | FBA objective | exact rational optimum z*; the float solution's objective evaluated exactly | relative error ≤ 10⁻¹¹ | M0 probe 3: worst 7.1·10⁻¹³ (the degenerate family) |
 | FBA feasibility | every row's residual and the extra constraint's shortfall, evaluated exactly | ≤ 10⁻¹⁰ (absolute, at the data's unit scale) | M0 probe 3: worst 1.6·10⁻¹¹ |
 | FVA endpoints | exact rational min and max of each flux under the threshold FVA computes (Z − (1 − fraction)·|Z| − 10⁻⁹·(1 + |Z|), a binary64 value taken exactly), each LP's exact status agreeing with the float one or inside lp.rs's tolerances | relative error ≤ 10⁻¹¹ (|e − e*| / max(1, |e*|)); ±inf exactly where that LP is unbounded | M3 part 2b, 2026-12-02: worst 9.7·10⁻¹⁴ over 135 FVA problems (1,594 exact LPs with the FBA rows), 0 status differences; the FBA rows' worst objective error 8.7·10⁻¹⁵, residual 2.9·10⁻¹⁴ |
-| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves) | mpmath, 60 digits, on the exact formula | pending, per function, in ulp | M2–M5 |
+| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves: every closed form of M2–M5) | the exact formula at the row's inputs (`closed_forms.py`): fractions for a rational one; `decimal` from 60 digits for exp, ln and real powers, the precision doubled until two evaluations agree to 40 digits (mpmath is not in the stdlib-only tooling) | per function, on c = e / (1 + κ + A), with e the golden value's error in ulp, κ the formula's componentwise condition number and A the source form's own amplification: 0.5, 1, 2 or 5 (amendment below); ≤ 0.5 ulp for the four single divisions | M5 part 4, 2026-12-02: 47 functions, 13,348 values, 79.0 % correctly rounded, every one within its bound; worst c 2.70 (cardinal_temperature); 374 outside the reference's domain (subnormal inputs or values, overflows, an intermediate out of range at an edge input) |
 | Euler / RK4 trajectories | a reference solution: classical RK4 in Python's `decimal` at 50 digits with 8,192 steps (and 4,096, whose difference bounds its own error; mpmath is not in the stdlib-only tooling), against the golden trajectories of one SIR and one SEIR problem at 8, 16, 32, 64 and 128 steps over the same span; and the Kermack–McKendrick final size (a unit test on both twins) | observed order of each halving past the first: Euler in [0.9, 1.1], RK4 in [3.8, 4.2]; the finest error at least 1,000× the reference's | M5 part 1, 2026-12-02: SIR Euler 0.93, 0.96, 0.98 (error 2.3·10⁻³ at 128 steps), RK4 3.92, 3.96, 3.98 (1.8·10⁻¹⁰); SEIR Euler 0.97, 0.99, 0.99 (4.0·10⁻⁴), RK4 3.88, 3.91, 3.94 (1.7·10⁻¹²); final-size residual below 5·10⁻³. At 256 steps SEIR's RK4 error (7·10⁻¹⁴) is rounding, not truncation, so the family stops at 128. M5 part 2, the two-compartment model, which has a step and no trajectory: one step at dt = 1/2 … 1/32 against the exact biexponential solution (Sylvester's formula, decimal at 50 digits) gives the local order — bounds Euler [1.8, 2.2], RK4 [4.6, 5.4] — measured Euler 1.95, 1.97, 1.99 and RK4 4.97, 4.99, 4.99 (one-step error 1.8·10⁻¹ and 7.5·10⁻⁸ at 1/32). Growth's competition has no trajectory function either; its RK4 step is hisab's, which the numerics rows pin |
 | Poisson samplers, SSA | exact pmf; analytic pure-death mean | goodness of fit at fixed seeds; moments | M1, M6 |
 | Literature values | `tests/validation.rs` | as the Rust tests | every milestone |
@@ -62,6 +62,50 @@ bound the algorithm itself.
   (kimiya ADR 0006; pramana `scripts/crverify/`).
 - **log10.** kimiya's `ph_from_h_concentration` calls `log10` inside kimiya, not jivanu: its rows left `math.tsv`, and
   probe 6 checks kimiya's function end to end (2,018 calls, identical to the accurate value).
+
+## Amendment (M5 part 4, 2026-12-02): the closed-form reference as built
+
+- **What it measures.** A golden value is the source's algorithm evaluated accurately; the port reproduces it at
+  0 ulp. `scripts/oracle/closed_forms.py`, run by `validate.py` on each module that has closed forms, compares it
+  with the function's formula evaluated exactly at the same binary64 inputs: the doc comment's formula (Rosso's CTMI
+  and CPM, Zwietering's Gompertz, the Bateman function …; attachment_rate, which documents none, by its expression),
+  written where it cancels in a form that does not, so that no cancellation decides the reference's precision. A
+  rational formula is evaluated in fractions; one with exp, ln or a real power in `decimal`, from 60 digits until two
+  evaluations agree to 40. 47 functions: growth's 14, biofilm's 2, metabolism's 8, genetics' 3, epidemiology's 5,
+  pharmacokinetics' 9 and resistance's 6 (every checkerboard cell). Outside it: the steps and trajectories (the
+  order rows above), genetics' counts and table sums (`gc_content`, `protein_molecular_weight`).
+- **The measure.** e = |golden − f(x)| / ulp(f(x)). An ill-conditioned input moves the exact value by more than a
+  rounding does (herd immunity at R₀ = 1 − 2⁻⁵³: 4.5·10¹⁵ ulp, κ = 9·10¹⁵), so e is set against κ = Σ|xᵢ·∂f/∂xᵢ| / |f|,
+  by central differences on the exact formula. Where the source's own form amplifies its roundings beyond κ, A adds
+  that amplification, computed from the row: logistic_growth and baranyi_roberts, A = |N − K| / K (their denominator
+  1 + ((K − n₀)/n₀)·e^(−μt) cancels when n₀ > K); gompertz, A = |ln(N/n₀)| (the exponent it exponentiates is rounded
+  first). The bound is on c = e / (1 + κ + A).
+- **The bounds**, each the first of 0.5, 1, 2, 5 at or above 1.5 times the worst c measured (`BOUND`; they may only
+  tighten). Correctly rounded (≤ 0.5 ulp, one division of exact inputs): `lineweaver_burk`, `lineweaver_burk_line`,
+  `r_naught`, `plasma_concentration`.
+
+| c ≤ | Functions |
+|---|---|
+| 0.5 | maintenance_substrate_rate, diffusion_through_matrix, mutation_rate, case_fatality_rate, effective_r, auc_iv_bolus, resistance_transfer_rate, fic_interaction |
+| 1 | exponential_growth, doubling_time, monod_kinetics, chemostat_steady_state, baranyi_roberts, ratkowsky_temperature, apparent_yield, tilman_r_star, cross_feeding_growth, michaelis_menten, competitive_inhibition, herd_immunity_threshold, critical_vaccination_coverage, half_life, elimination_rate, iv_bolus_concentration, oral_concentration, oral_cmax, auc_trapezoidal, kill_curve, fic_index, combination_kill_curve, checkerboard |
+| 2 | logistic_growth, gompertz, cardinal_ph, attachment_rate, uncompetitive_inhibition, noncompetitive_inhibition, hill_equation, emax_model, hardy_weinberg, selection_coefficient, oral_tmax |
+| 5 | cardinal_temperature |
+
+- **Outside the reference's domain** (counted, not bounded): 222 values with a subnormal input; 97 whose exact value is
+  subnormal; 29 that overflow, each ±inf in its row as required; and 26 where an intermediate leaves the range, each
+  at an edge input (f64::MAX, 10³⁰⁸, ±10³⁰⁰, 2⁻¹⁰²²) — Michaelis–Menten at S = K_m = 10³⁰⁸ is ∞/∞ = NaN where the value
+  is 1, oral_concentration at k_a = 10³⁰⁸ is ∞ where it is 9.05. Such a value away from an input beyond 2^±511 is a
+  failure, not a range value.
+- **Findings** (the source's behaviour, transcribed by P10; nothing in the port changes):
+  - logistic_growth and baranyi_roberts are not backward stable when n₀ > K: at n₀/K = 6·10⁵ and t = 0, where κ = 1,
+    the value is 1.4·10⁵ ulp off (relative 2.5·10⁻¹¹). The same function as K·n₀ / (n₀ + (K − n₀)·e^(−rt)) does not
+    cancel; changing it changes values, so it would be a post-port change with an ADR 005 row (the roadmap's 2.1.x
+    candidates).
+  - gompertz exponentiates a rounded logarithm: its error grows with |ln(N/n₀)| (21.6 ulp at 46.8, κ = 1.04).
+- **Checked.** 13 planted mutations each fail it: a correctly rounded function one ulp high, LN_2 read as 0.6931,
+  Gompertz's e as 2.718, Hill's K/S inverted, the kill curve without its −1, the Bateman limit without k_a,
+  Ratkowsky's guard dropped, an underflow to 0 and an overflow to ∞ at moderate inputs, values 10 and 30 ulp off at
+  small κ, a checkerboard cell 3 ulp off, and a function's rows removed.
 
 ## Consequences
 

@@ -13,7 +13,9 @@ imports only the token codec (golden.py), and recomputes every output another wa
 - constants: its own reading of rust-old/src's text, with its own completeness count;
 - json (serde_json's text and reading decisions): check_json.py — exact-fraction shortest digits, a byte-level
   escaper and a hand-written RFC 8259 parser, sharing nothing with the emitter's model_json.py.
-It also fixes each function's class (a row's class may not be widened). Exit status 1 on any disagreement."""
+It also fixes each function's class (a row's class may not be widened), and checks ADR 006's accuracy references: the
+simplex against exact rationals (exact_lp.py), the integrators' observed order, and every closed form of M2–M5 against
+its exact formula within its fixed bound (closed_forms.py). Exit status 1 on any disagreement."""
 import math
 import struct
 import sys
@@ -25,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import check_json  # noqa: E402  (model 2 of serde_json; see its docstring)
+import closed_forms  # noqa: E402  (ADR 006's closed-form accuracy reference; see its docstring)
 import golden as g  # noqa: E402  (the token codec only)
 
 M64 = (1 << 64) - 1
@@ -2942,6 +2945,9 @@ def main(argv):
             bad += check_pharmacokinetics(root, rows)
         if name == "resistance":
             bad += check_resistance(root, rows)
+        if name in closed_forms.MODULES:
+            print(f"  {name}: closed forms against their exact formulas (ADR 006, c = e / (1 + κ + A)):")
+            bad += closed_forms.check(name, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

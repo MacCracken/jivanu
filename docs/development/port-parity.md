@@ -502,8 +502,89 @@ CLAUDE.md's f64 rules stand as written.
 - **Model 2:** exact rationals and the decimal exp, every comparison on an IEEE ordering key, the JSON by
   `check_json.py` (which now reads a unit-enum field by its Rust type text); 13 of 13 planted mutations caught.
   **Replay: every row on the first run**, at 0 ulp.
-- **Accuracy:** resistance.rs has no ODE; its closed forms join ADR 006's closed-form row, still to be measured
-  (§5.1: growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves).
+- **Accuracy:** resistance.rs has no ODE; its closed forms joined ADR 006's closed-form row at part 4 (§8d).
 - **Tests:** all 21 of resistance.rs's tests, integration.rs's 2, validation.rs's 1, and the contracts; 50
   assertions. The ledger: 338 of 393; resistance PORTED, surface parity 26 of 26. The fuzz harness reads the two
   enums and CheckerboardResult.
+
+### 8d. Part 4: the closed forms against their exact formulas (2026-12-02; M5 done)
+
+ADR 006's closed-form row, scheduled for M2–M5: `scripts/oracle/closed_forms.py`, which `validate.py` runs on each
+module with closed forms. It sets every golden value of the 47 closed forms of M2–M5 against the formula evaluated
+exactly at the same inputs — fractions for a rational formula, `decimal` from 60 digits until two evaluations agree to
+40 for one with exp, ln or a real power — and bounds c = e / (1 + κ + A): e the error in ulp at the exact value, κ the
+formula's componentwise relative condition number (central differences on the exact formula; the trapezoid sum's
+partials analytically, checked against the differences on 200 random series), A the source form's own amplification
+(logistic and Baranyi–Roberts |N − K|/K, Gompertz |ln(N/n₀)|). Each bound is the first of 0.5, 1, 2, 5 at or above
+1.5 times the worst c; the four single divisions must be correctly rounded (CR). 9.6 s for the seven modules.
+
+| Module | Function | Values | Correctly rounded | Worst e (ulp) | κ there | A there | Worst c | Bound | Outside |
+|---|---|---|---|---|---|---|---|---|---|
+| biofilm | attachment_rate | 222 | 184 | 1.28 | 0.00124 | — | 1.278 | 2 | 5 subnormal input, 2 subnormal value |
+| biofilm | diffusion_through_matrix | 215 | 174 | 1.03 | 3 | — | 0.258 | 0.5 | 5 subnormal input, 3 subnormal value, 1 intermediate out of range |
+| epidemiology | case_fatality_rate | 208 | 207 | 0.5 | 2 | — | 0.167 | 0.5 | — |
+| epidemiology | critical_vaccination_coverage | 210 | 181 | 23.2 | 71.3 | — | 0.542 | 1 | 2 subnormal input |
+| epidemiology | effective_r | 214 | 214 | 0.5 | 2.5 | — | 0.237 | 0.5 | 2 subnormal input, 1 subnormal value |
+| epidemiology | herd_immunity_threshold | 211 | 161 | 4.5·10¹⁵ | 9·10¹⁵ | — | 0.514 | 1 | 2 subnormal input |
+| epidemiology | r_naught | 209 | 209 | 0.496 | 2 | — | 0.165 | CR | 4 subnormal input, 1 subnormal value, 1 overflow |
+| genetics | hardy_weinberg | 635 | 633 | 1.44 | 0.857 | — | 0.775 | 2 | 6 subnormal input, 1 subnormal value |
+| genetics | mutation_rate | 210 | 209 | 0.917 | 3 | — | 0.229 | 0.5 | — |
+| genetics | selection_coefficient | 215 | 180 | 1.22 | 6.8·10⁻⁹ | — | 1.223 | 2 | 6 subnormal input, 2 overflow |
+| growth | apparent_yield | 213 | 161 | 1.14 | 1.71 | — | 0.520 | 1 | 4 subnormal input, 2 subnormal value, 1 intermediate out of range |
+| growth | baranyi_roberts | 231 | 155 | 8.23 | 22.4 | 0.841 | 0.534 | 1 | 5 subnormal input, 1 intermediate out of range |
+| growth | cardinal_ph | 225 | 171 | 1.29 | 735 | — | 0.837 | 2 | 4 subnormal input, 1 intermediate out of range |
+| growth | cardinal_temperature | 229 | 126 | 10.3 | 21 | — | 2.699 | 5 | 6 subnormal input, 3 intermediate out of range |
+| growth | chemostat_steady_state | 321 | 222 | 3.25 | 30.4 | — | 0.358 | 1 | 8 subnormal input, 2 subnormal value, 1 overflow |
+| growth | cross_feeding_growth | 224 | 172 | 1.45 | 4.97 | — | 0.617 | 1 | 5 subnormal input, 2 subnormal value, 1 intermediate out of range |
+| growth | doubling_time | 205 | 160 | 0.726 | 1 | — | 0.363 | 1 | 2 subnormal input, 2 subnormal value |
+| growth | exponential_growth | 221 | 130 | 155 | 704 | — | 0.571 | 1 | 5 subnormal input, 1 subnormal value, 4 overflow |
+| growth | gompertz | 225 | 71 | 21.6 | 1.04 | 46.8 | 1.211 | 2 | 4 subnormal input, 1 intermediate out of range |
+| growth | logistic_growth | 228 | 124 | 1.4·10⁵ | 1 | 6.1·10⁵ | 1.285 | 2 | 6 subnormal input, 2 subnormal value |
+| growth | maintenance_substrate_rate | 218 | 189 | 0.895 | 2 | — | 0.298 | 0.5 | 3 subnormal input, 1 overflow |
+| growth | monod_kinetics | 216 | 145 | 1.43 | 1.22 | — | 0.647 | 1 | 3 subnormal input, 2 subnormal value, 2 intermediate out of range |
+| growth | ratkowsky_temperature | 223 | 134 | 2.52 | 4.35 | — | 0.471 | 1 | 5 subnormal input, 1 subnormal value, 4 overflow |
+| growth | tilman_r_star | 141 | 102 | 2.67 | 5.43 | — | 0.416 | 1 | 2 subnormal input, 1 subnormal value, 3 overflow |
+| metabolism | competitive_inhibition | 227 | 150 | 1.88 | 5 | — | 0.655 | 1 | 9 subnormal input, 3 subnormal value, 2 intermediate out of range |
+| metabolism | emax_model | 236 | 164 | 5.49 | 43.7 | — | 0.672 | 2 | 8 subnormal input, 2 subnormal value |
+| metabolism | hill_equation | 235 | 163 | 4.29 | 49.3 | — | 0.702 | 2 | 8 subnormal input, 2 subnormal value, 1 intermediate out of range |
+| metabolism | lineweaver_burk | 422 | 422 | 0.499 | 1 | — | 0.250 | CR | 8 subnormal input, 2 subnormal value |
+| metabolism | lineweaver_burk_line | 421 | 421 | 0.498 | 2 | — | 0.249 | CR | 8 subnormal input, 2 subnormal value, 1 overflow |
+| metabolism | michaelis_menten | 220 | 158 | 1.29 | 1 | — | 0.643 | 1 | 5 subnormal input, 1 subnormal value, 2 intermediate out of range |
+| metabolism | noncompetitive_inhibition | 227 | 143 | 1.51 | 3 | — | 0.693 | 2 | 9 subnormal input, 2 subnormal value, 3 intermediate out of range |
+| metabolism | uncompetitive_inhibition | 227 | 147 | 2 | 1.06 | — | 0.972 | 2 | 9 subnormal input, 1 subnormal value, 4 intermediate out of range |
+| pharmacokinetics | auc_iv_bolus | 210 | 162 | 1.14 | 3 | — | 0.285 | 0.5 | 5 subnormal input, 2 subnormal value, 1 overflow |
+| pharmacokinetics | auc_trapezoidal | 89 | 50 | 2.94 | 7.99 | — | 0.411 | 1 | 1 overflow, 1 intermediate out of range |
+| pharmacokinetics | elimination_rate | 206 | 161 | 0.79 | 1 | — | 0.395 | 1 | 2 subnormal input, 2 subnormal value |
+| pharmacokinetics | half_life | 207 | 160 | 0.748 | 1 | — | 0.374 | 1 | 2 subnormal input, 2 subnormal value |
+| pharmacokinetics | iv_bolus_concentration | 223 | 143 | 108 | 401 | — | 0.429 | 1 | 5 subnormal input, 2 subnormal value, 1 overflow |
+| pharmacokinetics | oral_cmax | 220 | 97 | 2.58 | 4.78 | — | 0.451 | 1 | 4 subnormal input, 1 subnormal value, 1 overflow |
+| pharmacokinetics | oral_concentration | 297 | 151 | 109 | 580 | — | 0.529 | 1 | 8 subnormal input, 5 subnormal value, 1 intermediate out of range |
+| pharmacokinetics | oral_tmax | 233 | 150 | 1.91 | 1 | — | 0.957 | 2 | 4 subnormal input, 1 intermediate out of range |
+| pharmacokinetics | plasma_concentration | 222 | 222 | 0.499 | 2 | — | 0.166 | CR | 6 subnormal input, 1 subnormal value, 1 overflow |
+| resistance | checkerboard | 2,440 | 2,249 | 1.17 | 2 | — | 0.390 | 1 | 1 subnormal input, 3 overflow |
+| resistance | combination_kill_curve | 209 | 113 | 523 | 2.02e+03 | — | 0.511 | 1 | 8 subnormal input, 25 subnormal value |
+| resistance | fic_index | 227 | 173 | 1 | 2 | — | 0.334 | 1 | 6 subnormal input, 3 overflow |
+| resistance | fic_interaction | 228 | 187 | 0.91 | 2 | — | 0.303 | 0.5 | 2 subnormal input |
+| resistance | kill_curve | 233 | 168 | 242 | 1.14e+03 | — | 0.415 | 1 | 8 subnormal input, 15 subnormal value |
+| resistance | resistance_transfer_rate | 220 | 182 | 1.03 | 3 | — | 0.257 | 0.5 | 3 subnormal input, 4 subnormal value, 1 overflow |
+
+- **Totals:** 13,348 values, 10,550 correctly rounded (79.0 %), none past its bound; the worst c is
+  cardinal_temperature's 2.70 (3.3 ulp at κ = 0.23, the CTMI's ten roundings around a flat optimum).
+- **Outside the domain** (374): 222 values with a subnormal input, 97 with a subnormal exact value, 29 overflows (each
+  ±inf in its row), and 26 where an intermediate leaves the range, every one at an edge input — f64::MAX, 10³⁰⁸,
+  ±10³⁰⁰ or 2⁻¹⁰²² (Michaelis–Menten at S = K_m = 10³⁰⁸: ∞/∞ = NaN where the value is 1; oral_concentration at
+  k_a = 10³⁰⁸: ∞ where it is 9.05; uncompetitive inhibition at K_i = 2⁻¹⁰²²: 0 where it is 3.1·10⁻³⁰⁸).
+- **Findings** (the source's behaviour, which the port transcribes): logistic_growth and baranyi_roberts cancel in
+  1 + ((K − n₀)/n₀)·e^(−rt) when n₀ > K — at n₀/K = 6.1·10⁵ and t = 0 the value is 1.4·10⁵ ulp off (relative
+  2.5·10⁻¹¹) where κ = 1, and K·n₀ / (n₀ + (K − n₀)·e^(−rt)) would not cancel (a post-port candidate, roadmap 2.1.x);
+  gompertz exponentiates a rounded logarithm, 21.6 ulp at |ln(N/n₀)| = 46.8.
+- **Reference checks:** a first version computed the Bateman difference as e^(−k_e·t) − e^(−k_a·t); at
+  k_a = 1.0000000000000002·10⁻³⁰⁰, k_e = 10⁻³⁰⁰ that difference is 4·10⁻³¹⁶ of 1, so it was 0 at 60 and at 120 digits
+  and looked converged. The formulas that cancel were rewritten in forms that do not, and the rational ones moved to
+  fractions, where nothing is rounded. An exp of −10⁸ (a kill curve at 1.6·10⁸ times its MIC) is kept as a stand-in
+  far below 2⁻¹⁰⁷⁴ rather than converted into a 10⁸-digit fraction (resistance's rows 98 s → 1 s).
+- **Mutations:** 13 of 13 planted mutations fail it — r_naught one ulp high, LN_2 read as 0.6931, Gompertz's e as
+  2.718, Hill's K/S inverted, the kill curve without its −1, the Bateman limit without k_a, Ratkowsky's T ≤ T_min
+  guard dropped, Michaelis–Menten underflowing to 0 and the IV bolus overflowing to ∞ at moderate inputs, logistic
+  10 ulp off where A ≈ 0, cardinal_temperature 30 ulp off at κ < 1, a checkerboard cell 3 ulp off, tilman_r_star's
+  rows removed.

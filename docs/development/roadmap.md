@@ -16,7 +16,7 @@ with no Rust in the tooling (ADR 004).
 | M2 | Growth, biofilm, taxonomy | done 2026-12-02 |
 | M3 | Metabolism and the simplex (FBA/FVA) | done 2026-12-02 (parts 1, 2a, 2b) |
 | M4 | Genetics | done 2026-12-02 |
-| M5 | Epidemiology, pharmacokinetics, resistance | parts 1–3 done 2026-12-02 (epidemiology, pharmacokinetics, resistance); open: ADR 006's closed-form accuracy row (proposed part 4) |
+| M5 | Epidemiology, pharmacokinetics, resistance | done 2026-12-02 (parts 1–4: epidemiology, pharmacokinetics, resistance, ADR 006's closed-form accuracy reference) |
 | M6 | Stochastic simulation | |
 | M7 | Bridges, with `[lib.kimiya]` | |
 | M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | |
@@ -31,6 +31,10 @@ with no Rust in the tooling (ADR 004).
 - Performance and documentation.
 
 ### 2.1.x onward — the feature roadmap (carried from 1.x; Cyrius only)
+
+**Accuracy** (found by ADR 006's references; each changes values, so an ADR 005 row and a migration note)
+- logistic_growth and baranyi_roberts as K·n₀ / (n₀ + (K − n₀)·e^(−rt)): the 1.x form cancels when n₀ > K (1.4·10⁵
+  ulp at n₀/K = 6·10⁵, t = 0; ADR 006's M5 part 4 amendment)
 
 **High-value extensions**
 - Genome-scale FBA (1000+ reactions, sparse matrices / revised simplex)

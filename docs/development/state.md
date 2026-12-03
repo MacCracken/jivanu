@@ -19,7 +19,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M2 Growth | done 2026-12-02 (parts 1–3: growth.rs, biofilm.rs, taxonomy.rs) |
 | M3 Metabolism | done 2026-12-02 (parts 1, 2a, 2b: the simplex; metabolism.rs's kinetics, network, FBA and FVA) |
 | M4 Genetics | done 2026-12-02 (genetics.rs) |
-| M5 Epidemiology, PK, resistance | parts 1–3 done 2026-12-02 (epidemiology.rs, pharmacokinetics.rs, resistance.rs); open: ADR 006's closed-form accuracy row (M2–M5) |
+| M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
 | M6–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -192,6 +192,15 @@ M5 part 3 (2026-12-02):
   resistance.rs 21 of 21; surface parity 26 of 26; the ledger 338 of 393.
 - Benchmarks: fic_index 21 ns, kill_curve 78 ns (Rust 5.15, 13.12 ns).
 
+M5 part 4 (2026-12-02; M5 done):
+- ADR 006's closed-form row: `scripts/oracle/closed_forms.py`, run by `validate.py`, sets each golden value of the
+  47 closed forms of M2–M5 against its formula evaluated exactly (fractions, or `decimal` from 60 digits until two
+  evaluations agree to 40) and bounds c = e / (1 + κ + A) per function (0.5, 1, 2 or 5; the four single divisions
+  correctly rounded). 13,348 values, 79.0 % correctly rounded, none past its bound (worst c 2.70); 374 outside the
+  domain (subnormal inputs or values, overflows, 26 edge-input rows whose intermediate leaves the range). 13 of 13
+  mutations caught. Found: logistic_growth and baranyi_roberts cancel when n₀ > K (1.4·10⁵ ulp at n₀/K = 6·10⁵,
+  κ = 1), a post-port candidate on the roadmap.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -217,6 +226,8 @@ M5 part 3 (2026-12-02):
   metabolism 52, genetics 59, epidemiology 31, pharmacokinetics 29, resistance 21, integration 22, validation 17), 0
   due unported;
   the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
+- Accuracy references (ADR 006, in `validate.py`): the simplex against exact rationals, the integrators' observed
+  orders, and the 47 closed forms against their exact formulas (13,348 values within their bounds).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754,
   epidemiology 2,918 (B 2,814, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,671
   (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
@@ -253,7 +264,5 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M5's three modules are ported. One M5 item is open: ADR 006's closed-form accuracy row ("pending, per function, in
-ulp", scheduled M2–M5; port plan §5.1) — each closed form's error against its exact formula evaluated at high
-precision (growth laws, Monod, Michaelis–Menten, Bateman, IV, Tmax, Hill, kill curves), with a fixed bound per
-function. Proposed as M5 part 4, which closes M5; then M6 (stochastic.rs).
+M5 is done. Next: M6, stochastic simulation (stochastic.rs: the SSA with its propensity callback, tau-leaping; port
+plan §6), with ADR 006's sampler row (the exact Poisson pmf; the analytic pure-death mean).

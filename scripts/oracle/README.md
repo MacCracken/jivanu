@@ -33,6 +33,7 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
 | genetics' behaviour | `emit/m_genetics.py`: Python's binary64 operators and int-to-float, byte loops, `bytes.decode` for the offending character, rustsrc.py's tables | genetics_spec's line-scan tables, exact rationals, `u64_as_f64`, its own byte loops and UTF-8 lead-byte decoder |
 | metabolism's kinetics, network, FBA and FVA | `emit/m_metabolism.py`: Python's binary64 operators, `pow` from MPFR, `from_reactions` on a dict index, FBA and FVA on `model_lp.py`; the nested JSON through `model_json.py`'s kinds | exact rationals and the decimal `pow`; `from_reactions` by a list scan, each cell folded per metabolite; FBA and FVA on its own lp.rs transcription, then against `exact_lp.py` (every FVA endpoint as its own exact LP); the struct fields, `const fn` literals and enums by its own line scans; the JSON by `check_json.py`'s reader of the fields' Rust type text |
 | classes | as emitted | fixed per function: a row's class may not be widened |
+| ADR 006's closed-form reference (M5 part 4) | — | `closed_forms.py`: each of the 47 closed forms of M2–M5 evaluated exactly at a row's inputs (fractions, or `decimal` from 60 digits until two evaluations agree to 40), the golden value's error in ulp over 1 + κ + A within its fixed bound |
 
 Neither imports the other's models; they share only the token codec (`golden.py`). A mutation test (an `exp` output
 1 ulp off, the exact tie `pow(9·2⁻⁴³⁰, 2.5)` rounded as glibc rounds it, a wrapped `saturating_mul`, a class widened
@@ -42,7 +43,9 @@ ulp in five kinetics and three network functions, a steady-state answer, a writt
 ADR 005 row 14 note relabelled) and eight FBA/FVA ones (a flux, an objective, a feasibility flag, each end of an FVA
 range, an error variant, FbaResult's text and a read flag), eleven genetics ones, eleven epidemiology ones, eleven pharmacokinetics ones and thirteen resistance ones (an ulp in
 each closed form and a checkerboard cell, a class at a threshold, a min_fic, the zero grid's class, a written digit,
-a ragged read's note relabelled or dropped, an enum refusal).
+a ragged read's note relabelled or dropped, an enum refusal). Thirteen more fail `closed_forms.py` alone, as a misreading
+shared by both models would (a constant misread, a formula, a guard dropped, a spurious underflow or overflow, values
+past their bound, a function's rows gone).
 
 ## The golden format (format 1, `golden.py`)
 
