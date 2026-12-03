@@ -19,11 +19,18 @@ model_rng.py, ln correctly rounded from MPFR):
   shortened to t_end; and seeded networks of 1–4 species and 1–5 reactions.
 - StochasticReaction's and StochasticState's JSON (ADR 007): every distinct reaction and some states written, and
   documents read around them (a species at 2^63, which bayan cannot hold, is an ADR 007 reader-limit row).
+- M6 part 2 (ADR 006's SSA row): `stochastic::gillespie_ssa [final histogram]` and `growth::gillespie_birth_death
+  [final histogram]` (class C): the final population of species 0 over 2,000 runs at seeds seed0 … seed0 + 1,999, in
+  unit bins from 0 and one past the last. In: the network as above (or growth's `i:n0 f:b f:d`), then `f:t_end
+  i:max_events i:seed0 i:runs i:bins` (growth's without max_events); out `v:bins+1` and the counts. Pure death (its
+  final population exactly binomial), pure birth (negative binomial) and linear birth–death (Kendall's law): validate.py
+  sets each against the exact distribution.
 The data file holds the two structs' field names (datafile.py)."""
 import math
 
 import datafile as D
 import golden as g
+import model_growth
 import model_json as J
 import model_rng
 import mpfr
@@ -281,6 +288,37 @@ def tau_cases(r):
     return out
 
 
+# ── the final-population histograms (M6 part 2) ──
+
+RUNS = 2000
+SSA_HIST = [([20], bd(0.0, 1.0), 1.0, 10000, 70000, 24), ([5], bd(0.5, 0.0), 1.0, 10000, 80000, 60),
+            ([5], bd(0.6, 0.4), 2.0, 10000, 90000, 60)]
+GROWTH_HIST = [(5, 0.6, 0.4, 2.0, 100000, 60), (20, 0.0, 1.0, 1.0, 110000, 24)]
+
+
+def final_histogram(finals, bins):
+    counts = [0] * (bins + 1)
+    for n in finals:
+        counts[min(n, bins)] += 1
+    return counts
+
+
+def histogram_rows(m):
+    for initial, fam, t_end, max_events, seed0, bins in SSA_HIST:
+        finals = [gillespie_ssa(initial, BIRTH_DEATH, fam, t_end, max_events, seed0 + k)[-1][1][0] for k in range(RUNS)]
+        ins = toks_initial(initial) + toks_reactions(BIRTH_DEATH) + toks_family(fam) + [
+            g.f(t_end), g.u(max_events), g.u(seed0), g.i(RUNS), g.i(bins)]
+        m.row("stochastic::gillespie_ssa [final histogram]", "C", ins,
+              [g.v(bins + 1)] + [g.i(x) for x in final_histogram(finals, bins)],
+              brief=f"<{RUNS} runs from {initial[0]}, rates {fam[1][0][0]!r} and {fam[1][1][0]!r}, to {t_end!r}>")
+    for n0, b, d, t_end, seed0, bins in GROWTH_HIST:
+        finals = [model_growth.gillespie_birth_death(n0, b, d, t_end, seed0 + k)[-1][1] for k in range(RUNS)]
+        m.row("growth::gillespie_birth_death [final histogram]", "C",
+              [g.u(n0), g.f(b), g.f(d), g.f(t_end), g.u(seed0), g.i(RUNS), g.i(bins)],
+              [g.v(bins + 1)] + [g.i(x) for x in final_histogram(finals, bins)],
+              brief=f"<{RUNS} runs from {n0}, rates {b!r} and {d!r}, to {t_end!r}>")
+
+
 # ── tokens ──
 
 def toks_initial(initial):
@@ -350,6 +388,7 @@ def emit():
         reactions += rxns
         m.row("stochastic::tau_leaping", "C", ins, out, brief=brief(fam, rxns, initial))
     json_rows(m, reactions, states)
+    histogram_rows(m)
     data = D.header("stochastic", "stochastic.rs's structs' field names", "m_stochastic.py", enums=False)
     for name, var in STRUCTS:
         data += D.fields_section("stochastic", name, var, [f for f, _ in rustsrc.struct_fields("stochastic", name)])

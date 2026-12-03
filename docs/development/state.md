@@ -20,7 +20,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M3 Metabolism | done 2026-12-02 (parts 1, 2a, 2b: the simplex; metabolism.rs's kinetics, network, FBA and FVA) |
 | M4 Genetics | done 2026-12-02 (genetics.rs) |
 | M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
-| M6 Stochastic | part 1 done 2026-12-02 (stochastic.rs); next: part 2, ADR 006's sampler and SSA accuracy row |
+| M6 Stochastic | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
 | M7–M8 | not started |
 
 M0 part 1 (2026-12-02):
@@ -212,6 +212,13 @@ M6 part 1 (2026-12-02):
   stochastic.rs 17 of 17; surface parity 8 of 8; the ledger 355 of 393.
 - Benchmarks: gillespie_ssa_100 14.3 µs, tau_leaping_1e6_pop 6.07 µs (Rust 2.51 µs, 817.73 ns).
 
+M6 part 2 (2026-12-02; M6 done):
+- ADR 006's sampler and SSA row: 17 golden histogram rows (12 Poisson histograms of 20,000 draws, λ = 0.5 … 10⁹; five
+  final-population histograms of 2,000 SSA or growth-Gillespie runs), reproduced by both models and replayed by the
+  port; `scripts/oracle/stats.py` (run by `validate.py`) sets each against its exact law (Poisson, binomial, Yule,
+  Kendall's birth–death) with fixed bounds, χ² p ≥ 10⁻³ and |z| ≤ 4: measured p 0.033–0.979, |z| ≤ 1.92. Eight planted
+  bugs fail it; PTRS's 0.43 read as 0.93 is no distribution change (its rejection test absorbs it).
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -239,14 +246,15 @@ M6 part 1 (2026-12-02):
   validation 17), 0 due unported;
   the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
 - Accuracy references (ADR 006, in `validate.py`): the simplex against exact rationals, the integrators' observed
-  orders, and the 47 closed forms against their exact formulas (13,348 values within their bounds).
+  orders, the 47 closed forms against their exact formulas (13,348 values within their bounds), and the samplers' and
+  SSA's 17 histograms against their exact laws (`stats.py`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754,
   epidemiology 2,918 (B 2,814, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,671
   (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
   7,622 (C 568, B 5,110, A 1,944), numerics 1,245 (B), pharmacokinetics 2,893 (B 1,672, C 1,178, A 43), resistance
-  2,019 (C 585, B 976, A 458), rng 324 (A 42, C 282), stochastic 549 (C 223, A 326), taxonomy 619 (A); `validate.py`
+  2,019 (C 585, B 976, A 458), rng 336 (A 42, C 294), stochastic 554 (C 228, A 326), taxonomy 619 (A); `validate.py`
   agrees on every row.
-- Parity harness: 75,530 ok, 142 accepted (ADR 007's reader limits 109, ADR 005 row 11 1, row 14 27, row 16 5), 0
+- Parity harness: 75,547 ok, 142 accepted (ADR 007's reader limits 109, ADR 005 row 11 1, row 14 27, row 16 5), 0
   failed, 0 pending; the same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
 - Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8, taxonomy.rs 14 of 14,
   lp.rs 7 of 7, metabolism.rs 52 of 52, genetics.rs 59 of 59, epidemiology.rs 31 of 31, pharmacokinetics.rs 29 of 29,
@@ -277,6 +285,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M6 part 1 is done (stochastic.rs). Next: M6 part 2, ADR 006's sampler and SSA row ("goodness of fit at fixed seeds;
-moments", scheduled M1 and M6): the Poisson samplers' draws against the exact pmf on both sides of PTRS_THRESHOLD, and
-the SSA's pure-death mean against N₀e^(−dt), with fixed bounds. That closes M6; then M7 (the bridges).
+M6 is done. Every ADR 006 accuracy row is now measured except the literature values, which travel with each module's
+tests. Next: M7, the bridges (bridge.rs: the cross-crate functions, with `[lib.kimiya]`'s kimiya bridges; port plan
+§6).

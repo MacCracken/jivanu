@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 
 import check_json  # noqa: E402  (model 2 of serde_json; see its docstring)
 import closed_forms  # noqa: E402  (ADR 006's closed-form accuracy reference; see its docstring)
+import stats  # noqa: E402  (ADR 006's sampler and SSA reference: exact laws, goodness of fit)
 import golden as g  # noqa: E402  (the token codec only)
 
 M64 = (1 << 64) - 1
@@ -110,7 +111,8 @@ CLASS.update({f"resistance::{fn}": "B" for fn in ("resistance_transfer_rate", "f
 CLASS.update({"resistance::classify_interaction": "A", "enum AntibioticClass": "A", "enum DrugInteraction": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("AntibioticClass", "DrugInteraction", "CheckerboardResult")})
-CLASS.update({"stochastic::gillespie_ssa": "C", "stochastic::tau_leaping": "C"})
+CLASS.update({"stochastic::gillespie_ssa": "C", "stochastic::tau_leaping": "C", "rng::Lcg::poisson [histogram]": "C",
+              "stochastic::gillespie_ssa [final histogram]": "C", "growth::gillespie_birth_death [final histogram]": "C"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("StochasticReaction", "StochasticState")})
 
@@ -773,6 +775,9 @@ def check_error(root, rows):
 
 # ── rng.rs: a second transcription on the decimal primitives ─────────────────────────────────────────────────────
 
+_RNG_SETUP = {}       # λ -> Knuth's e^-λ, or PTRS's (ln λ, b, a, ln(1/α), v_r): the same values each draw recomputes
+
+
 class _Rng:
     """rng.rs again, written apart from model_rng.py: exact integers for the LCG, the decimal model's ln / exp / sqrt."""
 
@@ -785,18 +790,20 @@ class _Rng:
 
     def draw(self, lam):
         if lam < 30.0:
-            limit, k, p = cr_exp(-lam), 0, 1.0
+            if lam not in _RNG_SETUP:                     # the per-λ constants, once (M6 part 2: 20,000 draws a λ)
+                _RNG_SETUP[lam] = cr_exp(-lam)
+            limit, k, p = _RNG_SETUP[lam], 0, 1.0
             while True:
                 k += 1
                 p = p * self.uniform()
                 if p <= limit:
                     return max(k - 1, 0)
-        sl = cr_sqrt(lam)
-        ll = cr_ln(lam)
-        b = 0.931 + 2.53 * sl
-        a = -0.059 + 0.02483 * b
-        lia = cr_ln(1.1239 + 1.1328 / (b - 3.4))
-        vr = 0.9277 - 3.6224 / (b - 2.0)
+        if lam not in _RNG_SETUP:
+            sl = cr_sqrt(lam)
+            b = 0.931 + 2.53 * sl
+            _RNG_SETUP[lam] = (cr_ln(lam), b, -0.059 + 0.02483 * b, cr_ln(1.1239 + 1.1328 / (b - 3.4)),
+                               0.9277 - 3.6224 / (b - 2.0))
+        ll, b, a, lia, vr = _RNG_SETUP[lam]
         while True:
             u = self.uniform() - 0.5
             v = self.uniform()
@@ -834,6 +841,7 @@ def check_rng(root, rows):
     text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
     mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
     bad = 0
+    hist = []
     for fn, cls, ins, outs in rows:
         if fn == "rng::Lcg::next_f64":
             r = _Rng(tok_i(ins[0]), mult)
@@ -848,11 +856,25 @@ def check_rng(root, rows):
             ok = outs == want + [f"i:{r.s}"]
         elif fn == "rng::ln_factorial":
             ok = same_f(outs[0], _ln_fact(fbits(tok_f(ins[0]))))
+        elif fn == "rng::Lcg::poisson [histogram]":
+            seed, lam = tok_i(ins[0]), fbits(tok_f(ins[1]))
+            n, lo, width, bins, c = (tok_i(t) for t in ins[2:])
+            r, counts, s1, s2 = _Rng(seed, mult), [0] * (bins + 2), 0, 0
+            for _ in range(n):
+                k = r.draw(lam)
+                counts[0 if k < lo else min(1 + (k - lo) // width, bins + 1)] += 1
+                s1, s2 = s1 + k, s2 + (k - c) ** 2
+            ok = outs == [f"v:{bins + 2}"] + [f"i:{x}" for x in counts] + [f"i:{s1}", f"i:{s2}"]
+            if ok:
+                hist.append((lam, n, lo, width, bins, c, counts, s1, s2))
         else:
             ok = False
         if not ok:
             print(f"  FAILED rng: {fn} {' '.join(ins)}")
             bad += 1
+    if hist:
+        print("  rng: the samplers' histograms against the exact Poisson pmf (ADR 006):")
+        bad += sum(stats.poisson_row(*h) for h in hist)
     return bad
 
 
@@ -1383,14 +1405,8 @@ def _gr_n_strain(rk4, ins, outs):
         return outs == [f"E:{e.variant}"]
 
 
-def _gr_gillespie(root, ins, outs):
-    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
-    n0, b, d, te, seed = int(ins[0][2:]), fbits(tok_f(ins[1])), fbits(tok_f(ins[2])), fbits(tok_f(ins[3])), int(ins[4][2:])
-    try:
-        _nonneg(b, d); _pos(te)
-    except _Refused as e:
-        return outs == [f"E:{e.variant}"]
+def _gr_gillespie_events(n0, b, d, te, seed, mult):
+    """growth::gillespie_birth_death's events [(t, n)], the rates and t_end already validated."""
     ev = [(0.0, n0)]
     t, n, rng = 0.0, n0, _Rng(seed, mult)
     while t < te and n > 0:
@@ -1405,6 +1421,18 @@ def _gr_gillespie(root, ins, outs):
             break
         n = min(n + 1, M64) if u2 < x_div(x_mul(b, nf), total) else max(n - 1, 0)
         ev.append((t, n))
+    return ev
+
+
+def _gr_gillespie(root, ins, outs):
+    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
+    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    n0, b, d, te, seed = int(ins[0][2:]), fbits(tok_f(ins[1])), fbits(tok_f(ins[2])), fbits(tok_f(ins[3])), int(ins[4][2:])
+    try:
+        _nonneg(b, d); _pos(te)
+    except _Refused as e:
+        return outs == [f"E:{e.variant}"]
+    ev = _gr_gillespie_events(n0, b, d, te, seed, mult)
     if outs[0] != f"v:{len(ev)}" or len(outs) != 1 + 2 * len(ev):
         return False
     return all(same_f(outs[1 + 2 * i], tm) and outs[2 + 2 * i] == f"i:{pop}" for i, (tm, pop) in enumerate(ev))
@@ -3038,12 +3066,20 @@ def _st_value(ty, ins):
     return [tok_f(ins[0]), [tok_i(t) for t in ins[2:2 + n]]], 2 + n
 
 
+def _st_hist_toks(finals, bins):
+    counts = [0] * (bins + 1)
+    for n in finals:
+        counts[min(n, bins)] += 1
+    return [f"v:{bins + 1}"] + [f"i:{c}" for c in counts]
+
+
 def check_stochastic(root, rows):
     text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
     mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
     structs = module_structs(root, "stochastic")
     notes = _golden_notes(root, "stochastic")
     bad = 0
+    hist = []
     for fn, cls, ins, outs in rows:
         try:
             if fn.startswith("serde_json::to_string<"):
@@ -3061,6 +3097,25 @@ def check_stochastic(root, rows):
                 else:
                     ok = outs == serde and m is not None and m.group(1) == "ADR 007 reader limit" and \
                         check_json.read_type(ty, structs, doc, "bayan") != serde and m.group(2).split(" ") == port
+            elif fn == "growth::gillespie_birth_death [final histogram]":
+                n0, b, d, te = tok_i(ins[0]), fbits(tok_f(ins[1])), fbits(tok_f(ins[2])), fbits(tok_f(ins[3]))
+                seed0, runs, bins = (tok_i(t) for t in ins[4:])
+                finals = [_gr_gillespie_events(n0, b, d, te, seed0 + k, mult)[-1][1] for k in range(runs)]
+                ok = outs == _st_hist_toks(finals, bins)
+                if ok:
+                    hist.append((f"growth::gillespie_birth_death from {n0}, b {b!r}, d {d!r}, t {te!r}", n0, b, d, te,
+                                 bins, [tok_i(t) for t in outs[1:]]))
+            elif fn == "stochastic::gillespie_ssa [final histogram]":
+                init, rxns, fam, rest = _st_parse(ins)
+                te, max_events, seed0, runs, bins = fbits(tok_f(rest[0])), *(tok_i(t) for t in rest[1:])
+                finals = [_st_ssa(init, rxns, fam, te, max_events, seed0 + k, mult)[-1][1][0] for k in range(runs)]
+                ok = outs == _st_hist_toks(finals, bins)
+                (b, _), (d, _) = fam[1]
+                if ok and fam[0] == "mass" and len(init) == 1 and rxns == [[(0, 1)], [(0, -1)]]:
+                    hist.append((f"stochastic::gillespie_ssa from {init[0]}, b {b!r}, d {d!r}, t {te!r}", init[0], b,
+                                 d, te, bins, [tok_i(t) for t in outs[1:]]))
+                elif ok:
+                    ok = False                                # only the birth–death network has a law here
             else:
                 init, rxns, fam, rest = _st_parse(ins)
                 if fn == "stochastic::gillespie_ssa":
@@ -3085,6 +3140,9 @@ def check_stochastic(root, rows):
         if [n.decode() for n in names] != [f for f, _ in fields]:
             bad += 1
             print(f"  stochastic_data.cyr: {var}")
+    if hist:
+        print("  stochastic: the final populations against the processes' exact laws (ADR 006):")
+        bad += sum(stats.final_row(*h) for h in hist)
     return bad
 
 

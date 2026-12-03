@@ -120,6 +120,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ([ADR 005](docs/adr/005-port-api-divergences.md) rows 3, 4 and 17). 549 golden rows (148 SSA and 75 tau-leaping
   runs, including the selection's `rposition` fallback and λ = +∞ draws) checked by two models and replayed on three
   targets; stochastic.rs's 17 tests.
+- M6 part 2 (M6 done): [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s sampler and SSA reference
+  (`scripts/oracle/stats.py`, run by `validate.py`). Golden histograms of the Poisson samplers' draws (20,000 a λ, from
+  0.5 to 10⁹) and of the SSA's and growth's Gillespie's final populations (2,000 runs each), reproduced by both models
+  and replayed by the port, are set against their exact laws (Poisson, binomial, the Yule law, Kendall's birth–death
+  law): every row's χ² p ≥ 10⁻³ and its moments' z-scores within ±4.
 
 ### Fixed
 

@@ -128,6 +128,14 @@ fn _par_starts(p, len, s): i64 {
     return memeq(p, s, n);
 }
 
+# 1 if [p, p + len) ends with the C string `s`.
+#must_use
+fn _par_ends(p, len, s): i64 {
+    var n = strlen(s);
+    if (len < n) { return 0; }
+    return memeq(p + len - n, s, n);
+}
+
 # The error code whose variant name is [p, p + len), or -1.
 #must_use
 fn _par_error_code(p, len): i64 {
@@ -2317,6 +2325,44 @@ fn _par_genetics(fp, fl): i64 {
 
 # ── rng ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
+# ADR 006's sampler row (M6 part 2): n draws from r at λ binned as the row asks — below lo, each [lo + j·width,
+# lo + (j + 1)·width), at or past the last bin — then Σk and Σ(k − c)².
+fn _par_poisson_hist(r: *JvnLcg): i64 {
+    var lam: f64 = _par_in(1);
+    var n = _par_in(2);
+    var lo = _par_in(3);
+    var w = _par_in(4);
+    var bins = _par_in(5);
+    var c = _par_in(6);
+    var counts = alloc((bins + 2) * 8);
+    memset(counts, 0, (bins + 2) * 8);
+    var s1 = 0;
+    var s2 = 0;
+    var j = 0;
+    while (j < n) {
+        var k = _jvn_lcg_poisson(r, lam);
+        var cell = 0;
+        if (_jvn_u64_lt(k, lo) == 0) {
+            cell = 1 + (k - lo) / w;
+            if (cell > bins + 1) { cell = bins + 1; }
+        }
+        store64(counts + cell * 8, load64(counts + cell * 8) + 1);
+        var dk = k - c;
+        s1 = s1 + k;
+        s2 = s2 + dk * dk;
+        j = j + 1;
+    }
+    _par_got_seq(bins + 2);
+    j = 0;
+    while (j < bins + 2) {
+        _par_got_i(load64(counts + j * 8));
+        j = j + 1;
+    }
+    _par_got_i(s1);
+    _par_got_i(s2);
+    return 1;
+}
+
 # The rng rows: the LCG's state and uniform after n steps, n Poisson draws and the final state, ln k!.
 fn _par_rng(fp, fl): i64 {
     if (_par_eq(fp, fl, "rng::ln_factorial") == 1) {
@@ -2338,6 +2384,7 @@ fn _par_rng(fp, fl): i64 {
         _par_got_f(u);
         return 1;
     }
+    if (_par_eq(fp, fl, "rng::Lcg::poisson [histogram]") == 1) { return _par_poisson_hist(&r); }
     if (_par_eq(fp, fl, "rng::Lcg::poisson") == 1) {
         var lam: f64 = _par_in(1);
         var n = _par_in(2);
@@ -2535,9 +2582,17 @@ fn _par_sto_reactions(k, n, next): i64 {
     return rp;
 }
 
-# gillespie_ssa and tau_leaping: the network and family from the inputs, the trajectory as `v:rows`, then per row
-# `f:time v:n i:…`, or the error.
-fn _par_sto_run(fp, fl): i64 {
+# A row's network, parsed by _par_sto_setup: the initial populations, the reactions and the token after the family.
+struct ParStoRow {
+    init;
+    ns;
+    rx;
+    nr;
+    next;
+}
+
+# The network and family of a simulator row from its input tokens, on the arena: *row and *fam filled.
+fn _par_sto_setup(fam: *ParStoFam, row: *ParStoRow) {
     var ns = _par_in(0);
     var init = alloc_via(_par_sto_arena, ns * 8 + 8);
     var i = 0;
@@ -2548,7 +2603,6 @@ fn _par_sto_run(fp, fl): i64 {
     var nr = _par_in(1 + ns);
     var k = 0;
     var rx = _par_sto_reactions(2 + ns, nr, &k);
-    var fam: ParStoFam;
     var name = _par_in_cstr(k);
     fam.kind = 2;
     if (name != 0 && strlen(name) == 4 && memeq(name, "mass", 4) == 1) { fam.kind = 1; }
@@ -2579,6 +2633,25 @@ fn _par_sto_run(fp, fl): i64 {
         }
         j = j + 1;
     }
+    row.init = init;
+    row.ns = ns;
+    row.rx = rx;
+    row.nr = nr;
+    row.next = k;
+    return 0;
+}
+
+# gillespie_ssa and tau_leaping: the network and family from the inputs, the trajectory as `v:rows`, then per row
+# `f:time v:n i:…`, or the error.
+fn _par_sto_run(fp, fl): i64 {
+    var fam: ParStoFam;
+    var row: ParStoRow;
+    _par_sto_setup(&fam, &row);
+    var init = row.init;
+    var ns = row.ns;
+    var rx = row.rx;
+    var nr = row.nr;
+    var k = row.next;
     var cap = 4096;
     var work = alloc_via(_par_sto_arena, (2 * nr + ns) * 8 + 8);
     var out = alloc_via(_par_sto_arena, cap * (ns + 1) * 8 + 8);
@@ -2686,11 +2759,77 @@ fn _par_sto_json(fp, fl): i64 {
     return 1;
 }
 
-# The stochastic rows: the two simulators and the structs' JSON.
+# ADR 006's SSA row (M6 part 2): the final population of species 0 over `runs` runs at seeds seed0 … seed0 + runs − 1,
+# counted in unit bins from 0 and one past the last; stochastic.rs's SSA or growth's Gillespie.
+fn _par_sto_hist(fp, fl): i64 {
+    var cap = 16384;
+    var finals = 0;
+    var runs = 0;
+    var bins = 0;
+    if (_par_starts(fp, fl, "growth::") == 1) {
+        var b: f64 = 0.0;
+        var d: f64 = 0.0;
+        var te: f64 = 0.0;
+        store64(&b, _par_in(1));
+        store64(&d, _par_in(2));
+        store64(&te, _par_in(3));
+        runs = _par_in(5);
+        bins = _par_in(6);
+        finals = alloc_via(_par_sto_arena, runs * 8 + 8);
+        var ev = alloc_via(_par_sto_arena, cap * 16);
+        var g = 0;
+        while (g < runs) {
+            var tg, vg = jvn_gillespie_birth_death(_par_in(0), b, d, te, _par_in(4) + g, ev, cap);
+            if (is_ok(tg) == 0) { return 0 - 1; }
+            store64(finals + g * 8, load64(ev + (vg - 1) * 16 + 8));
+            g = g + 1;
+        }
+    } else {
+        var fam: ParStoFam;
+        var row: ParStoRow;
+        _par_sto_setup(&fam, &row);
+        var k = row.next;
+        var tt: f64 = 0.0;
+        store64(&tt, _par_in(k));
+        runs = _par_in(k + 3);
+        bins = _par_in(k + 4);
+        finals = alloc_via(_par_sto_arena, runs * 8 + 8);
+        var ww = 2 * row.nr + row.ns;
+        var work = alloc_via(_par_sto_arena, ww * 8 + 8);
+        var out = alloc_via(_par_sto_arena, cap * (row.ns + 1) * 8);
+        var q = 0;
+        while (q < runs) {
+            var ts, vs = jvn_gillespie_ssa(row.init, row.ns, row.rx, row.nr, &_par_sto_propensity, &fam, tt,
+                _par_in(k + 1), _par_in(k + 2) + q, work, ww, out, cap);
+            if (is_ok(ts) == 0) { return 0 - 1; }
+            store64(finals + q * 8, load64(out + (vs - 1) * (row.ns + 1) * 8 + 8));
+            q = q + 1;
+        }
+    }
+    var counts = alloc_via(_par_sto_arena, (bins + 1) * 8);
+    memset(counts, 0, (bins + 1) * 8);
+    var i = 0;
+    while (i < runs) {
+        var f = load64(finals + i * 8);
+        if (_jvn_u64_lt(f, bins) == 0) { f = bins; }
+        store64(counts + f * 8, load64(counts + f * 8) + 1);
+        i = i + 1;
+    }
+    _par_got_seq(bins + 1);
+    i = 0;
+    while (i <= bins) {
+        _par_got_i(load64(counts + i * 8));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# The stochastic rows: the two simulators, the structs' JSON and the final-population histograms.
 fn _par_stochastic(fp, fl): i64 {
     if (_par_sto_arena == 0) { _par_sto_arena = arena_allocator_growable(1048576); }
     reset_via(_par_sto_arena);
     if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_sto_json(fp, fl); }
+    if (_par_ends(fp, fl, "[final histogram]") == 1) { return _par_sto_hist(fp, fl); }
     return _par_sto_run(fp, fl);
 }
 

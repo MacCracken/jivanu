@@ -621,3 +621,49 @@ partials analytically, checked against the differences on 200 random series), A 
   both structs (765 of 50,000 inputs, each round-tripped bit for bit).
 - **Benchmarks:** gillespie_ssa_100 14.3 µs, tau_leaping_1e6_pop 6.07 µs (Rust 2.51 µs and 817.73 ns;
   `docs/benchmarks-rust-v-cyrius.md`).
+
+### 9b. Part 2: the samplers and the SSA against their exact laws (2026-12-02; M6 done)
+
+ADR 006's sampler and SSA row, scheduled for M1 and M6. 17 golden histogram rows (class C, their counts exact) hold the
+algorithm's output: `rng::Lcg::poisson [histogram]`, 20,000 draws at one seed per λ for 12 values of λ from 0.5 through
+both sides of PTRS_THRESHOLD to 10⁹ (unit cells below λ = 40, else cells of ⌊σ/4⌋ over λ ± 6σ, with Σk and Σ(k − ⌊λ⌋)²
+for the moments); and the final population over 2,000 seeded runs of `stochastic::gillespie_ssa` and
+`growth::gillespie_birth_death`. Both models reproduce every count (validate.py's sampler caches its per-λ constants,
+the same values each draw recomputes) and the port replays every row on the first run, on every target.
+`scripts/oracle/stats.py` (planned at M0, written at its first user) sets each against its exact law — Poisson(λ),
+Binomial(n₀, e^(−dt)) for pure death, the Yule law for pure birth, Kendall's birth–death law convolved from one
+ancestor — by Pearson's χ² (cells merged to expect ≥ 5) and the mean's and variance's z-scores. Bounds (ADR 006):
+p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are numbers that hold as measured.
+
+| Row | χ² | dof | p | mean z | variance z |
+|---|---|---|---|---|---|
+| Poisson(λ = 0.5), 20000 draws | 0.45 | 4 | 0.978 | +0.47 | +0.23 |
+| Poisson(λ = 1.0), 20000 draws | 8.61 | 6 | 0.197 | +0.54 | +1.29 |
+| Poisson(λ = 4.0), 20000 draws | 21.91 | 13 | 0.057 | -1.08 | +1.05 |
+| Poisson(λ = 10.0), 20000 draws | 28.33 | 22 | 0.165 | +0.04 | -1.31 |
+| Poisson(λ = 29.999999999999996), 20000 draws | 35.21 | 37 | 0.553 | -0.03 | +0.13 |
+| Poisson(λ = 30.0), 20000 draws | 30.10 | 37 | 0.782 | +0.19 | +0.47 |
+| Poisson(λ = 31.0), 20000 draws | 32.73 | 38 | 0.712 | -1.16 | +1.25 |
+| Poisson(λ = 100.0), 20000 draws | 20.14 | 35 | 0.979 | +0.06 | -0.99 |
+| Poisson(λ = 1000.0), 20000 draws | 30.11 | 32 | 0.562 | -0.53 | +1.40 |
+| Poisson(λ = 10000.0), 20000 draws | 26.75 | 28 | 0.532 | +0.96 | -0.34 |
+| Poisson(λ = 1000000.0), 20000 draws | 22.81 | 27 | 0.695 | +0.90 | +0.18 |
+| Poisson(λ = 1000000000.0), 20000 draws | 42.05 | 27 | 0.033 | +1.92 | +0.28 |
+| SSA from 20, b 0.0, d 1.0, t 1.0 | 11.54 | 12 | 0.483 | +0.05 | -0.72 |
+| SSA from 5, b 0.5, d 0.0, t 1.0 | 5.12 | 12 | 0.954 | +0.09 | +0.05 |
+| SSA from 5, b 0.6, d 0.4, t 2.0 | 22.61 | 23 | 0.484 | -0.10 | +0.15 |
+| growth's Gillespie from 5, b 0.6, d 0.4, t 2.0 | 17.21 | 23 | 0.799 | -0.14 | +1.16 |
+| growth's Gillespie from 20, b 0.0, d 1.0, t 1.0 | 12.67 | 12 | 0.394 | -0.30 | +0.86 |
+
+- **Laws checked:** each exact law sums to 1 and its mean and variance match the closed forms to 10⁻¹⁵ relative; the
+  Poisson cells at λ = 10⁹ summed to 1 + 4.7·10⁻⁷ before normalization (lgamma's anchor at the mode), to about 10⁻¹⁰
+  after.
+- **Mutations:** 8 of 8 planted bugs fail the bounds — Knuth returning k for k − 1 (χ² p ≈ 0, mean z +69.6), PTRS's
+  squeeze bound v_r read as 1, its ln(1/α) dropped (variance z +4.4), its slow path accepting untested, the SSA's waits
+  doubled, its threshold scaled by 0.8, pure birth at 1.1 times its rate, the Yule law read from n₀ − 1 — and a count
+  moved to the next cell fails validate.py's row comparison in both files.
+- **A misreading that is not a bug:** PTRS's +0.43 read as +0.93 shifts the fast path's mean by 0.49 and the slow
+  path's by −1.8, and the draws still fit Poisson(100) at 10⁶ in unit cells (p 0.25): the transformed rejection's test
+  absorbs the constant. The reference finds distribution changes, which this is not.
+- **Cost:** validate.py 55 s in all (the histogram rows about 20 s of it); gen.py 4.5 s for rng.
+

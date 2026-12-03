@@ -17,7 +17,7 @@ with no Rust in the tooling (ADR 004).
 | M3 | Metabolism and the simplex (FBA/FVA) | done 2026-12-02 (parts 1, 2a, 2b) |
 | M4 | Genetics | done 2026-12-02 |
 | M5 | Epidemiology, pharmacokinetics, resistance | done 2026-12-02 (parts 1–4: epidemiology, pharmacokinetics, resistance, ADR 006's closed-form accuracy reference) |
-| M6 | Stochastic simulation | part 1 done 2026-12-02 (stochastic.rs); next: ADR 006's sampler and SSA row (part 2) |
+| M6 | Stochastic simulation | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
 | M7 | Bridges, with `[lib.kimiya]` | |
 | M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | |
 
