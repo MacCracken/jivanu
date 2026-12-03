@@ -184,9 +184,10 @@ jobs:
             echo "::error::cyrius test ${{ matrix.flags }} printed the warnings above; it must be warning-free"
             exit 1
           fi
-          # One summary per harness (parity.tcyr, parity_kimiya.tcyr), each with no failing module.
-          n=$(grep -cE 'parity summary' "$RUNNER_TEMP/test.log")
-          bad=$(grep -E 'parity summary' "$RUNNER_TEMP/test.log" | grep -vcE ' 0 failing')
+          # One summary per harness (parity.tcyr, parity_kimiya.tcyr), each with no failing module. `|| true`: a
+          # counting grep that counts 0 exits 1, which this step's `bash -e -o pipefail` would turn into a silent exit.
+          n=$(grep -cE 'parity summary' "$RUNNER_TEMP/test.log" || true)
+          bad=$(grep -E 'parity summary' "$RUNNER_TEMP/test.log" | grep -vcE ' 0 failing' || true)
           [ "$n" -eq 2 ] && [ "$bad" -eq 0 ] || { echo "::error::not two clean parity summaries"; exit 1; }
 
       - name: The example (rust-old/examples/basic.rs) on dist/jivanu.cyr, its output basic.expected byte for byte

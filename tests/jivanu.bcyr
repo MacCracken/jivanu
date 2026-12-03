@@ -717,7 +717,7 @@ fn bn_tkp(p): *JvnTimeKillPoint {
 # bridge/iv_time_kill_100: iv_time_kill(500, 50, 0.1, 5, 1, 0.25, 100), as Rust's bench_iv_time_kill; the 101 points
 # into one reused caller buffer (Rust allocates a Vec per call).
 fn bench_iv_time_kill(n) {
-    var buf = bn_tkp(alloc(101 * sizeof(JvnTimeKillPoint)));
+    var buf: *JvnTimeKillPoint = bn_tkp(alloc(101 * sizeof(JvnTimeKillPoint)));
     var b = bench_new("bridge/iv_time_kill_100");
     var s: f64 = 0.0;
     bench_batch_start(b);

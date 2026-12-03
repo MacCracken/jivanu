@@ -185,6 +185,13 @@ The port, milestone by milestone:
 
 ### Fixed
 
+- The bridge/iv_time_kill_100 benchmark (M7 part 1) held its buffer in an untyped variable, so `buf + 100` stepped 100
+  bytes, not 100 points, and the compiler warned; CI's bench job failed on the warning while `scripts/gates.sh`, which
+  did not count bench warnings, passed. The buffer is typed, and the gates now fail on any bench or fuzz warning line,
+  as CI does.
+- CI's test jobs failed after every test passed (since M7 part 2): the parity-summary check's `$(… | grep -vc …)`
+  exits 1 when it counts 0, which the step's `bash -e -o pipefail` turned into a silent failure. The counting greps end
+  `|| true`; the step was replayed under the same shell options, clean and failing.
 - CI's "generated sources current" step diffed 2 of the generated data files (`src/constants.cyr`,
   `src/genetics_data.cyr`); it now diffs every one (8 at M5 part 2), so a stale `src/growth_data.cyr`,
   `biofilm_data.cyr`, `taxonomy_data.cyr`, `metabolism_data.cyr`, `epidemiology_data.cyr` or

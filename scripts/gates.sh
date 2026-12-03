@@ -133,8 +133,9 @@ for t in '' --bounds --win --aarch64; do
     warns=$(grep -i warning "$log" | grep -viE "$KNOWN" | wc -l)
     echo "jivanu warning lines: $warns"
     [ "$rc" -eq 0 ] || FAILED+=("cyrius test $t (exit $rc)")
-    nsum=$(grep -cE 'parity summary' "$log")
-    badsum=$(grep -E 'parity summary' "$log" | grep -vcE ' 0 failing')
+    # `|| true`: a counting grep that counts 0 exits 1 (harmless here, fatal under CI's `bash -e -o pipefail`).
+    nsum=$(grep -cE 'parity summary' "$log" || true)
+    badsum=$(grep -E 'parity summary' "$log" | grep -vcE ' 0 failing' || true)
     [ "$nsum" -eq "$HARNESSES" ] && [ "$badsum" -eq 0 ] || FAILED+=("cyrius test $t (parity summaries)")
     grep -qE '^[1-9][0-9]* passed, 0 failed' "$log" || FAILED+=("cyrius test $t (no clean file summary)")
     [ "$warns" -eq 0 ] || FAILED+=("cyrius test $t ($warns jivanu warning lines)")
@@ -160,7 +161,14 @@ done
 # ── 4. Benchmarks, fuzzing, coverage, hygiene, lock, audit ───────────────────────────────────────────────────────
 PAT='passed|failed|ns avg' TAILN=6 run cyrius bench
 grep -qE '[1-9][0-9]* passed, 0 failed' "$OUT/step.out" || FAILED+=("cyrius bench (no clean summary)")
+# The bench and fuzz compiles must be warning-free too, as CI's bench job checks: any `warning:` line, as CI greps it.
+bw=$(grep -c 'warning:' "$OUT/step.out" || true)
+echo "warning lines (bench): $bw"
+[ "$bw" -eq 0 ] || FAILED+=("cyrius bench ($bw warning lines)")
 PAT='passed|failed|FAIL|fuzz:' run cyrius fuzz --poison --bounds
+fw=$(grep -c 'warning:' "$OUT/step.out" || true)
+echo "warning lines (fuzz): $fw"
+[ "$fw" -eq 0 ] || FAILED+=("cyrius fuzz ($fw warning lines)")
 if grep -qE '^fn jvn_' src/*.cyr; then
     PAT='Functions executed|failed|below' run cyrius coverage --exec --min 80
 else

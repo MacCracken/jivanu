@@ -794,3 +794,14 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   then passed under PE on its own (lp 16, resistance 50, pharmacokinetics 44, metabolism 190, epidemiology 69, bridge
   56, biofilm 17 assertions: ELF's counts), and the main repository's gates had passed PE in full twice that day on the
   bit-identical toolchain. A wine truncation in CI is the same: rerun the job.
+- **After the commit:** GitHub's CI had failed since M7. Its bench job failed on a compiler warning in
+  `tests/jivanu.bcyr` (bridge/iv_time_kill_100's buffer untyped, so `buf + 100` stepped bytes) that the local gates
+  never counted — fixed, and the gates now count bench and fuzz warnings as CI does. Its test jobs failed in every mode
+  since M7 part 2 though every test passed: the job logs (plain and aarch64) show 18 of 18 files passed and both parity
+  summaries clean (aarch64 under qemu: 78,902 and 1,064 rows ok), then `exit code 1` with no message. M7 part 2's
+  summary check counted failing summaries with `bad=$(… | grep -vcE ' 0 failing')`: a counting grep that counts 0
+  exits 1, and CI's `bash -e -o pipefail` ends the step on that assignment; `scripts/gates.sh` has no `-e`, so it never
+  failed there. Every counting grep in a substitution now ends `|| true`; CI's step, replayed under `bash -e -o
+  pipefail`, passes on a clean log and still fails, with its message, on a failing or missing summary. The example and
+  bench steps, which never ran past it, pass the same replay.
+
