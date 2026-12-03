@@ -47,12 +47,12 @@ itself.
 | E3, M7, S4 | docs, ADR 005 | doc | what `out` holds after an error (Euler trajectories, FVA); BUFFER_TOO_SMALL comes before the first propensity call | **fixed** (part 3) |
 | E4, S5, G6 | docs | doc | buffers that must not overlap (checkerboard grid, SSA rows and work, the n-strain twin) | **fixed** (part 3) |
 | M4, M5, F2, F3, G5 | docs, ADR 005 row 14 | doc | refusals the docs leave out or overstate (from_reactions, negative lengths, lp's phase I, the RK4 helpers' preconditions), a wrap | **fixed** (part 3) |
-| S3 | `stochastic.cyr:107` (+ `epidemiology.cyr:376`) | perf | rows copied with the stdlib `memcpy`, a byte loop: 22–60 ns → 8–14 ns a row (measured) | bit-identical; measure |
-| F1 | `rng.cyr:52` | perf | 0.5·ln(2π) recomputed (correctly rounded `ln`) per `ln k!`: 121 → 70 ns, PTRS 4–8 % (measured, bits identical over 2·10⁶ k) | generate the constant |
-| M3 | `genetics.cyr:159` | perf | `translate_orf` decodes every codon twice: 1.74 → 1.00 µs one-pass (measured, bytes identical) | bit-identical; measure |
-| E2 | `epidemiology.cyr:264`, `:394` | perf | each Euler step re-validates β, γ, dt: 51.3 → 37.9 µs for 1,000 steps (measured, states identical) | bit-identical; measure |
-| M1 | `metabolism.cyr:344` | perf | `from_reactions` finds metabolites by linear scan (125 ms for 2,600 reactions); plan §2.11 asked for an index | bit-identical; measure |
-| G7, E5 | `numerics.cyr`, `growth.cyr`, `resistance.cyr` | perf nit | the RK4 scratch zeroed in full per call; loop-invariant products | measure |
+| S3 | `stochastic.cyr:107` (+ `epidemiology.cyr:376`) | perf | rows copied with the stdlib `memcpy`, a byte loop: 22–60 ns → 8–14 ns a row (measured) | **done** (part 4) |
+| F1 | `rng.cyr:52` | perf | 0.5·ln(2π) recomputed (correctly rounded `ln`) per `ln k!`: 121 → 70 ns, PTRS 4–8 % (measured, bits identical over 2·10⁶ k) | **done** (part 4) |
+| M3 | `genetics.cyr:159` | perf | `translate_orf` decodes every codon twice: 1.74 → 1.00 µs one-pass (measured, bytes identical) | **done** (part 4) |
+| E2 | `epidemiology.cyr:264`, `:394` | perf | each Euler step re-validates β, γ, dt: 51.3 → 37.9 µs for 1,000 steps (measured, states identical) | **done** (part 4) |
+| M1 | `metabolism.cyr:344` | perf | `from_reactions` finds metabolites by linear scan (125 ms for 2,600 reactions); plan §2.11 asked for an index | **done** (part 4) |
+| G7, E5 | `numerics.cyr`, `growth.cyr`, `resistance.cyr` | perf nit | the RK4 scratch zeroed in full per call; loop-invariant products | **done** in part (part 4) |
 
 ## Decisions (the maintainer, 2026-12-03)
 
@@ -196,3 +196,30 @@ No code changed: comments, ADRs, the migration guide and the roadmap.
   - each with its source, and ADR 006's accuracy treatment for any new closed form.
   - The roadmap's 2.0.0 heading (still "in progress") is now "released", with 2.0.1 listed under 2.0.x.
 
+## Part 4 — performance
+
+Every golden row replays unchanged. Measured with 2.0.0's code and 2.0.1's running the same `tests/jivanu.bcyr`, six
+runs each, three interleaved, best of six on a host shared with other projects' gates (load 3–7). Rows no change
+touches stay within ±2 % (the full table is in [`benchmarks-rust-v-cyrius.md`](../benchmarks-rust-v-cyrius.md)).
+
+- **M1.** `from_reactions`: a hash table of the names (FNV-1a, no seed; probed, never iterated, so the order is first
+  appearance, as ADR 005 row 14 now says). 600 reactions: 3.47 ms → 583 µs. A new test builds 602 metabolites through
+  a 4,096-slot table and checks every row and column.
+- **M3.** `translate_orf` in one pass: 1.78 → 1.12 µs. Its docs now say `out` is unspecified on an error.
+- **E2.** The Euler trajectories check the rates and dt once and the state at each step: SIR 52.6 → 37.8 µs, SEIR
+  66.3 → 51.5 µs.
+  - The trajectories call the step's arithmetic as a helper.
+  - `jvn_sir_step` and `jvn_seir_step` keep their own copy, because calling the helper there cost a single step 8 %
+    and `#inline` didn't recover it.
+  - The two copies are operation-identical (checked) and the golden rows pin both.
+- **S3.** `_jvn_copy_words` (src/u64.cyr) for the trajectory rows and the RK4 steps' state copies:
+  - SEIR's RK4 step 467 → 369 ns and SIRS's 408 → 348 ns;
+  - the SSA 12.84 → 12.06 µs, tau-leaping 5.58 → 5.33 µs.
+- **F1.** `_JVN_RNG_HALF_LN_TAU` is generated into `src/constants.cyr`. It is marked as derived and kept apart from the
+  spec's named constants. `validate.py` checks it against its own correctly rounded `ln` and the spec's expression in
+  rng.rs; a planted wrong digit fails. A Poisson draw at λ = 100: 300 → 273 ns.
+- **E5, G7.** Loop-invariant hoists in the checkerboard (505 → 460 ns) and the n-strain derivative (n-strain RK4 1.17 →
+  1.12 µs). G7's other half, zeroing only the RK4 compensation table, is not taken: about 15 stores in a 280 ns step,
+  against reading zeros, not stale scratch, from a right-hand side that writes fewer than n values.
+- **New benchmarks**, marked "(port)": the Poisson sampler, SEIR's steps and trajectory, `from_reactions` at 600
+  reactions, an 8 × 8 checkerboard.

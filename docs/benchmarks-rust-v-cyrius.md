@@ -28,7 +28,55 @@ All 27 of Rust's benchmarks have their twins. Cyrius / Rust: median **5.7×**, g
 Candidates for 2.0.x (no API change): a shared correctly rounded module with faster kernels, hisab's system
 integrators, sparse or revised simplex for genome-scale FBA (2.1.x).
 
+## 2.0.1 (2026-12-03): the audit's bit-identical speed-ups
+
+The P(-1) audit's part 4 ([`audit-2.0.1.md`](development/audit-2.0.1.md)). Every golden row replays unchanged (both
+parity summaries are `tests/parity.expected`'s on every target). The method:
+- 2.0.0's code (`HEAD` at the time) and 2.0.1's ran the same `tests/jivanu.bcyr`, six runs each, three of them
+  interleaved with the other build;
+- the host was shared with other projects' gates (load 3–7), so each row's figure is its best of six;
+- the rows no change touches stay within ±2 %, and one at +4.8 % is 1 ns of quantization on 21 ns.
+
+| Finding | Benchmark | 2.0.0 | 2.0.1 | Change | Cyrius / Rust |
+|---|---|---|---|---|---|
+| M1 | metabolism/from_reactions_600 (port) | 3.473 ms | 583 µs | −83 % (6.0×) | — |
+| M3 | genetics/translate_orf_324bp | 1.78 µs | 1.12 µs | −37 % | 4.9× → 3.1× |
+| E2 | epidemiology/sir_trajectory_1000 (Euler) | 52.6 µs | 37.8 µs | −28 % | — (Rust timed RK4) |
+| E2 | epidemiology/seir_trajectory_1000 (Euler, port) | 66.3 µs | 51.5 µs | −22 % | — |
+| S3 | epidemiology/seir_step (RK4, port) | 467 ns | 369 ns | −21 % | — |
+| S3 | epidemiology/sirs_step (RK4) | 408 ns | 348 ns | −15 % | 3.9× → 3.3× |
+| F1 | rng/poisson_lambda_100 (port) | 300 ns | 273 ns | −9 % | — |
+| E5 | resistance/checkerboard_8x8 (port) | 505 ns | 460 ns | −9 % | — |
+| S3 | stochastic/gillespie_ssa_100 | 12.84 µs | 12.06 µs | −6 % | 5.1× → 4.8× |
+| S3 | stochastic/tau_leaping_1e6_pop | 5.58 µs | 5.33 µs | −5 % | 6.8× → 6.5× |
+| G7 | growth/n_strain_step_5 (RK4) | 1.17 µs | 1.12 µs | −4 % | 6.0× → 5.7× |
+
+The changes:
+- **M1.** `from_reactions` finds metabolites through a hash table (FNV-1a, no seed, probed and never iterated), not a
+  scan of the names found so far: O(entries) where it was O(entries × metabolites).
+- **M3.** `translate_orf` decodes each codon once, storing as it goes.
+- **E2.** The Euler trajectories check β, γ (σ) and dt once and the state at each step. Rust's `sir_step` re-checks
+  all six arguments every step; the results and errors are the same.
+- **S3.** The trajectory rows and the RK4 steps' state copies move words (`_jvn_copy_words`), not bytes: the stdlib
+  `memcpy` is a byte loop (lib/string.cyr).
+- **F1.** `ln k!` takes 0.5·ln(2π) from `src/constants.cyr` (generated, validated) instead of a correctly rounded `ln`
+  per call.
+- **E5.** The checkerboard divides by `mic_a` once a row.
+- **G7.** The n-strain derivative takes α's row address once a row.
+
+Not taken:
+- **G7's other half**, zeroing only the RK4 scratch's compensation table: about 15 stores in a 280 ns step, against
+  the guarantee that a right-hand side writing fewer than n values reads zeros, not stale scratch.
+- **Moving the Euler step's arithmetic into a helper for `jvn_sir_step` and `jvn_seir_step` too:** the extra call
+  cost a single step 8 % (51 → 55 ns), and `#inline` didn't recover it. The trajectories call the helper; the steps
+  keep their own copy, operation for operation the same, and the golden rows pin both.
+
+Six port-only rows join `tests/jivanu.bcyr`, marked "(port)", for code Rust never timed: the Poisson sampler, SEIR's
+RK4 and Euler steps and trajectory, `from_reactions` at 600 reactions, and an 8 × 8 checkerboard.
+
 ## All 27
+
+2.0.0's figures; the rows 2.0.1 changed are in the section above.
 
 | Benchmark | Rust 1.1.0 | Cyrius | Cyrius / Rust | Since |
 |---|---|---|---|---|

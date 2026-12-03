@@ -18,3 +18,7 @@ const _JVN_RNG_TWO_POW_31 = 2147483648.0;
 
 # Rust: rng::PTRS_THRESHOLD: f64 (private), rust-old/src/rng.rs:15
 const _JVN_RNG_PTRS_THRESHOLD = 30.0;
+
+# Derived (2.0.1, audit F1), not recomputed per call: rust-old/src/rng.rs's
+# `0.5 * (2.0 * core::f64::consts::PI).ln()` — PI's double doubled, its correctly rounded ln (ADR 006), halved.
+const _JVN_RNG_HALF_LN_TAU = 0.9189385332046727;

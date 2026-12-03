@@ -104,7 +104,7 @@ fn _jvn_sto_apply(state, n_species, rx: *JvnStochasticReaction, firings) {
 fn _jvn_sto_row(out, row, t: f64, state, n_species) {
     var at = out + row * (n_species + 1) * 8;
     store64(at, t);
-    memcpy(at + 8, state, n_species * 8);
+    _jvn_copy_words(at + 8, state, n_species);
     return 0;
 }
 
@@ -136,7 +136,7 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
     }
     var props: *f64 = _jvn_f64p(work);
     var state = work + n_reactions * 8;
-    memcpy(state, initial, n_species * 8);
+    _jvn_copy_words(state, initial, n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);
@@ -207,7 +207,7 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
     var props: *f64 = _jvn_f64p(work);
     var firings = work + n_reactions * 8;
     var state = firings + n_reactions * 8;
-    memcpy(state, initial, n_species * 8);
+    _jvn_copy_words(state, initial, n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);

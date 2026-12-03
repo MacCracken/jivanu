@@ -340,6 +340,42 @@ fn _jvn_met_fits(rows, cols): i64 {
     return 1;
 }
 
+# A metabolite name's FNV-1a hash over its `len` bytes at `p`: no seed, so every run and target probes alike.
+#must_use
+fn _jvn_met_hash(p, len): i64 {
+    var h = 0xCBF29CE484222325;
+    var k = 0;
+    while (k < len) {
+        h = (h ^ load8(p + k)) * 0x100000001B3;
+        k = k + 1;
+    }
+    return h;
+}
+
+# The index of the metabolite named by the `len` bytes at `p`, found through `table` (tcap slots, a power of two, each
+# 0 or 1 + an index into `names`); a name not there yet is appended to `names` as metabolite *count, and *count grows.
+# The table is only probed, never iterated, so the order is the names' — first appearance — as the linear scan it
+# replaces gave (jivanu 2.0.1, audit M1: 2,600 reactions took 125 ms).
+fn _jvn_met_intern(table: *i64, tcap, names: *Str, count: *i64, p, len): i64 {
+    var mask = tcap - 1;
+    var slot = _jvn_met_hash(p, len) & mask;
+    while (table[slot] != 0) {
+        var i = table[slot] - 1;
+        var s: *Str = names + i;
+        if (s.len == len) {
+            if (memeq(s.data, p, len) == 1) { return i; }
+        }
+        slot = (slot + 1) & mask;
+    }
+    var nm = count[0];
+    var ns: *Str = names + nm;
+    ns.data = p;
+    ns.len = len;
+    table[slot] = nm + 1;
+    count[0] = nm + 1;
+    return nm;
+}
+
 # The index of the metabolite named by the `len` bytes at `p` among the `count` Str records at `names`, or -1.
 fn _jvn_met_find(names: *Str, count, p, len): i64 {
     var i = 0;
@@ -356,10 +392,10 @@ fn _jvn_met_find(names: *Str, count, p, len): i64 {
 # Builds a network from the `n` reactions at `reactions`, as `MetabolicNetwork::from_reactions`: the metabolites in
 # order of first appearance (each a Str over the reaction's own name bytes, not a copy), S with one row per metabolite
 # and one column per reaction, repeated entries of a metabolite within a reaction summed in order. The network keeps
-# `reactions` (Rust moves them in), so the caller keeps them, and their names, alive with it; its two arrays and a
-# scratch index come from allocator `a`. Ok(0) with *out filled; Err(JVN_ERR_COMPUTATION_ERROR) for a negative count or
-# name length (no Rust value holds one: ADR 005 row 14); Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused, with *out
-# untouched.
+# `reactions` (Rust moves them in), so the caller keeps them, and their names, alive with it; its two arrays and two
+# scratch arrays (each entry's row, and a lookup table of the names) come from allocator `a`. Ok(0) with *out filled;
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative count or name length (no Rust value holds one: ADR 005 row 14);
+# Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused, with *out untouched.
 #must_use
 fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *JvnMetabolicNetwork): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -380,9 +416,14 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
     if (total > 36028797018963967) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var np = alloc_via(a, total * sizeof(Str) + 8);
     var ip = alloc_via(a, total * 8 + 8);
-    if (np == 0 || ip == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var tcap = 16;
+    # At most half full (total <= 2^55 here).
+    while (tcap < 2 * total) { tcap = tcap * 2; }
+    var tp = _jvn_lp_zeroed(a, tcap);
+    if (np == 0 || ip == 0 || tp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var names: *Str = _jvn_met_strp(np);
     var idx: *i64 = _jvn_lp_i64p(ip);
+    var table: *i64 = _jvn_lp_i64p(tp);
     var n_met = 0;
     var e = 0;
     j = 0;
@@ -391,15 +432,7 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
         var k = 0;
         while (k < r.n_stoich) {
             var st: *JvnStoich = r.stoich + k;
-            var i = _jvn_met_find(names, n_met, st.name, st.name_len);
-            if (i < 0) {
-                var s: *Str = names + n_met;
-                s.data = st.name;
-                s.len = st.name_len;
-                i = n_met;
-                n_met = n_met + 1;
-            }
-            idx[e] = i;
+            idx[e] = _jvn_met_intern(table, tcap, names, &n_met, st.name, st.name_len);
             e = e + 1;
             k = k + 1;
         }

@@ -71,6 +71,28 @@ function's signature; the one call whose behaviour is new crashed before (`jvn_r
 - **The statistical and closed-form checks** could pass vacuously: with no histogram row, at 0 degrees of freedom, or
   with no value in the reference's domain (T10).
 
+### Performance
+
+Bit-identical speed-ups (audit part 4; every golden row unchanged). Each figure is the best of six runs per build on a
+shared host, with 2.0.0's code run beside it; the [benchmark record](docs/benchmarks-rust-v-cyrius.md) has the method.
+
+- **metabolism:** `from_reactions` finds metabolites through a hash table instead of scanning the names found so far:
+  600 reactions, 3.47 ms → 583 µs (6.0×; M1).
+- **genetics:** `translate_orf` decodes each codon once: 1.78 → 1.12 µs at 324 bp (M3). On an error its `out` now
+  holds the residues before it (unspecified).
+- **epidemiology:** the Euler trajectories check the rates and dt once and the state at each step: SIR 1,000 steps
+  52.6 → 37.8 µs, SEIR 66.3 → 51.5 µs (E2).
+- **Copies by word, not byte** (the stdlib `memcpy` is a byte loop; S3):
+  - the SEIR and SIRS RK4 steps: 467 → 369 ns and 408 → 348 ns;
+  - Gillespie's SSA: 12.84 → 12.06 µs at 100;
+  - tau-leaping: 5.58 → 5.33 µs.
+- **rng:** `ln k!` reads a generated 0.5·ln(2π), no longer a correctly rounded `ln` per call: a Poisson draw at λ = 100
+  300 → 273 ns (F1).
+- **Loop-invariant hoists:**
+  - the checkerboard, 8 × 8: 505 → 460 ns (E5);
+  - the n-strain RK4 step: 1.17 → 1.12 µs (G7).
+- Six port-only benchmarks, marked "(port)", time code Rust never benchmarked.
+
 ### Security
 
 - **stochastic: an out-of-bounds write on absurd counts** (audit S1). `jvn_gillespie_ssa` and `jvn_tau_leaping`

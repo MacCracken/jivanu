@@ -18,7 +18,9 @@
 # epidemiology/sir_step, sirs_step and sir_trajectory_1000, the RK4 twins as Rust's measured build, Euler beside.
 # Part 2: pharmacokinetics/iv_bolus, oral_concentration and oral_tmax. Part 3: resistance/fic_index and kill_curve.
 # M6 part 1: stochastic/gillespie_ssa_100 and tau_leaping_1e6_pop, Rust's closure (a Vec per event) as a callback.
-# M7 part 1: bridge/biofilm_kill_curve, iv_time_kill_100 and multi_dose_concentration_30.
+# M7 part 1: bridge/biofilm_kill_curve, iv_time_kill_100 and multi_dose_concentration_30. 2.0.1 (the audit's part 4)
+# adds port-only rows, marked "(port)", for code the Rust benchmarks never timed: the Poisson sampler, SEIR's step and
+# trajectory, a 600-reaction from_reactions and an 8 × 8 checkerboard.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -843,6 +845,170 @@ fn bench_tau_leaping(n) {
     return 0;
 }
 
+# rng/poisson_lambda_100 (port): one PTRS draw at λ = 100, the stream carried on (its ln k! takes Stirling's series).
+fn bench_poisson(n) {
+    var b = bench_new("rng/poisson_lambda_100 (port)");
+    var rng: JvnLcg;
+    _jvn_lcg_init(&rng, 42);
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        c = c + _jvn_lcg_poisson(&rng, 100.0);
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
+# epidemiology/seir_step (port): from (0.97, 0.02, 0.01, 0), β 0.5, σ 0.2, γ 0.1, dt 0.01; `rk4` picks the twin.
+fn bench_seir_step(n, rk4) {
+    var name = "epidemiology/seir_step (Euler, port)";
+    if (rk4 == 1) { name = "epidemiology/seir_step (RK4, port)"; }
+    var b = bench_new(name);
+    var st: JvnSeirState;
+    var pr: JvnSeirParams;
+    var nx: JvnSeirState;
+    st.s = 0.97;
+    st.e = 0.02;
+    st.i = 0.01;
+    st.r = 0.0;
+    pr.beta = 0.5;
+    pr.sigma = 0.2;
+    pr.gamma = 0.1;
+    pr.dt = 0.01;
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        if (rk4 == 1) {
+            var t, v = jvn_seir_step_rk4(&st, &pr, &nx);
+        } else {
+            var t2, v2 = jvn_seir_step(&st, &pr, &nx);
+        }
+        var x: f64 = nx.i;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# epidemiology/seir_trajectory_1000 (Euler, port): 1,000 steps from the state above, into one reused buffer.
+fn bench_seir_trajectory(n) {
+    var b = bench_new("epidemiology/seir_trajectory_1000 (Euler, port)");
+    var st: JvnSeirState;
+    var pr: JvnSeirParams;
+    st.s = 0.97;
+    st.e = 0.02;
+    st.i = 0.01;
+    st.r = 0.0;
+    pr.beta = 0.5;
+    pr.sigma = 0.2;
+    pr.gamma = 0.1;
+    pr.dt = 0.1;
+    var buf: *JvnSeirState = bn_seirp(alloc(1001 * sizeof(JvnSeirState)));
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_seir_trajectory(&st, &pr, 1000, buf, 1001);
+        var last: *JvnSeirState = buf + 1000;
+        var x: f64 = last.i;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# A word as a typed SEIR state pointer.
+fn bn_seirp(p): *JvnSeirState {
+    return p;
+}
+
+# metabolism/from_reactions_600 (port): 600 reactions over a chain of 601 metabolites, each reaction consuming one
+# metabolite and making the next with an ATP entry (1,800 entries, 602 metabolites), built on an arena reset per call.
+fn bench_from_reactions(n) {
+    var b = bench_new("metabolism/from_reactions_600 (port)");
+    var nr = 600;
+    var names = alloc(602 * 8);
+    var k = 0;
+    while (k < 601) {
+        var nm = alloc(8);
+        store8(nm, 109);
+        store8(nm + 1, 48 + k / 100);
+        store8(nm + 2, 48 + (k / 10) % 10);
+        store8(nm + 3, 48 + k % 10);
+        store8(nm + 4, 0);
+        store64(names + k * 8, nm);
+        k = k + 1;
+    }
+    var st: *JvnStoich = _jvn_met_stoichp(alloc(3 * nr * sizeof(JvnStoich)));
+    var rx: *JvnReaction = _jvn_met_rxnp(alloc(nr * sizeof(JvnReaction)));
+    var j = 0;
+    while (j < nr) {
+        bn_st(st, 3 * j, load64(names + j * 8), -1.0);
+        bn_st(st, 3 * j + 1, load64(names + (j + 1) * 8), 1.0);
+        bn_st(st, 3 * j + 2, "atp", 0.5);
+        bn_rxn(rx, j, load64(names + j * 8), st, 3 * j, 3);
+        j = j + 1;
+    }
+    var ar = arena_allocator(4194304);
+    var net: JvnMetabolicNetwork;
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        reset_via(ar);
+        var t, v = jvn_metabolic_network_from_reactions_a(ar, rx, nr, &net);
+        c = c + net.n_metabolites;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
+# resistance/checkerboard_8x8 (port): doubling series 0.0625 … 8 for both drugs, MICs 2 and 4, into one reused grid.
+fn bench_checkerboard(n) {
+    var b = bench_new("resistance/checkerboard_8x8 (port)");
+    var ca: f64[8];
+    var cb: f64[8];
+    var x: f64 = 0.0625;
+    var k = 0;
+    while (k < 8) {
+        ca[k] = x;
+        cb[k] = x;
+        x = x * 2.0;
+        k = k + 1;
+    }
+    var grid: f64[64];
+    var res: JvnCheckerboardResult;
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_checkerboard(&ca, 8, &cb, 8, 2.0, 4.0, &res, &grid, 64);
+        var m: f64 = res.min_fic;
+        s = s + m;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -887,6 +1053,12 @@ fn main(): i64 {
     bench_biofilm_kill_curve(1000000);
     bench_iv_time_kill(20000);
     bench_multi_dose(1000000);
+    bench_poisson(1000000);
+    bench_seir_step(1000000, 1);
+    bench_seir_step(1000000, 0);
+    bench_seir_trajectory(2000);
+    bench_from_reactions(20);
+    bench_checkerboard(1000000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

@@ -363,5 +363,6 @@ with one rule, `tests/parity.expected` pins the parity summaries, CI runs the ga
 ships the bundles (D3). Part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests, is done: each fix has a
 contract test that fails on 2.0.0, and `tests/json_oom.cyr` runs all 34 serde types' codecs on a failing allocator.
 Part 3, the documents and the external research, is done: the comments and ADRs 005 and 007 say what the code does,
-and the roadmap's 2.1.x list has the research's candidates with their sources. Next: part 4, performance (S3, F1,
-M3, E2, M1, G7, E5), each measured against `build/bench-baseline-2.0.0.txt` with every golden row unchanged.
+and the roadmap's 2.1.x list has the research's candidates with their sources. Part 4, performance, is done: bit-identical
+speed-ups measured against 2.0.0's code (from_reactions 6×, translate_orf −37 %, the Euler trajectories −22 to −28 %,
+the RK4 steps' copies −15 to −21 %), and six port-only benchmarks. Next: part 5, the 2.0.1 release.

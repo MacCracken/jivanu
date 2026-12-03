@@ -215,6 +215,30 @@ fn jvn_sir_step(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *Jv
     return Ok(0);
 }
 
+# jvn_sir_step's arithmetic, once its arguments are checked: the Euler step into *out, each compartment at least 0.
+# The trajectory's copy of the step's operations, in their order (jvn_sir_step keeps its own: a call there cost a
+# single step 8 %); the golden rows of both pin them (2.0.1, audit E2).
+fn _jvn_sir_euler(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *JvnSirState) {
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var gi: f64 = gamma * i;
+    var di: f64 = bsi - gi;
+    var dr: f64 = gamma * i;
+    var ss: f64 = ds * dt;
+    var si: f64 = di * dt;
+    var sr: f64 = dr * dt;
+    var s1: f64 = s + ss;
+    var i1: f64 = i + si;
+    var r1: f64 = r + sr;
+    out.s = _jvn_max(s1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return 0;
+}
+
 # jvn_sir_step's `hisab` twin: one RK4 step (hisab 1.4.0's rk4 over [0, dt]), each compartment then at least 0.
 # Mirrors `epidemiology::sir_step` with the `hisab` feature.
 #must_use
@@ -264,11 +288,16 @@ fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64,
     out.s = s0;
     out.i = i0;
     out.r = r0;
+    # Rust's sir_step validates all six arguments at every step. β, γ and dt were checked above and never change, so
+    # each step checks the state alone (a compartment that overflowed to +inf refuses, as Rust's): the same results
+    # and errors (jivanu 2.0.1, audit E2).
     var k = 0;
     while (k < steps) {
         var cur: *JvnSirState = out + k;
-        var t, v = jvn_sir_step(cur.s, cur.i, cur.r, beta, gamma, dt, out + k + 1);
-        if (is_ok(t) == 0) { return Err(v); }
+        var es = _jvn_validate_non_negative(cur.s) | _jvn_validate_non_negative(cur.i);
+        es = es | _jvn_validate_non_negative(cur.r);
+        if (es != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        _jvn_sir_euler(cur.s, cur.i, cur.r, beta, gamma, dt, out + k + 1);
         k = k + 1;
     }
     return Ok(steps + 1);
@@ -369,6 +398,42 @@ fn jvn_seir_step(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirStat
     return Ok(0);
 }
 
+# jvn_seir_step's arithmetic, once its arguments are checked: the Euler step into *out (which may be state). The
+# trajectory's copy, as _jvn_sir_euler's (2.0.1, audit E2).
+fn _jvn_seir_euler(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirState) {
+    var s: f64 = state.s;
+    var ex: f64 = state.e;
+    var i: f64 = state.i;
+    var r: f64 = state.r;
+    var beta: f64 = params.beta;
+    var sigma: f64 = params.sigma;
+    var gamma: f64 = params.gamma;
+    var dt: f64 = params.dt;
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var se: f64 = sigma * ex;
+    var de: f64 = bsi - se;
+    var gi: f64 = gamma * i;
+    var di: f64 = se - gi;
+    var dr: f64 = gamma * i;
+    var a1: f64 = ds * dt;
+    var a2: f64 = de * dt;
+    var a3: f64 = di * dt;
+    var a4: f64 = dr * dt;
+    var s1: f64 = s + a1;
+    var e1: f64 = ex + a2;
+    var i1: f64 = i + a3;
+    var r1: f64 = r + a4;
+    out.s = _jvn_max(s1, 0.0);
+    out.e = _jvn_max(e1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return 0;
+}
+
 # jvn_seir_step's `hisab` twin: one RK4 step, each compartment then at least 0. Mirrors `epidemiology::seir_step` with
 # the `hisab` feature.
 #must_use
@@ -377,11 +442,11 @@ fn jvn_seir_step_rk4(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeir
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[4];
     var work: f64[24];
-    memcpy(&y, state, 32);
+    _jvn_copy_words(&y, state, 4);
     var t, v = _jvn_rk4(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, params.dt, 1, &work);
     if (is_ok(t) == 0) { return Err(v); }
     _jvn_epi_clamp(&y, 4);
-    memcpy(out, &y, 32);
+    _jvn_copy_words(out, &y, 4);
     return Ok(0);
 }
 
@@ -393,11 +458,15 @@ fn jvn_seir_trajectory(state0: *JvnSeirState, params: *JvnSeirParams, steps, out
     if (e != JVN_ERR_NONE) { return Err(e); }
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    memcpy(out, state0, 32);
+    _jvn_copy_words(out, state0, 4);
+    # The rates and dt checked once, the state at each step, as jvn_sir_trajectory (audit E2).
     var k = 0;
     while (k < steps) {
-        var t, v = jvn_seir_step(out + k, params, out + k + 1);
-        if (is_ok(t) == 0) { return Err(v); }
+        var cur: *JvnSeirState = out + k;
+        var es = _jvn_validate_non_negative(cur.s) | _jvn_validate_non_negative(cur.e);
+        es = es | _jvn_validate_non_negative(cur.i) | _jvn_validate_non_negative(cur.r);
+        if (es != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        _jvn_seir_euler(cur, params, out + k + 1);
         k = k + 1;
     }
     return Ok(steps + 1);
@@ -412,12 +481,12 @@ fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps,
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
     if (steps == 0) {
-        memcpy(out, state0, 32);
+        _jvn_copy_words(out, state0, 4);
         return Ok(1);
     }
     var y: f64[4];
     var work: f64[24];
-    memcpy(&y, state0, 32);
+    _jvn_copy_words(&y, state0, 4);
     var sf: f64 = _jvn_u64_to_f64(steps);
     var dt: f64 = params.dt;
     var t_end: f64 = dt * sf;
@@ -489,11 +558,11 @@ fn jvn_sirs_step_rk4(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirs
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[3];
     var work: f64[18];
-    memcpy(&y, state, 24);
+    _jvn_copy_words(&y, state, 3);
     var t, v = _jvn_rk4(&_jvn_epi_rhs_sirs, params, 0.0, &y, 3, params.dt, 1, &work);
     if (is_ok(t) == 0) { return Err(v); }
     _jvn_epi_clamp(&y, 3);
-    memcpy(out, &y, 24);
+    _jvn_copy_words(out, &y, 3);
     return Ok(0);
 }
 

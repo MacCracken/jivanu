@@ -693,6 +693,14 @@ def check_data_files(root):
     bad = []
     c = cyr_items(root / "src" / "constants.cyr")
     found, _ = spec_consts(root)
+    # The one derived constant (2.0.1, audit F1): rng.rs's 0.5·ln(2π), its expression found in the spec's text, the
+    # value by this file's own correctly rounded ln.
+    rng_text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
+    if "0.5 * (2.0 * core::f64::consts::PI).ln()" not in rng_text:
+        bad.append("constants.cyr: rng.rs no longer holds 0.5·ln(2π)'s expression")
+    half_ln_tau = c.pop("_JVN_RNG_HALF_LN_TAU", None)
+    if half_ln_tau is None or tobits(float(half_ln_tau)) != tobits(0.5 * cr_ln(2.0 * math.pi)):
+        bad.append(f"constants.cyr: _JVN_RNG_HALF_LN_TAU = {half_ln_tau}, not 0.5 · cr_ln(2π)")
     if len(c) != len(found):
         bad.append(f"constants.cyr: {len(c)} consts, {len(found)} spec items")
     for name, ty, value in found:

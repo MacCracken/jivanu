@@ -141,10 +141,10 @@ fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64
     i = 0;
     while (i < n_a) {
         var ca: f64 = conc_a[i];
+        var qa: f64 = ca / mic_a;                     # once a row, the same quotient (2.0.1, audit E5)
         j = 0;
         while (j < n_b) {
             var cb: f64 = conc_b[j];
-            var qa: f64 = ca / mic_a;
             var qb: f64 = cb / mic_b;
             var fic: f64 = qa + qb;
             if (fic < min_fic) { min_fic = fic; }

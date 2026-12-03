@@ -536,9 +536,10 @@ fn _jvn_n_strain_derivative(y: *f64, rates: *f64, caps: *f64, alpha: *f64, dy: *
     var i = 0;
     while (i < n) {
         var acc: f64 = -z;
+        var row: *f64 = alpha + i * n;                # α's row i, its address once a row (2.0.1, audit G7)
         var j = 0;
         while (j < n) {
-            var aj: f64 = alpha[i * n + j];
+            var aj: f64 = row[j];
             var term: f64 = aj * y[j];
             acc = acc + term;
             j = j + 1;

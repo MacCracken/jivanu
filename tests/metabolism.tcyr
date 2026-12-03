@@ -1388,6 +1388,64 @@ fn test_audit_out_of_range() {
     return 0;
 }
 
+# jivanu 2.0.1, audit M1: from_reactions finds metabolites through a hash table, probed and never iterated, so the
+# order stays first appearance. 600 reactions over a chain of 601 names plus "atp" (1,800 entries; collisions in a
+# 4,096-slot table are certain): every name's row, and every column's three entries.
+fn test_audit_from_reactions_index() {
+    test_group("port: from_reactions' metabolite lookup (audit M1)");
+    var nr = 600;
+    var names = alloc(601 * 8);
+    var k = 0;
+    while (k < 601) {
+        var nm = alloc(8);
+        store8(nm, 109);
+        store8(nm + 1, 48 + k / 100);
+        store8(nm + 2, 48 + (k / 10) % 10);
+        store8(nm + 3, 48 + k % 10);
+        store8(nm + 4, 0);
+        store64(names + k * 8, nm);
+        k = k + 1;
+    }
+    var st: *JvnStoich = new_st(3 * nr);
+    var rx: *JvnReaction = new_rxns(nr);
+    var j = 0;
+    while (j < nr) {
+        set_st(st + 3 * j, load64(names + j * 8), -1.0);
+        set_st(st + 3 * j + 1, load64(names + (j + 1) * 8), 1.0);
+        set_st(st + 3 * j + 2, "atp", 0.5);
+        set_rxn(rx + j, load64(names + j * 8), st + 3 * j, 3, 0);
+        j = j + 1;
+    }
+    var net: JvnMetabolicNetwork;
+    var t, e = jvn_metabolic_network_from_reactions(rx, nr, &net);
+    assert(is_ok(t) == 1 && net.n_metabolites == 602 && net.s_rows == 602 && net.s_cols == 600, "602 × 600");
+    var order = 1;
+    k = 0;
+    while (k < 601) {
+        var row = k;
+        if (k >= 2) { row = k + 1; }
+        if (_jvn_met_find(net.metabolites, net.n_metabolites, load64(names + k * 8), 4) != row) { order = 0; }
+        k = k + 1;
+    }
+    if (_jvn_met_find(net.metabolites, net.n_metabolites, "atp", 3) != 2) { order = 0; }
+    assert_eq(order, 1, "first appearance: m000, m001, atp, m002, …, m600");
+    var cells = 1;
+    j = 0;
+    while (j < nr) {
+        var r0 = j;
+        if (j >= 2) { r0 = j + 1; }
+        var r1 = j + 2;
+        if (j == 0) { r1 = 1; }
+        var a: f64 = net.s_matrix[r0 * 600 + j];
+        var b: f64 = net.s_matrix[r1 * 600 + j];
+        var c: f64 = net.s_matrix[2 * 600 + j];
+        if (a != -1.0 || b != 1.0 || c != 0.5) { cells = 0; }
+        j = j + 1;
+    }
+    assert_eq(cells, 1, "each column: -1 for its substrate, 1 for its product, 0.5 for atp");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -1461,6 +1519,7 @@ fn main() {
     test_audit_fva_refused_region();
     test_audit_json_oom();
     test_audit_out_of_range();
+    test_audit_from_reactions_index();
     return assert_summary();
 }
 

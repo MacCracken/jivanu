@@ -4,8 +4,21 @@ Row: `const <TAB> A <TAB> s:<module>::<NAME> <TAB> f:<bits> | i:<value>`. The it
 (rustsrc.consts), and the emitter proves completeness: the rows are exactly the items the reader found, and the
 reader raises on any const/static line it cannot parse. Inline literals in function bodies are each module's (their
 data files and golden rows, M1–M7)."""
+import math
+
 import golden as g
+import mpfr
 import rustsrc
+
+# Derived constants (jivanu 2.0.1, audit F1): a value an expression of the spec's computes from constants alone, which
+# the port takes from here instead of recomputing per call. (name, the spec's expression, its source line, the value.)
+SPEC_HALF_LN_TAU = "0.5 * (2.0 * core::f64::consts::PI).ln()"
+
+
+def derived():
+    """rng::ln_factorial's 0.5·ln(2π): PI's double doubled (exact), its correctly rounded ln (ADR 006), halved
+    (exact) — the bits the port's per-call `0.5 * cr_ln(2.0 * pi)` gave."""
+    return [("_JVN_RNG_HALF_LN_TAU", SPEC_HALF_LN_TAU, "rng.rs", 0.5 * mpfr.log(2.0 * math.pi))]
 
 
 def emit():
@@ -39,5 +52,10 @@ def data_file(items):
         lit = positional(value) if isinstance(value, float) else str(value)
         out.append(f"# Rust: {module}::{name}: {ty} ({vis}), rust-old/src/{module}.rs:{line}")
         out.append(f"const {prefix}_{module.upper()}_{name} = {lit};")
+        out.append("")
+    for name, expr, src, value in derived():
+        out.append(f"# Derived (2.0.1, audit F1), not recomputed per call: rust-old/src/{src}'s")
+        out.append(f"# `{expr}` — PI's double doubled, its correctly rounded ln (ADR 006), halved.")
+        out.append(f"const {name} = {positional(value)};")
         out.append("")
     return "\n".join(out)

@@ -33,6 +33,10 @@ const _JVN_RNG_TWO_POW_31 = 2147483648.0;
 # Rust: rng::PTRS_THRESHOLD: f64 (private), rust-old/src/rng.rs:15
 const _JVN_RNG_PTRS_THRESHOLD = 30.0;
 
+# Derived (2.0.1, audit F1), not recomputed per call: rust-old/src/rng.rs's
+# `0.5 * (2.0 * core::f64::consts::PI).ln()` — PI's double doubled, its correctly rounded ln (ADR 006), halved.
+const _JVN_RNG_HALF_LN_TAU = 0.9189385332046727;
+
 # --- mathx_data.cyr ---
 
 # mathx_data.cyr — the tables of jivanu's correctly rounded primitives, vendored from
@@ -2879,6 +2883,18 @@ fn _jvn_f64_to_u64(x: f64): i64 {
     return f64_to(y) | 0x8000000000000000;
 }
 
+# Copies the `n` words (8 bytes each) at src to dst, forward, a word at a time; dst and src don't overlap. The stdlib
+# memcpy moves a byte at a time (lib/string.cyr), which made each trajectory row's copy 2–4 times slower than this
+# (jivanu 2.0.1, audit S3). Bits move unchanged, so an f64 keeps its value, NaN payload and sign.
+fn _jvn_copy_words(dst, src, n) {
+    var k = 0;
+    while (k < n) {
+        store64(dst + k * 8, load64(src + k * 8));
+        k = k + 1;
+    }
+    return 0;
+}
+
 # --- fmtf.cyr ---
 
 # fmtf.cyr — an f64 as serde_json 1.0.154 writes it, vendored from impetus 2.0.0 (tag 2.0.0, 4b72df7) src/fmtf.cyr.
@@ -3954,10 +3970,7 @@ fn _jvn_ln_factorial(k: f64): f64 {
     var t1: f64 = x - 0.5;
     var t2: f64 = t1 * lx;
     var t3: f64 = t2 - x;
-    var pi: f64 = 0x400921FB54442D18;
-    var tau: f64 = 2.0 * pi;
-    var ltau: f64 = _jvn_km_cr_ln(tau);
-    var t4: f64 = 0.5 * ltau;
+    var t4: f64 = _JVN_RNG_HALF_LN_TAU;    # 0.5·ln(2π), generated (2.0.1, audit F1: it was recomputed per call)
     var t5: f64 = t3 + t4;
     var d1: f64 = 12.0 * x;
     var e1: f64 = 1.0 / d1;
@@ -5921,9 +5934,10 @@ fn _jvn_n_strain_derivative(y: *f64, rates: *f64, caps: *f64, alpha: *f64, dy: *
     var i = 0;
     while (i < n) {
         var acc: f64 = -z;
+        var row: *f64 = alpha + i * n;                # α's row i, its address once a row (2.0.1, audit G7)
         var j = 0;
         while (j < n) {
-            var aj: f64 = alpha[i * n + j];
+            var aj: f64 = row[j];
             var term: f64 = aj * y[j];
             acc = acc + term;
             j = j + 1;
@@ -7249,6 +7263,42 @@ fn _jvn_met_fits(rows, cols): i64 {
     return 1;
 }
 
+# A metabolite name's FNV-1a hash over its `len` bytes at `p`: no seed, so every run and target probes alike.
+#must_use
+fn _jvn_met_hash(p, len): i64 {
+    var h = 0xCBF29CE484222325;
+    var k = 0;
+    while (k < len) {
+        h = (h ^ load8(p + k)) * 0x100000001B3;
+        k = k + 1;
+    }
+    return h;
+}
+
+# The index of the metabolite named by the `len` bytes at `p`, found through `table` (tcap slots, a power of two, each
+# 0 or 1 + an index into `names`); a name not there yet is appended to `names` as metabolite *count, and *count grows.
+# The table is only probed, never iterated, so the order is the names' — first appearance — as the linear scan it
+# replaces gave (jivanu 2.0.1, audit M1: 2,600 reactions took 125 ms).
+fn _jvn_met_intern(table: *i64, tcap, names: *Str, count: *i64, p, len): i64 {
+    var mask = tcap - 1;
+    var slot = _jvn_met_hash(p, len) & mask;
+    while (table[slot] != 0) {
+        var i = table[slot] - 1;
+        var s: *Str = names + i;
+        if (s.len == len) {
+            if (memeq(s.data, p, len) == 1) { return i; }
+        }
+        slot = (slot + 1) & mask;
+    }
+    var nm = count[0];
+    var ns: *Str = names + nm;
+    ns.data = p;
+    ns.len = len;
+    table[slot] = nm + 1;
+    count[0] = nm + 1;
+    return nm;
+}
+
 # The index of the metabolite named by the `len` bytes at `p` among the `count` Str records at `names`, or -1.
 fn _jvn_met_find(names: *Str, count, p, len): i64 {
     var i = 0;
@@ -7265,10 +7315,10 @@ fn _jvn_met_find(names: *Str, count, p, len): i64 {
 # Builds a network from the `n` reactions at `reactions`, as `MetabolicNetwork::from_reactions`: the metabolites in
 # order of first appearance (each a Str over the reaction's own name bytes, not a copy), S with one row per metabolite
 # and one column per reaction, repeated entries of a metabolite within a reaction summed in order. The network keeps
-# `reactions` (Rust moves them in), so the caller keeps them, and their names, alive with it; its two arrays and a
-# scratch index come from allocator `a`. Ok(0) with *out filled; Err(JVN_ERR_COMPUTATION_ERROR) for a negative count or
-# name length (no Rust value holds one: ADR 005 row 14); Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused, with *out
-# untouched.
+# `reactions` (Rust moves them in), so the caller keeps them, and their names, alive with it; its two arrays and two
+# scratch arrays (each entry's row, and a lookup table of the names) come from allocator `a`. Ok(0) with *out filled;
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative count or name length (no Rust value holds one: ADR 005 row 14);
+# Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused, with *out untouched.
 #must_use
 fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *JvnMetabolicNetwork): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -7289,9 +7339,14 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
     if (total > 36028797018963967) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var np = alloc_via(a, total * sizeof(Str) + 8);
     var ip = alloc_via(a, total * 8 + 8);
-    if (np == 0 || ip == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var tcap = 16;
+    # At most half full (total <= 2^55 here).
+    while (tcap < 2 * total) { tcap = tcap * 2; }
+    var tp = _jvn_lp_zeroed(a, tcap);
+    if (np == 0 || ip == 0 || tp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var names: *Str = _jvn_met_strp(np);
     var idx: *i64 = _jvn_lp_i64p(ip);
+    var table: *i64 = _jvn_lp_i64p(tp);
     var n_met = 0;
     var e = 0;
     j = 0;
@@ -7300,15 +7355,7 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
         var k = 0;
         while (k < r.n_stoich) {
             var st: *JvnStoich = r.stoich + k;
-            var i = _jvn_met_find(names, n_met, st.name, st.name_len);
-            if (i < 0) {
-                var s: *Str = names + n_met;
-                s.data = st.name;
-                s.len = st.name_len;
-                i = n_met;
-                n_met = n_met + 1;
-            }
-            idx[e] = i;
+            idx[e] = _jvn_met_intern(table, tcap, names, &n_met, st.name, st.name_len);
             e = e + 1;
             k = k + 1;
         }
@@ -8098,7 +8145,8 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
 # trailing codon ignored) up to the first stop codon or the end, as one-letter codes into `out` (cap bytes):
 # Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a codon before the first stop holding a
 # byte that is no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0
-# it only counts: Ok(the length). Mirrors `genetics::translate_orf`.
+# it only counts: Ok(the length). One pass, each codon decoded once (2.0.1, audit M3), so on an error out holds the
+# residues before it: unspecified. Mirrors `genetics::translate_orf`.
 #must_use
 fn jvn_translate_orf(dna, n, out, cap): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -8108,16 +8156,12 @@ fn jvn_translate_orf(dna, n, out, cap): Result {
         var aa = _jvn_decode_codon(dna + k);
         if (aa < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
         if (aa == JVN_AMINO_ACID_STOP) { break; }
+        if (out != 0 && count < cap) { store8(out + count, _JVN_AMINO_ACID_ONE_LETTER[aa]); }
         count = count + 1;
         k = k + 3;
     }
     if (out == 0) { return Ok(count); }
     if (cap < count) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
-    var j = 0;
-    while (j < count) {
-        store8(out + j, _JVN_AMINO_ACID_ONE_LETTER[_jvn_decode_codon(dna + 3 * j)]);
-        j = j + 1;
-    }
     return Ok(count);
 }
 
@@ -8634,6 +8678,30 @@ fn jvn_sir_step(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *Jv
     return Ok(0);
 }
 
+# jvn_sir_step's arithmetic, once its arguments are checked: the Euler step into *out, each compartment at least 0.
+# The trajectory's copy of the step's operations, in their order (jvn_sir_step keeps its own: a call there cost a
+# single step 8 %); the golden rows of both pin them (2.0.1, audit E2).
+fn _jvn_sir_euler(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *JvnSirState) {
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var gi: f64 = gamma * i;
+    var di: f64 = bsi - gi;
+    var dr: f64 = gamma * i;
+    var ss: f64 = ds * dt;
+    var si: f64 = di * dt;
+    var sr: f64 = dr * dt;
+    var s1: f64 = s + ss;
+    var i1: f64 = i + si;
+    var r1: f64 = r + sr;
+    out.s = _jvn_max(s1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return 0;
+}
+
 # jvn_sir_step's `hisab` twin: one RK4 step (hisab 1.4.0's rk4 over [0, dt]), each compartment then at least 0.
 # Mirrors `epidemiology::sir_step` with the `hisab` feature.
 #must_use
@@ -8683,11 +8751,16 @@ fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64,
     out.s = s0;
     out.i = i0;
     out.r = r0;
+    # Rust's sir_step validates all six arguments at every step. β, γ and dt were checked above and never change, so
+    # each step checks the state alone (a compartment that overflowed to +inf refuses, as Rust's): the same results
+    # and errors (jivanu 2.0.1, audit E2).
     var k = 0;
     while (k < steps) {
         var cur: *JvnSirState = out + k;
-        var t, v = jvn_sir_step(cur.s, cur.i, cur.r, beta, gamma, dt, out + k + 1);
-        if (is_ok(t) == 0) { return Err(v); }
+        var es = _jvn_validate_non_negative(cur.s) | _jvn_validate_non_negative(cur.i);
+        es = es | _jvn_validate_non_negative(cur.r);
+        if (es != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        _jvn_sir_euler(cur.s, cur.i, cur.r, beta, gamma, dt, out + k + 1);
         k = k + 1;
     }
     return Ok(steps + 1);
@@ -8788,6 +8861,42 @@ fn jvn_seir_step(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirStat
     return Ok(0);
 }
 
+# jvn_seir_step's arithmetic, once its arguments are checked: the Euler step into *out (which may be state). The
+# trajectory's copy, as _jvn_sir_euler's (2.0.1, audit E2).
+fn _jvn_seir_euler(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirState) {
+    var s: f64 = state.s;
+    var ex: f64 = state.e;
+    var i: f64 = state.i;
+    var r: f64 = state.r;
+    var beta: f64 = params.beta;
+    var sigma: f64 = params.sigma;
+    var gamma: f64 = params.gamma;
+    var dt: f64 = params.dt;
+    var nb: f64 = -beta;
+    var nbs: f64 = nb * s;
+    var ds: f64 = nbs * i;
+    var bs: f64 = beta * s;
+    var bsi: f64 = bs * i;
+    var se: f64 = sigma * ex;
+    var de: f64 = bsi - se;
+    var gi: f64 = gamma * i;
+    var di: f64 = se - gi;
+    var dr: f64 = gamma * i;
+    var a1: f64 = ds * dt;
+    var a2: f64 = de * dt;
+    var a3: f64 = di * dt;
+    var a4: f64 = dr * dt;
+    var s1: f64 = s + a1;
+    var e1: f64 = ex + a2;
+    var i1: f64 = i + a3;
+    var r1: f64 = r + a4;
+    out.s = _jvn_max(s1, 0.0);
+    out.e = _jvn_max(e1, 0.0);
+    out.i = _jvn_max(i1, 0.0);
+    out.r = _jvn_max(r1, 0.0);
+    return 0;
+}
+
 # jvn_seir_step's `hisab` twin: one RK4 step, each compartment then at least 0. Mirrors `epidemiology::seir_step` with
 # the `hisab` feature.
 #must_use
@@ -8796,11 +8905,11 @@ fn jvn_seir_step_rk4(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeir
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[4];
     var work: f64[24];
-    memcpy(&y, state, 32);
+    _jvn_copy_words(&y, state, 4);
     var t, v = _jvn_rk4(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, params.dt, 1, &work);
     if (is_ok(t) == 0) { return Err(v); }
     _jvn_epi_clamp(&y, 4);
-    memcpy(out, &y, 32);
+    _jvn_copy_words(out, &y, 4);
     return Ok(0);
 }
 
@@ -8812,11 +8921,15 @@ fn jvn_seir_trajectory(state0: *JvnSeirState, params: *JvnSeirParams, steps, out
     if (e != JVN_ERR_NONE) { return Err(e); }
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    memcpy(out, state0, 32);
+    _jvn_copy_words(out, state0, 4);
+    # The rates and dt checked once, the state at each step, as jvn_sir_trajectory (audit E2).
     var k = 0;
     while (k < steps) {
-        var t, v = jvn_seir_step(out + k, params, out + k + 1);
-        if (is_ok(t) == 0) { return Err(v); }
+        var cur: *JvnSeirState = out + k;
+        var es = _jvn_validate_non_negative(cur.s) | _jvn_validate_non_negative(cur.e);
+        es = es | _jvn_validate_non_negative(cur.i) | _jvn_validate_non_negative(cur.r);
+        if (es != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        _jvn_seir_euler(cur, params, out + k + 1);
         k = k + 1;
     }
     return Ok(steps + 1);
@@ -8831,12 +8944,12 @@ fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps,
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
     if (steps == 0) {
-        memcpy(out, state0, 32);
+        _jvn_copy_words(out, state0, 4);
         return Ok(1);
     }
     var y: f64[4];
     var work: f64[24];
-    memcpy(&y, state0, 32);
+    _jvn_copy_words(&y, state0, 4);
     var sf: f64 = _jvn_u64_to_f64(steps);
     var dt: f64 = params.dt;
     var t_end: f64 = dt * sf;
@@ -8908,11 +9021,11 @@ fn jvn_sirs_step_rk4(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirs
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[3];
     var work: f64[18];
-    memcpy(&y, state, 24);
+    _jvn_copy_words(&y, state, 3);
     var t, v = _jvn_rk4(&_jvn_epi_rhs_sirs, params, 0.0, &y, 3, params.dt, 1, &work);
     if (is_ok(t) == 0) { return Err(v); }
     _jvn_epi_clamp(&y, 3);
-    memcpy(out, &y, 24);
+    _jvn_copy_words(out, &y, 3);
     return Ok(0);
 }
 
@@ -9666,10 +9779,10 @@ fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64
     i = 0;
     while (i < n_a) {
         var ca: f64 = conc_a[i];
+        var qa: f64 = ca / mic_a;                     # once a row, the same quotient (2.0.1, audit E5)
         j = 0;
         while (j < n_b) {
             var cb: f64 = conc_b[j];
-            var qa: f64 = ca / mic_a;
             var qb: f64 = cb / mic_b;
             var fic: f64 = qa + qb;
             if (fic < min_fic) { min_fic = fic; }
@@ -9984,7 +10097,7 @@ fn _jvn_sto_apply(state, n_species, rx: *JvnStochasticReaction, firings) {
 fn _jvn_sto_row(out, row, t: f64, state, n_species) {
     var at = out + row * (n_species + 1) * 8;
     store64(at, t);
-    memcpy(at + 8, state, n_species * 8);
+    _jvn_copy_words(at + 8, state, n_species);
     return 0;
 }
 
@@ -10016,7 +10129,7 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
     }
     var props: *f64 = _jvn_f64p(work);
     var state = work + n_reactions * 8;
-    memcpy(state, initial, n_species * 8);
+    _jvn_copy_words(state, initial, n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);
@@ -10087,7 +10200,7 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
     var props: *f64 = _jvn_f64p(work);
     var firings = work + n_reactions * 8;
     var state = firings + n_reactions * 8;
-    memcpy(state, initial, n_species * 8);
+    _jvn_copy_words(state, initial, n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);

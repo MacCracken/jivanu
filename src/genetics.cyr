@@ -157,7 +157,8 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
 # trailing codon ignored) up to the first stop codon or the end, as one-letter codes into `out` (cap bytes):
 # Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a codon before the first stop holding a
 # byte that is no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0
-# it only counts: Ok(the length). Mirrors `genetics::translate_orf`.
+# it only counts: Ok(the length). One pass, each codon decoded once (2.0.1, audit M3), so on an error out holds the
+# residues before it: unspecified. Mirrors `genetics::translate_orf`.
 #must_use
 fn jvn_translate_orf(dna, n, out, cap): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -167,16 +168,12 @@ fn jvn_translate_orf(dna, n, out, cap): Result {
         var aa = _jvn_decode_codon(dna + k);
         if (aa < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
         if (aa == JVN_AMINO_ACID_STOP) { break; }
+        if (out != 0 && count < cap) { store8(out + count, _JVN_AMINO_ACID_ONE_LETTER[aa]); }
         count = count + 1;
         k = k + 3;
     }
     if (out == 0) { return Ok(count); }
     if (cap < count) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
-    var j = 0;
-    while (j < count) {
-        store8(out + j, _JVN_AMINO_ACID_ONE_LETTER[_jvn_decode_codon(dna + 3 * j)]);
-        j = j + 1;
-    }
     return Ok(count);
 }
 
