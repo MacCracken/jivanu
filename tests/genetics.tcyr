@@ -15,6 +15,7 @@ include "src/json.cyr"
 include "src/error.cyr"
 include "src/genetics_data.cyr"
 include "src/genetics.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -808,6 +809,73 @@ fn test_port_out_of_range() {
     return 0;
 }
 
+# jivanu 2.0.1, audit M6 and decision D2: reverse_complement with out = 0 checks and counts, as translate_orf does.
+# 2.0.0 stored the complement through address 0 whenever cap >= n.
+fn test_audit_reverse_complement_count() {
+    test_group("port: reverse_complement's count mode (audit M6)");
+    var t1, n1 = jvn_reverse_complement("ATGCN", 4, 0, 4);
+    assert(is_ok(t1) == 1 && n1 == 4, "out = 0, cap 4: Ok(4), nothing stored");
+    var t2, n2 = jvn_reverse_complement("ATGC", 4, 0, 0);
+    assert(is_ok(t2) == 1 && n2 == 4, "out = 0, cap 0: Ok(4)");
+    var t3, e3 = jvn_reverse_complement("ATXC", 4, 0, 4);
+    assert_eq(refused(t3, e3), 1, "an invalid base is still refused");
+    var t4, e4 = jvn_reverse_complement("ATGC", 0 - 1, 0, 4);
+    assert_eq(refused(t4, e4), 1, "a negative length is refused");
+    return 0;
+}
+
+# Appends one amino_acid with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_amino_acid(a, sb): i64 {
+    var t, v = jvn_amino_acid_to_json_a(a, sb, 3);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_amino_acid(a, doc, n): i64 {
+    var t, v = jvn_amino_acid_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one charge_class with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_charge_class(a, sb): i64 {
+    var t, v = jvn_charge_class_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_charge_class(a, doc, n): i64 {
+    var t, v = jvn_charge_class_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one gene_transfer_mechanism with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_gene_transfer_mechanism(a, sb): i64 {
+    var t, v = jvn_gene_transfer_mechanism_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_gene_transfer_mechanism(a, doc, n): i64 {
+    var t, v = jvn_gene_transfer_mechanism_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_amino_acid, &oom_r_amino_acid, 0), 1, "amino_acid");
+    assert_eq(oom_codec_holds(&oom_w_charge_class, &oom_r_charge_class, 0), 1, "charge_class");
+    assert_eq(oom_codec_holds(&oom_w_gene_transfer_mechanism, &oom_r_gene_transfer_mechanism, 0), 1,
+        "gene_transfer_mechanism");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -881,6 +949,8 @@ fn main() {
     test_port_buffers();
     test_port_invalid_char();
     test_port_out_of_range();
+    test_audit_reverse_complement_count();
+    test_audit_json_oom();
     return assert_summary();
 }
 

@@ -13,6 +13,7 @@ include "src/u64.cyr"
 include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
+include "tests/json_oom.cyr"
 
 # test_error_display: the Display text without the payload (ADR 005 row 1), and the variant name.
 # rust src/error.rs: test_error_display
@@ -160,6 +161,45 @@ fn test_all_variants_serde_roundtrip() {
     return 0;
 }
 
+# jivanu 2.0.1, audit F5: the JSON writers bound a count before multiplying it, and the reserve refuses a size whose sum
+# with the builder's length wraps (lib/str.cyr's _sb_grow_a would grow nothing and report success). In 2.0.0 each of
+# Appends one error with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_error(a, sb): i64 {
+    var t, v = jvn_error_to_json_a(a, sb, JVN_ERR_COMPUTATION_ERROR);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_error(a, doc, n): i64 {
+    var t, v = jvn_error_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_error, &oom_r_error, 0), 1, "error");
+    return 0;
+}
+
+# these counts wrapped to a small reserve and the write ran past the builder.
+fn test_audit_json_reserve() {
+    test_group("port: the JSON reserve can't wrap (audit F5)");
+    var a = default_alloc();
+    var sb = str_builder_new();
+    str_builder_add_cstr(sb, "0123456789");
+    assert_eq(_jvn_jw_reserve(a, sb, 9223372036854775807 - 4), 0 - 1, "len 10 + (2^63 - 5) wraps: refused");
+    assert_eq(_jvn_jw_reserve(a, sb, 100), 0, "an ordinary reserve still grows");
+    assert_eq(_jvn_jw_str(a, sb, "ab", 3074457345618258603), 0 - 1, "a string whose 6n + 2 wraps to 4: refused");
+    var x: f64[1];
+    x[0] = 1.0;
+    assert_eq(_jvn_jw_f64_array(a, sb, &x, 558992244657865201), 0 - 1, "an array whose 33n + 2 wraps to 19: refused");
+    assert_eq(load64(sb + 8), 10, "nothing written");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -170,6 +210,8 @@ fn main() {
     test_trajectory_capacity();
     test_error_serde_roundtrip();
     test_all_variants_serde_roundtrip();
+    test_audit_json_reserve();
+    test_audit_json_oom();
     return assert_summary();
 }
 

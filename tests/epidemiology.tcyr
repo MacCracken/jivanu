@@ -16,6 +16,7 @@ include "src/error.cyr"
 include "src/numerics.cyr"
 include "src/epidemiology_data.cyr"
 include "src/epidemiology.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -655,10 +656,141 @@ fn test_port_twins_agree() {
     return 0;
 }
 
+# jivanu 2.0.1, audit E1: a negative cap is short. Compared unsigned it was about 2^64, so the trajectories wrote their
+# steps + 1 states past the caller's array. Each buffer is filled with a pattern that must survive.
+fn test_audit_negative_cap() {
+    test_group("port: a negative cap is short (audit E1)");
+    var buf = alloc(11 * 32);
+    var copy = alloc(11 * 32);
+    var k = 0;
+    while (k < 44) {
+        store64(buf + k * 8, 0x5E1E5E1E5E1E5E1E);
+        k = k + 1;
+    }
+    memcpy(copy, buf, 11 * 32);
+    var t1, e1 = jvn_sir_trajectory(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 0 - 1);
+    var t2, e2 = jvn_sir_trajectory_rk4(0.99, 0.01, 0.0, 0.5, 0.1, 0.1, 10, buf, 0 - 1);
+    var st: JvnSeirState;
+    var p: JvnSeirParams;
+    set_seir(&st, 0.97, 0.02, 0.01, 0.0);
+    set_seir_params(&p, 0.5, 0.2, 0.1, 0.1);
+    var t3, e3 = jvn_seir_trajectory(&st, &p, 10, buf, 0 - 1);
+    var t4, e4 = jvn_seir_trajectory_rk4(&st, &p, 10, buf, 0 - 1);
+    assert(e1 == JVN_ERR_BUFFER_TOO_SMALL && e2 == JVN_ERR_BUFFER_TOO_SMALL && e3 == JVN_ERR_BUFFER_TOO_SMALL &&
+        e4 == JVN_ERR_BUFFER_TOO_SMALL, "SIR and SEIR, Euler and RK4: cap -1 is BufferTooSmall");
+    assert(is_err_result(t1) == 1 && is_err_result(t4) == 1 && memeq(buf, copy, 11 * 32) == 1, "nothing written");
+    return 0;
+}
+
 # 1e300 as an f64 (no exponent literals: its bits).
 fn f1e300(): f64 {
     var x: f64 = 0x7E37E43C8800759C;
     return x;
+}
+
+# Appends one sir_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_sir_state(a, sb): i64 {
+    var x: JvnSirState;
+    x.s = 0.9;
+    x.i = 0.1;
+    x.r = 0.0;
+    var t, v = jvn_sir_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_sir_state(a, doc, n): i64 {
+    var t, v = jvn_sir_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one seir_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_seir_state(a, sb): i64 {
+    var x: JvnSeirState;
+    x.s = 0.9;
+    x.e = 0.05;
+    x.i = 0.05;
+    x.r = 0.0;
+    var t, v = jvn_seir_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_seir_state(a, doc, n): i64 {
+    var t, v = jvn_seir_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one seir_params with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_seir_params(a, sb): i64 {
+    var x: JvnSeirParams;
+    x.beta = 0.5;
+    x.sigma = 0.2;
+    x.gamma = 0.1;
+    x.dt = 0.1;
+    var t, v = jvn_seir_params_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_seir_params(a, doc, n): i64 {
+    var t, v = jvn_seir_params_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one sirs_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_sirs_state(a, sb): i64 {
+    var x: JvnSirsState;
+    x.s = 0.9;
+    x.i = 0.1;
+    x.r = 0.0;
+    var t, v = jvn_sirs_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_sirs_state(a, doc, n): i64 {
+    var t, v = jvn_sirs_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one sirs_params with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_sirs_params(a, sb): i64 {
+    var x: JvnSirsParams;
+    x.beta = 0.5;
+    x.gamma = 0.1;
+    x.delta = 0.05;
+    x.nu = 0.01;
+    x.dt = 0.1;
+    var t, v = jvn_sirs_params_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_sirs_params(a, doc, n): i64 {
+    var t, v = jvn_sirs_params_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_sir_state, &oom_r_sir_state, 0), 1, "sir_state");
+    assert_eq(oom_codec_holds(&oom_w_seir_state, &oom_r_seir_state, 0), 1, "seir_state");
+    assert_eq(oom_codec_holds(&oom_w_seir_params, &oom_r_seir_params, 0), 1, "seir_params");
+    assert_eq(oom_codec_holds(&oom_w_sirs_state, &oom_r_sirs_state, 0), 1, "sirs_state");
+    assert_eq(oom_codec_holds(&oom_w_sirs_params, &oom_r_sirs_params, 0), 1, "sirs_params");
+    return 0;
 }
 
 # Runs every test and reports.
@@ -708,6 +840,8 @@ fn main() {
     test_validate_covid_herd_immunity();
     test_validate_vaccination_suppresses_transmission();
     test_port_twins_agree();
+    test_audit_negative_cap();
+    test_audit_json_oom();
     return assert_summary();
 }
 

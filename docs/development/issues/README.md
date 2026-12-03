@@ -14,3 +14,4 @@ is a new issue. Each says where to file it and how to reproduce.
 | [2026-12-02-json-integer-above-i64-max-refuses-the-document.addendum.md](2026-12-02-json-integer-above-i64-max-refuses-the-document.addendum.md) | bayan `2026-11-09-json-integer-above-i64-max-refuses-the-document.md` | addendum | M0 step 10 |
 | [2026-12-02-unsigned-64-bit-support.md](2026-12-02-unsigned-64-bit-support.md) | cyrius | new | M0 step 4 |
 | [2026-12-02-hisab-system-ode-integrators.md](2026-12-02-hisab-system-ode-integrators.md) | hisab | new | M0 step 10 |
+| [2026-12-03-sb-grow-a-length-sum-wraps.md](2026-12-03-sb-grow-a-length-sum-wraps.md) | cyrius | new | 2.0.1 audit (F5) |

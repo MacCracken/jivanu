@@ -15,6 +15,7 @@ include "src/error.cyr"
 include "src/numerics.cyr"
 include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -517,6 +518,52 @@ fn test_port_contracts() {
     return 0;
 }
 
+# Appends one two_compartment_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_two_compartment_state(a, sb): i64 {
+    var x: JvnTwoCompartmentState;
+    x.central = 10.0;
+    x.peripheral = 2.5;
+    var t, v = jvn_two_compartment_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_two_compartment_state(a, doc, n): i64 {
+    var t, v = jvn_two_compartment_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one two_compartment_params with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_two_compartment_params(a, sb): i64 {
+    var x: JvnTwoCompartmentParams;
+    x.v_c = 20.0;
+    x.k_e = 0.1;
+    x.k_12 = 0.3;
+    x.k_21 = 0.2;
+    var t, v = jvn_two_compartment_params_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_two_compartment_params(a, doc, n): i64 {
+    var t, v = jvn_two_compartment_params_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_two_compartment_state, &oom_r_two_compartment_state, 0), 1,
+        "two_compartment_state");
+    assert_eq(oom_codec_holds(&oom_w_two_compartment_params, &oom_r_two_compartment_params, 0), 1,
+        "two_compartment_params");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -558,6 +605,7 @@ fn main() {
     test_validate_half_life_identity();
     test_validate_gentamicin_pk();
     test_port_contracts();
+    test_audit_json_oom();
     return assert_summary();
 }
 

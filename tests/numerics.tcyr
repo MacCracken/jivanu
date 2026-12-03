@@ -113,11 +113,36 @@ fn test_zero_steps() {
     return 0;
 }
 
+# jivanu 2.0.1, audit E1: a cap of 0 or less stores no point. Read unsigned, a negative cap was about 2^64 and every
+# point was stored, past whatever the caller had.
+fn test_negative_cap() {
+    test_group("numerics: a negative cap stores nothing (audit E1)");
+    var ctx: f64[2];
+    ctx[0] = 0.3;
+    ctx[1] = 0.1;
+    var y: f64[3];
+    y[0] = 0.99;
+    y[1] = 0.01;
+    y[2] = 0.0;
+    var wbuf = alloc((4 + 18 + 1024) * 8);
+    var obuf = alloc((4 + 0 + 1024) * 8);
+    fill_guards(wbuf, 18);
+    fill_guards(obuf, 0);
+    var t, v = _jvn_rk4_trajectory(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, 1.0, 20, wbuf + 32, obuf + 32, 0 - 1);
+    assert(is_ok(t) == 1 && v == 21, "the run itself is Ok: 21 points");
+    assert_eq(guards_intact(obuf, 0), 1, "cap -1: no point stored");
+    var t2, v2 = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, 1.0, 20, wbuf + 32, obuf + 32, 0);
+    assert_eq(guards_intact(obuf, 0), 1, "cap 0: no point stored");
+    assert_eq(guards_intact(wbuf, 18), 1, "the work table's sentinels are intact");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
     test_stays_inside_its_tables();
     test_zero_steps();
+    test_negative_cap();
     return assert_summary();
 }
 

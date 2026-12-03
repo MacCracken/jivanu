@@ -336,11 +336,13 @@ fn jvn_cross_feeding_growth(n_a: f64, mu_a: f64, yield_ab: f64, mu_max_b: f64, k
 
 # A multi-species chemostat: of n species (mu_max and k_s, `n_mu` and `n_k` f64s), the one with the lowest R* wins
 # (the first on a tie) and the steady-state substrate is its R*. Ok(the winner's index) with out[0] = its R*
-# (f64::MAX when no R* is below it), Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are 0 or a dilution
-# rate not positive, or the first failing species' jvn_tilman_r_star error. Mirrors `growth::multi_species_chemostat`.
+# (f64::MAX when no R* is below it), Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are 0 or negative or a
+# dilution rate not positive, or the first failing species' jvn_tilman_r_star error. Mirrors
+# `growth::multi_species_chemostat`.
 #must_use
 fn jvn_multi_species_chemostat(mu_max: *f64, n_mu, k_s: *f64, n_k, dilution_rate: f64, out: *f64): Result {
-    if (n_mu != n_k || n_mu == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    # n_mu <= 0, not == 0: equal negative lengths gave Ok(0) with R* = f64::MAX (jivanu 2.0.1, audit G3).
+    if (n_mu != n_k || n_mu <= 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     var e = _jvn_validate_positive(dilution_rate);
     if (e != JVN_ERR_NONE) { return Err(e); }
     var best_idx = 0;
@@ -562,6 +564,8 @@ fn _jvn_growth_rhs_n_strain(ctx: *i64, t: f64, y: *f64, dy: *f64, n) {
 # (non-negative), then dt (positive). JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
 fn _jvn_n_strain_check(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps, alpha: *f64,
     alpha_rows, alpha_cols, dt: f64): i64 {
+    # A negative count is no slice length (jivanu 2.0.1, audit G2: equal negative counts gave Ok(n) with n < 0).
+    if (n < 0) { return JVN_ERR_COMPUTATION_ERROR; }
     if (n_rates != n || n_caps != n || alpha_rows != n) { return JVN_ERR_COMPUTATION_ERROR; }
     if (n > 0 && alpha_cols != n) { return JVN_ERR_COMPUTATION_ERROR; }
     var i = 0;
@@ -583,8 +587,8 @@ fn _jvn_n_strain_check(populations: *f64, n, growth_rates: *f64, n_rates, capaci
 # One forward-Euler step of n-strain Lotka–Volterra competition (Rust's default build), each density then max(·, 0).
 # The n populations, rates and capacities (each with its own count, as Rust's slices) and α, the interaction matrix,
 # row-major `alpha_rows` × `alpha_cols` (Rust's `&[Vec<f64>]`; ADR 005 row 12). Writes the n densities to out, which
-# must not overlap the inputs: Ok(n), or Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or an invalid value.
-# Mirrors `growth::n_strain_competition_step`.
+# must not overlap the inputs: Ok(n), or Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are negative or an
+# invalid value. Mirrors `growth::n_strain_competition_step`.
 #must_use
 fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
     alpha: *f64, alpha_rows, alpha_cols, dt: f64, out: *f64): Result {
@@ -612,7 +616,8 @@ fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n
     var e = _jvn_n_strain_check(populations, n, growth_rates, n_rates, capacities, n_caps, alpha, alpha_rows,
         alpha_cols, dt);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < 6 * n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < 6·n, written so the product can't wrap (jivanu 2.0.1, audit S1's class); n >= 0 here.
+    if (work_cap < 0 || n > work_cap / 6) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     var i = 0;
     while (i < n) {
         out[i] = populations[i];

@@ -104,10 +104,11 @@ fn _jvn_rk4(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64): Result 
     return Ok(steps);
 }
 
-# Stores trajectory point k at out when k < cap: (t, y[0 .. n)) at out + 8·k·(1 + n) when with_t is 1, else y[0 .. n)
-# alone at out + 8·k·n.
+# Stores trajectory point k (a u64) at out when k < cap: (t, y[0 .. n)) at out + 8·k·(1 + n) when with_t is 1, else
+# y[0 .. n) alone at out + 8·k·n. A cap of 0 or less stores nothing (jivanu 2.0.1, audit E1: a negative cap read
+# unsigned stored every point).
 fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n, with_t): i64 {
-    if (_jvn_u64_lt(k, cap) == 0) { return 0; }
+    if (cap <= 0 || _jvn_u64_lt(k, cap) == 0) { return 0; }
     var base = k * (with_t + n);
     if (with_t == 1) { out[base] = t; }
     var i = 0;

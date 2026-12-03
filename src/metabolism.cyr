@@ -910,8 +910,10 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     var m = net.n_metabolites;
     if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     var region = _jvn_lp_region_a(a, _jvn_lp_scratch_bytes(net.s_rows, n, 1));
+    if (region == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    # Only once the region is had: the m + 3n words were zeroed even for a refused region (jivanu 2.0.1, audit M2).
     var wp = _jvn_lp_zeroed(a, m + 3 * n);
-    if (region == 0 || wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var zeros: *f64 = _jvn_f64p(wp);
     var fba_fl: *f64 = _jvn_f64p(wp + m * 8);
     var unit: *f64 = _jvn_f64p(wp + (m + n) * 8);

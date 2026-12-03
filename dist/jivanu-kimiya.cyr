@@ -3289,6 +3289,9 @@ const _JVN_JW_F64_MAX = 32;
 #must_use
 fn _jvn_jw_reserve(a, sb, n): i64 {
     if (n < 0) { return 0 - 1; }
+    # lib/str.cyr's _sb_grow_a tests len + n <= cap, which wraps for n near 2^63 and then grows nothing: refuse such an
+    # n here (jivanu 2.0.1, audit F5).
+    if (n > 9223372036854775807 - load64(sb + 8)) { return 0 - 1; }
     return _sb_grow_a(a, sb, n);
 }
 
@@ -3322,7 +3325,8 @@ fn _jvn_jw_f64(a, sb, x: f64): i64 {
 # Appends the `n` bytes at `p` (UTF-8: a Rust String or &str) as a JSON string, escaped as serde_json escapes it.
 # At most 6 bytes per byte plus the quotes. 0, or -1.
 fn _jvn_jw_str(a, sb, p, n): i64 {
-    if (n < 0 || _jvn_jw_reserve(a, sb, 6 * n + 2) != 0) { return 0 - 1; }
+    # n bounded first so the product can't wrap: (2^63 − 3) / 6 (jivanu 2.0.1, audit F5).
+    if (n < 0 || n > 1537228672809129300 || _jvn_jw_reserve(a, sb, 6 * n + 2) != 0) { return 0 - 1; }
     var t[16];
     store64(&t, p);
     store64(&t + 8, n);
@@ -3367,7 +3371,10 @@ fn _jvn_jw_bool(a, sb, b): i64 {
 
 # Appends the `n` f64s at `p` as a JSON array (a Rust `Vec<f64>` or `[f64; n]`). 0, or -1.
 fn _jvn_jw_f64_array(a, sb, p: *f64, n): i64 {
-    if (n < 0 || _jvn_jw_reserve(a, sb, n * (_JVN_JW_F64_MAX + 1) + 2) != 0) { return 0 - 1; }
+    # n bounded first so the product can't wrap: (2^63 − 3) / 33 (audit F5).
+    if (n < 0 || n > 279496122328932600 || _jvn_jw_reserve(a, sb, n * (_JVN_JW_F64_MAX + 1) + 2) != 0) {
+        return 0 - 1;
+    }
     str_builder_putc(sb, 91);
     var k = 0;
     while (k < n) {
@@ -4148,10 +4155,11 @@ fn _jvn_rk4(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64): Result 
     return Ok(steps);
 }
 
-# Stores trajectory point k at out when k < cap: (t, y[0 .. n)) at out + 8·k·(1 + n) when with_t is 1, else y[0 .. n)
-# alone at out + 8·k·n.
+# Stores trajectory point k (a u64) at out when k < cap: (t, y[0 .. n)) at out + 8·k·(1 + n) when with_t is 1, else
+# y[0 .. n) alone at out + 8·k·n. A cap of 0 or less stores nothing (jivanu 2.0.1, audit E1: a negative cap read
+# unsigned stored every point).
 fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n, with_t): i64 {
-    if (_jvn_u64_lt(k, cap) == 0) { return 0; }
+    if (cap <= 0 || _jvn_u64_lt(k, cap) == 0) { return 0; }
     var base = k * (with_t + n);
     if (with_t == 1) { out[base] = t; }
     var i = 0;
@@ -4706,12 +4714,15 @@ fn _jvn_lp_scratch_bytes(n_rows, n, has_extra): i64 {
 }
 
 # A region's alloc (lib/alloc.cyr's vtable slot 0): the next `size` bytes, rounded up to 8, of the block at state
-# {base, end, next}, or 0 past its end.
+# {base, end, next}, or 0 past its end. The size is bounded by the room before it is rounded, so the rounding can't
+# wrap (jivanu 2.0.1, audit F4).
 fn _jvn_lp_region_alloc(state, size): i64 {
     if (size <= 0) { return 0; }
-    var n = (size + 7) & (0 - 8);
     var p = load64(state + 16);
-    if (n > load64(state + 8) - p) { return 0; }
+    var room = load64(state + 8) - p;
+    if (size > room) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    if (n > room) { return 0; }
     store64(state + 16, p + n);
     return p;
 }
@@ -5708,11 +5719,13 @@ fn jvn_cross_feeding_growth(n_a: f64, mu_a: f64, yield_ab: f64, mu_max_b: f64, k
 
 # A multi-species chemostat: of n species (mu_max and k_s, `n_mu` and `n_k` f64s), the one with the lowest R* wins
 # (the first on a tie) and the steady-state substrate is its R*. Ok(the winner's index) with out[0] = its R*
-# (f64::MAX when no R* is below it), Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are 0 or a dilution
-# rate not positive, or the first failing species' jvn_tilman_r_star error. Mirrors `growth::multi_species_chemostat`.
+# (f64::MAX when no R* is below it), Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are 0 or negative or a
+# dilution rate not positive, or the first failing species' jvn_tilman_r_star error. Mirrors
+# `growth::multi_species_chemostat`.
 #must_use
 fn jvn_multi_species_chemostat(mu_max: *f64, n_mu, k_s: *f64, n_k, dilution_rate: f64, out: *f64): Result {
-    if (n_mu != n_k || n_mu == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    # n_mu <= 0, not == 0: equal negative lengths gave Ok(0) with R* = f64::MAX (jivanu 2.0.1, audit G3).
+    if (n_mu != n_k || n_mu <= 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     var e = _jvn_validate_positive(dilution_rate);
     if (e != JVN_ERR_NONE) { return Err(e); }
     var best_idx = 0;
@@ -5934,6 +5947,8 @@ fn _jvn_growth_rhs_n_strain(ctx: *i64, t: f64, y: *f64, dy: *f64, n) {
 # (non-negative), then dt (positive). JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
 fn _jvn_n_strain_check(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps, alpha: *f64,
     alpha_rows, alpha_cols, dt: f64): i64 {
+    # A negative count is no slice length (jivanu 2.0.1, audit G2: equal negative counts gave Ok(n) with n < 0).
+    if (n < 0) { return JVN_ERR_COMPUTATION_ERROR; }
     if (n_rates != n || n_caps != n || alpha_rows != n) { return JVN_ERR_COMPUTATION_ERROR; }
     if (n > 0 && alpha_cols != n) { return JVN_ERR_COMPUTATION_ERROR; }
     var i = 0;
@@ -5955,8 +5970,8 @@ fn _jvn_n_strain_check(populations: *f64, n, growth_rates: *f64, n_rates, capaci
 # One forward-Euler step of n-strain Lotka–Volterra competition (Rust's default build), each density then max(·, 0).
 # The n populations, rates and capacities (each with its own count, as Rust's slices) and α, the interaction matrix,
 # row-major `alpha_rows` × `alpha_cols` (Rust's `&[Vec<f64>]`; ADR 005 row 12). Writes the n densities to out, which
-# must not overlap the inputs: Ok(n), or Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or an invalid value.
-# Mirrors `growth::n_strain_competition_step`.
+# must not overlap the inputs: Ok(n), or Err(JVN_ERR_COMPUTATION_ERROR) for lengths that differ or are negative or an
+# invalid value. Mirrors `growth::n_strain_competition_step`.
 #must_use
 fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
     alpha: *f64, alpha_rows, alpha_cols, dt: f64, out: *f64): Result {
@@ -5984,7 +5999,8 @@ fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n
     var e = _jvn_n_strain_check(populations, n, growth_rates, n_rates, capacities, n_caps, alpha, alpha_rows,
         alpha_cols, dt);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < 6 * n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < 6·n, written so the product can't wrap (jivanu 2.0.1, audit S1's class); n >= 0 here.
+    if (work_cap < 0 || n > work_cap / 6) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     var i = 0;
     while (i < n) {
         out[i] = populations[i];
@@ -7797,8 +7813,10 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     var m = net.n_metabolites;
     if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     var region = _jvn_lp_region_a(a, _jvn_lp_scratch_bytes(net.s_rows, n, 1));
+    if (region == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    # Only once the region is had: the m + 3n words were zeroed even for a refused region (jivanu 2.0.1, audit M2).
     var wp = _jvn_lp_zeroed(a, m + 3 * n);
-    if (region == 0 || wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var zeros: *f64 = _jvn_f64p(wp);
     var fba_fl: *f64 = _jvn_f64p(wp + m * 8);
     var unit: *f64 = _jvn_f64p(wp + (m + n) * 8);
@@ -8046,8 +8064,9 @@ fn jvn_dna_invalid_char(dna, n): i64 {
 
 # The reverse complement of the `n` bytes at `dna` (A↔T, G↔C — base index k ↔ k ^ 2 in the table's order T C A G —
 # read backwards; either case in, upper case out) into
-# `out` (cap bytes, not overlapping dna): Ok(n); Err(JVN_ERR_COMPUTATION_ERROR) for a byte that is not a base (out
-# untouched), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n. An empty sequence is Ok(0). Mirrors
+# `out` (cap bytes, not overlapping dna): Ok(n); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a byte that is
+# not a base (out untouched), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n. An empty sequence is Ok(0). With out = 0 it
+# only checks and counts: Ok(n), as jvn_translate_orf (2.0.1; 2.0.0 stored through address 0). Mirrors
 # `genetics::reverse_complement`.
 #must_use
 fn jvn_reverse_complement(dna, n, out, cap): Result {
@@ -8057,6 +8076,7 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
         if (_JVN_BASE_INDEX[load8(dna + i)] > 3) { return Err(JVN_ERR_COMPUTATION_ERROR); }
         i = i + 1;
     }
+    if (out == 0) { return Ok(n); }                     # count mode (audit M6, decision D2)
     if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     i = 0;
     while (i < n) {
@@ -8633,7 +8653,9 @@ fn jvn_sir_step_rk4(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out:
 fn _jvn_epi_traj_check(steps, cap): i64 {
     var t, n = _jvn_trajectory_capacity(steps);
     if (is_ok(t) == 0) { return n; }
-    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    # cap is a count of the caller's states, compared signed: a negative cap is short (jivanu 2.0.1, audit E1; read
+    # unsigned it was about 2^64 and passed). n is at most 2^57 here.
+    if (cap < n) { return JVN_ERR_BUFFER_TOO_SMALL; }
     return JVN_ERR_NONE;
 }
 
@@ -9974,7 +9996,11 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     e = _jvn_sto_check(reactions, n_reactions, n_species);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < n_reactions + n_species, written so the sum can't wrap (jivanu 2.0.1, audit S1: n_species near 2^63
+    # made the sum negative, and the run wrote past `work`). n_reactions > 0 and n_species >= 0 here.
+    if (n_reactions > work_cap || n_species > work_cap - n_reactions || cap < 1) {
+        return Err(JVN_ERR_BUFFER_TOO_SMALL);
+    }
     var props: *f64 = _jvn_f64p(work);
     var state = work + n_reactions * 8;
     memcpy(state, initial, n_species * 8);
@@ -10040,7 +10066,10 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     e = _jvn_sto_check(reactions, n_reactions, n_species);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < 2 * n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < 2·n_reactions + n_species, written so it can't wrap (audit S1, as jvn_gillespie_ssa's).
+    if (n_reactions > work_cap / 2 || n_species > work_cap - 2 * n_reactions || cap < 1) {
+        return Err(JVN_ERR_BUFFER_TOO_SMALL);
+    }
     var props: *f64 = _jvn_f64p(work);
     var firings = work + n_reactions * 8;
     var state = firings + n_reactions * 8;
@@ -10369,7 +10398,7 @@ fn _jvn_tk_run(dt: f64, steps, mic: f64, kill_rate: f64, conc, ctx, out: *JvnTim
 fn _jvn_tk_size(steps, cap): i64 {
     var t, n = _jvn_trajectory_capacity(steps);
     if (is_ok(t) == 0) { return n; }
-    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    if (cap < n) { return JVN_ERR_BUFFER_TOO_SMALL; }        # signed: a negative cap is short (audit E1)
     return JVN_ERR_NONE;
 }
 
@@ -10409,7 +10438,7 @@ fn jvn_oral_time_kill(params: *JvnOralTimeKillParams, dt: f64, steps, out: *JvnT
     if (is_ok(t) == 0) { return Err(n); }
     var f: f64 = params.bioavailability;
     if (f > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    if (_jvn_u64_lt(cap, n) == 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }   # signed: a negative cap is short (audit E1)
     return _jvn_tk_run(dt, steps, params.mic, params.kill_rate, &_jvn_tk_oral_conc, params, out);
 }
 

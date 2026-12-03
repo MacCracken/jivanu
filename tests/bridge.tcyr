@@ -27,6 +27,7 @@ include "src/resistance_data.cyr"
 include "src/resistance.cyr"
 include "src/bridge_data.cyr"
 include "src/bridge.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -503,6 +504,76 @@ fn test_port_contracts() {
     return 0;
 }
 
+# jivanu 2.0.1, audit E1: a negative cap is short (compared unsigned, it was about 2^64 and the curve was written past
+# the caller's buffer); and T11: oral_time_kill's BufferTooSmall, untested in 2.0.0.
+fn test_audit_buffers() {
+    test_group("bridge: a negative cap is short (audit E1); oral BufferTooSmall (T11)");
+    var buf = curve_buf(21);
+    var copy = curve_buf(21);
+    var k = 0;
+    while (k < 21 * 3) {
+        store64(buf + k * 8, 0x5E1E5E1E5E1E5E1E);
+        k = k + 1;
+    }
+    memcpy(copy, buf, 21 * 24);
+    var t1, v1 = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 10, buf, 0 - 1);
+    var p: JvnOralTimeKillParams;
+    set_oral(&p);
+    var t2, v2 = jvn_oral_time_kill(&p, 0.5, 20, buf, 0 - 1);
+    assert(is_err_result(t1) == 1 && v1 == JVN_ERR_BUFFER_TOO_SMALL && is_err_result(t2) == 1 &&
+        v2 == JVN_ERR_BUFFER_TOO_SMALL, "IV and oral: cap -1 is BufferTooSmall");
+    assert_eq(memeq(buf, copy, 21 * 24), 1, "nothing written");
+    var t3, v3 = jvn_oral_time_kill(&p, 0.5, 20, buf, 20);
+    assert(is_err_result(t3) == 1 && v3 == JVN_ERR_BUFFER_TOO_SMALL, "oral: 21 points into 20");
+    assert_eq(memeq(buf, copy, 21 * 24), 1, "refused before the run: nothing written");
+    var t4, v4 = jvn_oral_time_kill(&p, 0.5, 20, buf, 21);
+    assert(is_ok(t4) == 1 && v4 == 21, "21 points into 21");
+    return 0;
+}
+
+# Appends one time_kill_point with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_time_kill_point(a, sb): i64 {
+    var x: JvnTimeKillPoint;
+    x.time = 0.5;
+    x.concentration = 8.25;
+    x.survival = 0.125;
+    var t, v = jvn_time_kill_point_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_time_kill_point(a, doc, n): i64 {
+    var t, v = jvn_time_kill_point_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one oral_time_kill_params with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_oral_time_kill_params(a, sb): i64 {
+    var x: JvnOralTimeKillParams;
+    set_oral(&x);
+    var t, v = jvn_oral_time_kill_params_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_oral_time_kill_params(a, doc, n): i64 {
+    var t, v = jvn_oral_time_kill_params_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_time_kill_point, &oom_r_time_kill_point, 0), 1, "time_kill_point");
+    assert_eq(oom_codec_holds(&oom_w_oral_time_kill_params, &oom_r_oral_time_kill_params, 0), 1,
+        "oral_time_kill_params");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -539,6 +610,8 @@ fn main() {
     test_time_kill_absurd_steps_is_error();
     test_validate_aminoglycoside_pk_pd_target();
     test_port_contracts();
+    test_audit_buffers();
+    test_audit_json_oom();
     return assert_summary();
 }
 

@@ -242,7 +242,9 @@ fn jvn_sir_step_rk4(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out:
 fn _jvn_epi_traj_check(steps, cap): i64 {
     var t, n = _jvn_trajectory_capacity(steps);
     if (is_ok(t) == 0) { return n; }
-    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    # cap is a count of the caller's states, compared signed: a negative cap is short (jivanu 2.0.1, audit E1; read
+    # unsigned it was about 2^64 and passed). n is at most 2^57 here.
+    if (cap < n) { return JVN_ERR_BUFFER_TOO_SMALL; }
     return JVN_ERR_NONE;
 }
 

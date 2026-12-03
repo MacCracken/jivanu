@@ -33,6 +33,9 @@ const _JVN_JW_F64_MAX = 32;
 #must_use
 fn _jvn_jw_reserve(a, sb, n): i64 {
     if (n < 0) { return 0 - 1; }
+    # lib/str.cyr's _sb_grow_a tests len + n <= cap, which wraps for n near 2^63 and then grows nothing: refuse such an
+    # n here (jivanu 2.0.1, audit F5).
+    if (n > 9223372036854775807 - load64(sb + 8)) { return 0 - 1; }
     return _sb_grow_a(a, sb, n);
 }
 
@@ -66,7 +69,8 @@ fn _jvn_jw_f64(a, sb, x: f64): i64 {
 # Appends the `n` bytes at `p` (UTF-8: a Rust String or &str) as a JSON string, escaped as serde_json escapes it.
 # At most 6 bytes per byte plus the quotes. 0, or -1.
 fn _jvn_jw_str(a, sb, p, n): i64 {
-    if (n < 0 || _jvn_jw_reserve(a, sb, 6 * n + 2) != 0) { return 0 - 1; }
+    # n bounded first so the product can't wrap: (2^63 − 3) / 6 (jivanu 2.0.1, audit F5).
+    if (n < 0 || n > 1537228672809129300 || _jvn_jw_reserve(a, sb, 6 * n + 2) != 0) { return 0 - 1; }
     var t[16];
     store64(&t, p);
     store64(&t + 8, n);
@@ -111,7 +115,10 @@ fn _jvn_jw_bool(a, sb, b): i64 {
 
 # Appends the `n` f64s at `p` as a JSON array (a Rust `Vec<f64>` or `[f64; n]`). 0, or -1.
 fn _jvn_jw_f64_array(a, sb, p: *f64, n): i64 {
-    if (n < 0 || _jvn_jw_reserve(a, sb, n * (_JVN_JW_F64_MAX + 1) + 2) != 0) { return 0 - 1; }
+    # n bounded first so the product can't wrap: (2^63 − 3) / 33 (audit F5).
+    if (n < 0 || n > 279496122328932600 || _jvn_jw_reserve(a, sb, n * (_JVN_JW_F64_MAX + 1) + 2) != 0) {
+        return 0 - 1;
+    }
     str_builder_putc(sb, 91);
     var k = 0;
     while (k < n) {

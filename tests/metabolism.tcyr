@@ -16,6 +16,7 @@ include "src/error.cyr"
 include "src/lp.cyr"
 include "src/metabolism_data.cyr"
 include "src/metabolism.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -1254,6 +1255,139 @@ fn test_port_fba_result_json() {
     return 0;
 }
 
+# jivanu 2.0.1, audit M2: FVA asks for its work vectors only once the region is had. 2.0.0 zeroed the m + 3n words
+# before testing the region it had been refused (400 MB at n = 2^24 + 1): its allocator saw two requests.
+fn test_audit_fva_refused_region() {
+    test_group("port: a refused region is the only request (audit M2)");
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var c = vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    var lb = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var ub = vec6(4, 10.0, 100.0, 100.0, 100.0, 0.0, 0.0);
+    var out: f64[8];
+    var ta = test_allocator();
+    test_allocator_fail_after(ta, 0);
+    var t, v = jvn_flux_variability_analysis_a(ta, &net, c, 4, lb, 4, ub, 4, 0.9, &out, 4);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_OUT_OF_MEMORY && test_allocator_alloc_count(ta) == 1,
+        "the region refused: OutOfMemory, and no second request");
+    return 0;
+}
+
+# Appends one inhibition_type with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_inhibition_type(a, sb): i64 {
+    var t, v = jvn_inhibition_type_to_json_a(a, sb, 2);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_inhibition_type(a, doc, n): i64 {
+    var t, v = jvn_inhibition_type_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one fermentation_type with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_fermentation_type(a, sb): i64 {
+    var t, v = jvn_fermentation_type_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_fermentation_type(a, doc, n): i64 {
+    var t, v = jvn_fermentation_type_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one reaction with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_reaction(a, sb): i64 {
+    var p: *JvnStoich = new_st(2);
+    set_st(p, "A", -1.0);
+    set_st(p + 1, "B", 2.0);
+    var r: JvnReaction;
+    set_rxn(&r, "r1", p, 2, 1);
+    var t, v = jvn_reaction_to_json_a(a, sb, &r);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_reaction(a, doc, n): i64 {
+    var t, v = jvn_reaction_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one metabolic_network with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_metabolic_network(a, sb): i64 {
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var t, v = jvn_metabolic_network_to_json_a(a, sb, &net);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_metabolic_network(a, doc, n): i64 {
+    var t, v = jvn_metabolic_network_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one fba_result with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_fba_result(a, sb): i64 {
+    var fl: f64[2];
+    fl[0] = 1.5;
+    fl[1] = 0.25;
+    var x: JvnFbaResult;
+    x.fluxes = &fl;
+    x.n_fluxes = 2;
+    x.objective_value = 1.5;
+    x.feasible = 1;
+    var t, v = jvn_fba_result_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_fba_result(a, doc, n): i64 {
+    var t, v = jvn_fba_result_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_inhibition_type, &oom_r_inhibition_type, 0), 1, "inhibition_type");
+    assert_eq(oom_codec_holds(&oom_w_fermentation_type, &oom_r_fermentation_type, 0), 1, "fermentation_type");
+    assert_eq(oom_codec_holds(&oom_w_reaction, &oom_r_reaction, 1), 1, "reaction");
+    assert_eq(oom_codec_holds(&oom_w_metabolic_network, &oom_r_metabolic_network, 1), 1, "metabolic_network");
+    assert_eq(oom_codec_holds(&oom_w_fba_result, &oom_r_fba_result, 1), 1, "fba_result");
+    return 0;
+}
+
+# jivanu 2.0.1, audit T11: an inhibition or fermentation type past the variants has no name and no JSON.
+fn test_audit_out_of_range() {
+    test_group("port: types that are no variant (audit T11)");
+    var sb = str_builder_new();
+    assert(jvn_inhibition_type_name(JVN_INHIBITION_TYPE_COUNT) == 0 && jvn_inhibition_type_name(0 - 1) == 0,
+        "inhibition_type: no name past the variants");
+    var t_inhibition_type, e_inhibition_type = jvn_inhibition_type_to_json(sb, JVN_INHIBITION_TYPE_COUNT);
+    assert(is_err_result(t_inhibition_type) == 1 && e_inhibition_type == JVN_ERR_COMPUTATION_ERROR &&
+        load64(sb + 8) == 0,
+        "inhibition_type: the writer refuses JVN_INHIBITION_TYPE_COUNT, nothing written");
+    assert(jvn_fermentation_type_name(JVN_FERMENTATION_TYPE_COUNT) == 0 && jvn_fermentation_type_name(0 - 1) == 0,
+        "fermentation_type: no name past the variants");
+    var t_fermentation_type, e_fermentation_type = jvn_fermentation_type_to_json(sb, JVN_FERMENTATION_TYPE_COUNT);
+    assert(is_err_result(t_fermentation_type) == 1 && e_fermentation_type == JVN_ERR_COMPUTATION_ERROR &&
+        load64(sb + 8) == 0,
+        "fermentation_type: the writer refuses JVN_FERMENTATION_TYPE_COUNT, nothing written");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -1324,6 +1458,9 @@ fn main() {
     test_port_fba_buffers_and_infinities();
     test_port_fva_scratch();
     test_port_fba_result_json();
+    test_audit_fva_refused_region();
+    test_audit_json_oom();
+    test_audit_out_of_range();
     return assert_summary();
 }
 

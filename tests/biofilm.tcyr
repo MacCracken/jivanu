@@ -13,6 +13,7 @@ include "src/json.cyr"
 include "src/error.cyr"
 include "src/biofilm_data.cyr"
 include "src/biofilm.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -120,6 +121,39 @@ fn integration_diffusion_proportional_to_nutrient() {
     return 0;
 }
 
+# Appends one biofilm_stage with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_biofilm_stage(a, sb): i64 {
+    var t, v = jvn_biofilm_stage_to_json_a(a, sb, 2);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_biofilm_stage(a, doc, n): i64 {
+    var t, v = jvn_biofilm_stage_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_biofilm_stage, &oom_r_biofilm_stage, 0), 1, "biofilm_stage");
+    return 0;
+}
+
+# jivanu 2.0.1, audit T11: a stage past the variants has no name and no JSON.
+fn test_audit_out_of_range() {
+    test_group("port: a stage that is no variant (audit T11)");
+    var sb = str_builder_new();
+    assert(jvn_biofilm_stage_name(JVN_BIOFILM_STAGE_COUNT) == 0 && jvn_biofilm_stage_name(0 - 1) == 0,
+        "biofilm_stage: no name past the variants");
+    var t_biofilm_stage, e_biofilm_stage = jvn_biofilm_stage_to_json(sb, JVN_BIOFILM_STAGE_COUNT);
+    assert(is_err_result(t_biofilm_stage) == 1 && e_biofilm_stage == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0,
+        "biofilm_stage: the writer refuses JVN_BIOFILM_STAGE_COUNT, nothing written");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -133,6 +167,8 @@ fn main() {
     test_biofilm_stage_serde_roundtrip();
     integration_quorum_sensing_threshold();
     integration_diffusion_proportional_to_nutrient();
+    test_audit_json_oom();
+    test_audit_out_of_range();
     return assert_summary();
 }
 

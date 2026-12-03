@@ -127,7 +127,11 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     e = _jvn_sto_check(reactions, n_reactions, n_species);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < n_reactions + n_species, written so the sum can't wrap (jivanu 2.0.1, audit S1: n_species near 2^63
+    # made the sum negative, and the run wrote past `work`). n_reactions > 0 and n_species >= 0 here.
+    if (n_reactions > work_cap || n_species > work_cap - n_reactions || cap < 1) {
+        return Err(JVN_ERR_BUFFER_TOO_SMALL);
+    }
     var props: *f64 = _jvn_f64p(work);
     var state = work + n_reactions * 8;
     memcpy(state, initial, n_species * 8);
@@ -193,7 +197,10 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     e = _jvn_sto_check(reactions, n_reactions, n_species);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    if (work_cap < 2 * n_reactions + n_species || cap < 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    # work_cap < 2·n_reactions + n_species, written so it can't wrap (audit S1, as jvn_gillespie_ssa's).
+    if (n_reactions > work_cap / 2 || n_species > work_cap - 2 * n_reactions || cap < 1) {
+        return Err(JVN_ERR_BUFFER_TOO_SMALL);
+    }
     var props: *f64 = _jvn_f64p(work);
     var firings = work + n_reactions * 8;
     var state = firings + n_reactions * 8;

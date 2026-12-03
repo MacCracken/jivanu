@@ -7,9 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-2.0.1 is the P(-1) audit of 2.0.0 ([record](docs/development/audit-2.0.1.md)). It changes no API and no golden value.
+2.0.1 is the P(-1) audit of 2.0.0 ([record](docs/development/audit-2.0.1.md)). It changes no golden value and no
+function's signature; the one call whose behaviour is new crashed before (`jvn_reverse_complement` with `out` = 0).
+
+### Added
+
+- **genetics:** `jvn_reverse_complement` with `out` = 0 checks the bases and counts, `Ok(n)`, as `jvn_translate_orf`
+  does (audit M6, decision D2). 2.0.0 stored through address 0.
+
+### Changed
+
+- **CI runs the local gates' full content** (D4): the whole suite on aarch64 and PE, a job that compares the four runs
+  line for line, the generated tables on three targets, coverage (`--min 80`), `cyrius audit` and `gen.py --check`.
+- **One rule for both CI and the gates.** They read their logs with one script, `scripts/check_logs.py`: any
+  `warning:` line fails any compile, `lib/` included (T2, T3, T7). Lint and docs are read by exit status.
+- **The include audit** vets the two bundles, not the scaffold `src/main.cyr`, which includes nothing (T5).
+- **The release assets** are the bundles with their `.deps` sidecars, the source tarball and `SHA256SUMS`. The
+  scaffold binary is no longer an asset (D3).
+- **After `gen.py --write`** the whole tree is compared, so no list of generated files is kept by hand (T9).
+- **Tests** (audit part 2):
+  - a contract test for each fix above, each failing on 2.0.0;
+  - `tests/json_oom.cyr`, which runs the JSON codecs of all 34 serde types on an allocator that fails at each
+    allocation in turn (T11);
+  - oral time-kill's `BufferTooSmall`, and out-of-range enum names, writers and properties in taxonomy, biofilm and
+    metabolism.
 
 ### Fixed
+
+- **A negative capacity is short** (audit E1). Four capacity checks compared unsigned, so a negative `cap` read as
+  about 2⁶⁴ and passed, and the curve was written past the caller's buffer. They are now signed:
+  - the SIR and SEIR trajectories, Euler and RK4;
+  - `jvn_iv_time_kill` and `jvn_oral_time_kill`;
+  - the RK4 trajectory helper.
+- **Negative counts are refused**:
+  - the n-strain competition step and its RK4 twin, which returned `Ok(n)` with `n < 0` (audit G2);
+  - `jvn_multi_species_chemostat`, which returned `Ok(0)` with R* = `f64::MAX` (audit G3).
+- **metabolism:** FVA no longer zeroes its work vectors (m + 3n words) before finding its LP region refused (audit M2).
+- **Size arithmetic that could wrap** (audit F4, F5):
+  - the LP region's allocator now bounds a size before rounding it;
+  - the JSON writers' reserve refuses a size whose sum with the builder's length wraps (lib/str.cyr's `_sb_grow_a`
+    would report success without growing; drafted upstream);
+  - the string and f64-array writers bound their count before multiplying it.
 
 - **The verification** (audit part 1). A golden row that no Cyrius code replays ("pending"), or a class-C row with no
   bound ("measured"), failed nothing. Both now fail the parity harness, and `tests/parity.expected` pins the two
@@ -25,16 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **The statistical and closed-form checks** could pass vacuously: with no histogram row, at 0 degrees of freedom, or
   with no value in the reference's domain (T10).
 
-### Changed
+### Security
 
-- **CI runs the local gates' full content** (D4): the whole suite on aarch64 and PE, a job that compares the four runs
-  line for line, the generated tables on three targets, coverage (`--min 80`), `cyrius audit` and `gen.py --check`.
-- **One rule for both CI and the gates.** They read their logs with one script, `scripts/check_logs.py`: any
-  `warning:` line fails any compile, `lib/` included (T2, T3, T7). Lint and docs are read by exit status.
-- **The include audit** vets the two bundles, not the scaffold `src/main.cyr`, which includes nothing (T5).
-- **The release assets** are the bundles with their `.deps` sidecars, the source tarball and `SHA256SUMS`. The
-  scaffold binary is no longer an asset (D3).
-- **After `gen.py --write`** the whole tree is compared, so no list of generated files is kept by hand (T9).
+- **stochastic: an out-of-bounds write on absurd counts** (audit S1). `jvn_gillespie_ssa` and `jvn_tau_leaping`
+  checked their scratch with `work_cap < n_reactions + n_species` (tau: `2·n_reactions + n_species`). That sum wraps
+  for `n_species` near 2⁶³, so the check passed and the run wrote trajectory rows outside `out`. The checks are now
+  written so they can't wrap, and so is `jvn_n_strain_competition_step_rk4`'s `work_cap < 6·n`.
 
 ## [2.0.0] - 2026-12-03
 

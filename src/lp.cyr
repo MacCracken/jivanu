@@ -506,12 +506,15 @@ fn _jvn_lp_scratch_bytes(n_rows, n, has_extra): i64 {
 }
 
 # A region's alloc (lib/alloc.cyr's vtable slot 0): the next `size` bytes, rounded up to 8, of the block at state
-# {base, end, next}, or 0 past its end.
+# {base, end, next}, or 0 past its end. The size is bounded by the room before it is rounded, so the rounding can't
+# wrap (jivanu 2.0.1, audit F4).
 fn _jvn_lp_region_alloc(state, size): i64 {
     if (size <= 0) { return 0; }
-    var n = (size + 7) & (0 - 8);
     var p = load64(state + 16);
-    if (n > load64(state + 8) - p) { return 0; }
+    var room = load64(state + 8) - p;
+    if (size > room) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    if (n > room) { return 0; }
     store64(state + 16, p + n);
     return p;
 }

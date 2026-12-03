@@ -93,8 +93,9 @@ jivanu 1.1.0 has no public constants and no `Default` impls. A Rust name the rul
   cap)`); `jvn_translate_orf` and the Gillespie events count first when `out` is 0. The buffer check comes after Rust's
   own refusals, so a bad argument still reports Rust's error.
 - **Strings** are bytes: a DNA sequence is a pointer and a byte length (`jvn_gc_content(dna, n)`); a `String` result
-  fills your buffer (`jvn_reverse_complement(dna, n, out, cap)`; `out` must not overlap the input). A `char` is its
-  Unicode scalar value. The character Rust's "invalid DNA character" message names is `jvn_dna_invalid_char(dna, n)`.
+  fills your buffer (`jvn_reverse_complement(dna, n, out, cap)`; `out` must not overlap the input; with `out` = 0
+  it only checks and counts, since 2.0.1). A `char` is its Unicode scalar value. The character Rust's "invalid DNA
+  character" message names is `jvn_dna_invalid_char(dna, n)`.
 - **`u64` counts** (populations, mutations, `n_doses`) are words read unsigned: a value of 2⁶³ or more is not negative.
 
 ## Integrators (row 2, P6)

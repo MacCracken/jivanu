@@ -15,6 +15,7 @@ include "src/json.cyr"
 include "src/error.cyr"
 include "src/taxonomy_data.cyr"
 include "src/taxonomy.cyr"
+include "tests/json_oom.cyr"
 
 # Sets a profile's four fields.
 fn set_profile(p: *JvnMicrobialProfile, d, g, s, o) {
@@ -228,6 +229,133 @@ fn integration_taxonomy_serde_roundtrip() {
     return 0;
 }
 
+# Appends one domain with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_domain(a, sb): i64 {
+    var t, v = jvn_domain_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_domain(a, doc, n): i64 {
+    var t, v = jvn_domain_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one gram_stain with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_gram_stain(a, sb): i64 {
+    var t, v = jvn_gram_stain_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_gram_stain(a, doc, n): i64 {
+    var t, v = jvn_gram_stain_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one cell_shape with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_cell_shape(a, sb): i64 {
+    var t, v = jvn_cell_shape_to_json_a(a, sb, 2);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_cell_shape(a, doc, n): i64 {
+    var t, v = jvn_cell_shape_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one oxygen_requirement with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_oxygen_requirement(a, sb): i64 {
+    var t, v = jvn_oxygen_requirement_to_json_a(a, sb, 3);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_oxygen_requirement(a, doc, n): i64 {
+    var t, v = jvn_oxygen_requirement_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one microbial_profile with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_microbial_profile(a, sb): i64 {
+    var x: JvnMicrobialProfile;
+    x.domain = 0;
+    x.gram_stain = 1;
+    x.shape = 2;
+    x.oxygen = 3;
+    var t, v = jvn_microbial_profile_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_microbial_profile(a, doc, n): i64 {
+    var t, v = jvn_microbial_profile_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_domain, &oom_r_domain, 0), 1, "domain");
+    assert_eq(oom_codec_holds(&oom_w_gram_stain, &oom_r_gram_stain, 0), 1, "gram_stain");
+    assert_eq(oom_codec_holds(&oom_w_cell_shape, &oom_r_cell_shape, 0), 1, "cell_shape");
+    assert_eq(oom_codec_holds(&oom_w_oxygen_requirement, &oom_r_oxygen_requirement, 0), 1, "oxygen_requirement");
+    assert_eq(oom_codec_holds(&oom_w_microbial_profile, &oom_r_microbial_profile, 0), 1, "microbial_profile");
+    return 0;
+}
+
+# jivanu 2.0.1, audit T11: values past the variants — no name, no JSON, every property 0 (the `_ =>` arms).
+fn test_audit_out_of_range() {
+    test_group("port: values that are no variant (audit T11)");
+    var sb = str_builder_new();
+    assert(jvn_domain_name(JVN_DOMAIN_COUNT) == 0 && jvn_domain_name(0 - 1) == 0, "domain: no name past the variants");
+    var t_domain, e_domain = jvn_domain_to_json(sb, JVN_DOMAIN_COUNT);
+    assert(is_err_result(t_domain) == 1 && e_domain == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0,
+        "domain: the writer refuses JVN_DOMAIN_COUNT, nothing written");
+    assert(jvn_gram_stain_name(JVN_GRAM_STAIN_COUNT) == 0 && jvn_gram_stain_name(0 - 1) == 0,
+        "gram_stain: no name past the variants");
+    var t_gram_stain, e_gram_stain = jvn_gram_stain_to_json(sb, JVN_GRAM_STAIN_COUNT);
+    assert(is_err_result(t_gram_stain) == 1 && e_gram_stain == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0,
+        "gram_stain: the writer refuses JVN_GRAM_STAIN_COUNT, nothing written");
+    assert(jvn_cell_shape_name(JVN_CELL_SHAPE_COUNT) == 0 && jvn_cell_shape_name(0 - 1) == 0,
+        "cell_shape: no name past the variants");
+    var t_cell_shape, e_cell_shape = jvn_cell_shape_to_json(sb, JVN_CELL_SHAPE_COUNT);
+    assert(is_err_result(t_cell_shape) == 1 && e_cell_shape == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0,
+        "cell_shape: the writer refuses JVN_CELL_SHAPE_COUNT, nothing written");
+    assert(jvn_oxygen_requirement_name(JVN_OXYGEN_REQUIREMENT_COUNT) == 0 && jvn_oxygen_requirement_name(0 - 1) == 0,
+        "oxygen_requirement: no name past the variants");
+    var t_oxygen_requirement, e_oxygen_requirement = jvn_oxygen_requirement_to_json(sb, JVN_OXYGEN_REQUIREMENT_COUNT);
+    assert(is_err_result(t_oxygen_requirement) == 1 && e_oxygen_requirement == JVN_ERR_COMPUTATION_ERROR &&
+        load64(sb + 8) == 0,
+        "oxygen_requirement: the writer refuses JVN_OXYGEN_REQUIREMENT_COUNT, nothing written");
+    var p: JvnMicrobialProfile;
+    p.domain = JVN_DOMAIN_COUNT;
+    p.gram_stain = 0;
+    p.shape = 0;
+    p.oxygen = 0;
+    var tp, ep = jvn_microbial_profile_to_json(sb, &p);
+    assert(is_err_result(tp) == 1 && ep == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0,
+        "a profile whose domain is no variant: refused, nothing written");
+    var props = jvn_domain_is_eukaryotic(0 - 1) + jvn_domain_is_prokaryotic(JVN_DOMAIN_COUNT);
+    props = props + jvn_gram_stain_has_outer_membrane(JVN_GRAM_STAIN_COUNT);
+    props = props + jvn_cell_shape_is_elongated(JVN_CELL_SHAPE_COUNT);
+    props = props + jvn_oxygen_requirement_tolerates_oxygen(JVN_OXYGEN_REQUIREMENT_COUNT);
+    props = props + jvn_oxygen_requirement_tolerates_anaerobic(0 - 1);
+    assert_eq(props, 0, "every property of a value that is no variant is 0");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -246,6 +374,8 @@ fn main() {
     test_microbial_profile_serde_roundtrip();
     test_microbial_profile_eq_and_hash();
     integration_taxonomy_serde_roundtrip();
+    test_audit_json_oom();
+    test_audit_out_of_range();
     return assert_summary();
 }
 

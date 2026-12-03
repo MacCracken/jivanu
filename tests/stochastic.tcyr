@@ -16,6 +16,7 @@ include "src/error.cyr"
 include "src/rng.cyr"
 include "src/stochastic_data.cyr"
 include "src/stochastic.cyr"
+include "tests/json_oom.cyr"
 
 var CAP = 4096;               # trajectory rows the shared buffers hold
 var OUT = 0;                  # CAP rows of up to 3 words
@@ -499,6 +500,98 @@ fn test_port_contracts() {
     return 0;
 }
 
+# jivanu 2.0.1, audit S1: the work checks can't wrap. With n_species near 2^63, n_reactions + n_species (tau:
+# 2·n_reactions + n_species) wrapped negative, the check passed, and each trajectory row r landed at out − 8·r (SSA) or
+# out − 24·r (tau): row offsets r·(1 + n_species)·8 wrap too. Guard words before `out` catch any such write.
+fn test_audit_work_checks() {
+    test_group("port: the work checks can't wrap (audit S1)");
+    var g = 0x5E1E5E1E5E1E5E1E;
+    var ob = alloc(32 * 8);
+    var k = 0;
+    while (k < 32) {
+        store64(ob + k * 8, g);
+        k = k + 1;
+    }
+    var out = ob + 16 * 8;
+    var init: i64[1];
+    init[0] = 3;
+    var rates: f64[3];
+    rates[0] = 0.0;
+    rates[1] = 1.0;
+    var w: i64[8];
+    w[2] = 3;
+    w[4] = 3;
+    var t1, v1 = jvn_gillespie_ssa(&init, 9223372036854775806, rxp(BD), 2, &prop_bd, &rates, 100.0, 3, 5, &w, 4, out,
+        CAP);
+    var intact = 1;
+    k = 0;
+    while (k < 16) {
+        if (load64(ob + k * 8) != g) { intact = 0; }
+        k = k + 1;
+    }
+    assert(is_err_result(t1) == 1 && v1 == JVN_ERR_BUFFER_TOO_SMALL && intact == 1,
+        "SSA: n_reactions + n_species = 2^63 is short of 4 words, and nothing lands before out");
+    var t2, v2 = jvn_tau_leaping(&init, 9223372036854775804, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, &w, 5, out,
+        CAP);
+    k = 0;
+    while (k < 16) {
+        if (load64(ob + k * 8) != g) { intact = 0; }
+        k = k + 1;
+    }
+    assert(is_err_result(t2) == 1 && v2 == JVN_ERR_BUFFER_TOO_SMALL && intact == 1,
+        "tau: 2·n_reactions + n_species = 2^63 is short of 5 words, and nothing lands before out");
+    var t3, v3 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, 100.0, 3, 5, &w, 0 - 1, out, CAP);
+    var t4, v4 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, &w, 0 - 1, out, CAP);
+    assert(v3 == JVN_ERR_BUFFER_TOO_SMALL && v4 == JVN_ERR_BUFFER_TOO_SMALL, "a negative work_cap is short");
+    var t5, v5 = jvn_gillespie_ssa(&init, 1, rxp(BD), 2, &prop_bd, &rates, 100.0, 3, 5, &w, 3, out, CAP);
+    var t6, v6 = jvn_tau_leaping(&init, 1, rxp(BD), 2, &prop_bd, &rates, 0.5, 1.0, 5, &w, 5, out, CAP);
+    assert(is_ok(t5) == 1 && is_ok(t6) == 1, "exactly n_reactions + n_species, and 2·n_reactions + n_species, suffice");
+    return 0;
+}
+
+# Appends one stochastic_reaction with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_stochastic_reaction(a, sb): i64 {
+    var t, v = jvn_stochastic_reaction_to_json_a(a, sb, rxp(BD) + 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_stochastic_reaction(a, doc, n): i64 {
+    var t, v = jvn_stochastic_reaction_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one stochastic_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_stochastic_state(a, sb): i64 {
+    var pop: i64[2];
+    pop[0] = 3;
+    pop[1] = 7;
+    var x: JvnStochasticState;
+    x.time = 1.5;
+    x.populations = &pop;
+    x.n_populations = 2;
+    var t, v = jvn_stochastic_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_stochastic_state(a, doc, n): i64 {
+    var t, v = jvn_stochastic_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_stochastic_reaction, &oom_r_stochastic_reaction, 1), 1, "stochastic_reaction");
+    assert_eq(oom_codec_holds(&oom_w_stochastic_state, &oom_r_stochastic_state, 1), 1, "stochastic_state");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -524,6 +617,8 @@ fn main() {
     test_tau_leaping_large_population_mean();
     test_tau_leaping_reproducible();
     test_port_contracts();
+    test_audit_work_checks();
+    test_audit_json_oom();
     return assert_summary();
 }
 

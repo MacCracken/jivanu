@@ -539,6 +539,21 @@ fn test_random_lps_match_vertex_enumeration() {
     return 0;
 }
 
+# jivanu 2.0.1, audit F4: the region's alloc bounds a size before rounding it. 2.0.0 rounded first, so a size near 2^63
+# wrapped to a negative advance: the call returned the next slice and moved `next` backwards.
+fn test_audit_region_bounds() {
+    test_group("port: the region's alloc can't wrap (audit F4)");
+    var region = _jvn_lp_region_a(default_alloc(), 64);
+    var base = region + 64;
+    var p1 = alloc_via(region, 9223372036854775807);
+    var p2 = alloc_via(region, 65);
+    var p3 = alloc_via(region, 57);
+    var p4 = alloc_via(region, 1);
+    assert(p1 == 0 && p2 == 0, "2^63 - 1 bytes, and 65 of 64: refused");
+    assert(p3 == base && p4 == 0, "57 bytes round to the whole 64, from the base; then the region is full");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -549,6 +564,7 @@ fn main() {
     test_redundant_rows();
     test_invalid_bounds_rejected();
     test_random_lps_match_vertex_enumeration();
+    test_audit_region_bounds();
     return assert_summary();
 }
 

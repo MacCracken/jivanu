@@ -15,6 +15,7 @@ include "src/json.cyr"
 include "src/error.cyr"
 include "src/resistance_data.cyr"
 include "src/resistance.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if Result (t, v) is Ok with |v − want| < tol.
 fn ok_near(t, v, want: f64, tol: f64): i64 {
@@ -382,6 +383,68 @@ fn test_port_contracts() {
     return 0;
 }
 
+# Appends one antibiotic_class with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_antibiotic_class(a, sb): i64 {
+    var t, v = jvn_antibiotic_class_to_json_a(a, sb, 2);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_antibiotic_class(a, doc, n): i64 {
+    var t, v = jvn_antibiotic_class_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one drug_interaction with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_drug_interaction(a, sb): i64 {
+    var t, v = jvn_drug_interaction_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_drug_interaction(a, doc, n): i64 {
+    var t, v = jvn_drug_interaction_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one checkerboard_result with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_checkerboard_result(a, sb): i64 {
+    var g: f64[4];
+    g[0] = 0.5;
+    g[1] = 0.75;
+    g[2] = 1.0;
+    g[3] = 2.5;
+    var x: JvnCheckerboardResult;
+    x.fic_grid = &g;
+    x.fic_rows = 2;
+    x.fic_cols = 2;
+    x.min_fic = 0.5;
+    x.interaction = 1;
+    var t, v = jvn_checkerboard_result_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_checkerboard_result(a, doc, n): i64 {
+    var t, v = jvn_checkerboard_result_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_antibiotic_class, &oom_r_antibiotic_class, 0), 1, "antibiotic_class");
+    assert_eq(oom_codec_holds(&oom_w_drug_interaction, &oom_r_drug_interaction, 0), 1, "drug_interaction");
+    assert_eq(oom_codec_holds(&oom_w_checkerboard_result, &oom_r_checkerboard_result, 1), 1, "checkerboard_result");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -410,6 +473,7 @@ fn main() {
     test_integration_kill_curve_above_mic();
     test_validate_fic_synergy_threshold();
     test_port_contracts();
+    test_audit_json_oom();
     return assert_summary();
 }
 

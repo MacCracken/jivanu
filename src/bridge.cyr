@@ -94,7 +94,7 @@ fn _jvn_tk_run(dt: f64, steps, mic: f64, kill_rate: f64, conc, ctx, out: *JvnTim
 fn _jvn_tk_size(steps, cap): i64 {
     var t, n = _jvn_trajectory_capacity(steps);
     if (is_ok(t) == 0) { return n; }
-    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    if (cap < n) { return JVN_ERR_BUFFER_TOO_SMALL; }        # signed: a negative cap is short (audit E1)
     return JVN_ERR_NONE;
 }
 
@@ -134,7 +134,7 @@ fn jvn_oral_time_kill(params: *JvnOralTimeKillParams, dt: f64, steps, out: *JvnT
     if (is_ok(t) == 0) { return Err(n); }
     var f: f64 = params.bioavailability;
     if (f > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    if (_jvn_u64_lt(cap, n) == 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }   # signed: a negative cap is short (audit E1)
     return _jvn_tk_run(dt, steps, params.mic, params.kill_rate, &_jvn_tk_oral_conc, params, out);
 }
 

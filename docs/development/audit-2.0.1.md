@@ -25,14 +25,14 @@ itself.
 
 | ID | Where | Kind | Finding | Disposition |
 |---|---|---|---|---|
-| S1 | `stochastic.cyr:130`, `:196` | **security** | `work_cap < n_reactions + n_species` (tau: `2·n_reactions + n_species`) wraps for `n_species` near 2⁶³ (only `≥ 0` is checked), so the check passes and the simulator writes past `work` (a probe wrote 101 words into 4) | fix: overflow-safe comparisons |
-| E1 | `epidemiology.cyr:245`, `bridge.cyr:97`, `:137`, `numerics.cyr:110` | robustness | `cap` compared unsigned: a negative capacity is ≈ 2⁶⁴ and turns the bound off; every other module compares signed | fix: signed `cap < n` |
-| G2 | `growth.cyr:563` | robustness | the n-strain step (and twin) accepts equal negative counts, `Ok(n < 0)` | fix: `n < 0` refused |
-| G3 | `growth.cyr:343` | robustness | `multi_species_chemostat` with `n_mu = n_k = −1` gives `Ok(0)`, R* = f64::MAX | fix: `n_mu <= 0` refused |
-| M2 | `metabolism.cyr:912` | robustness | FVA zeroes `m + 3n` words before testing the region it was refused (400 MB zeroed at n = 2²⁴ + 1) | fix: test the region first |
-| M6 | `genetics.cyr:144` | robustness | `jvn_reverse_complement` with `out = 0` and `cap ≥ n` stores through address 0 (`translate_orf` counts there) | fix: count, `Ok(n)` (D2) |
+| S1 | `stochastic.cyr:130`, `:196` | **security** | `work_cap < n_reactions + n_species` (tau: `2·n_reactions + n_species`) wraps for `n_species` near 2⁶³ (only `≥ 0` is checked), so the check passes and the simulator writes past `work` (a probe wrote 101 words into 4) | **fixed** (part 2) |
+| E1 | `epidemiology.cyr:245`, `bridge.cyr:97`, `:137`, `numerics.cyr:110` | robustness | `cap` compared unsigned: a negative capacity is ≈ 2⁶⁴ and turns the bound off; every other module compares signed | **fixed** (part 2) |
+| G2 | `growth.cyr:563` | robustness | the n-strain step (and twin) accepts equal negative counts, `Ok(n < 0)` | **fixed** (part 2) |
+| G3 | `growth.cyr:343` | robustness | `multi_species_chemostat` with `n_mu = n_k = −1` gives `Ok(0)`, R* = f64::MAX | **fixed** (part 2) |
+| M2 | `metabolism.cyr:912` | robustness | FVA zeroes `m + 3n` words before testing the region it was refused (400 MB zeroed at n = 2²⁴ + 1) | **fixed** (part 2) |
+| M6 | `genetics.cyr:144` | robustness | `jvn_reverse_complement` with `out = 0` and `cap ≥ n` stores through address 0 (`translate_orf` counts there) | **fixed** (part 2, D2) |
 | G1 | `growth.cyr:652` | robustness | `gillespie_birth_death`'s counting pass (`out = 0`) has no bound: a clock that stalls (a rate overflowing to ∞) loops forever, where filling stops at `cap` | doc: unbounded, Rust's supercritical warning (D1) |
-| F4, F5 | `lp.cyr:510`, `json.cyr:69`, `:114` | robustness (unreachable) | size rounding before its bound check; reserve sizes that could wrap for impossible lengths | fix: check first |
+| F4, F5 | `lp.cyr:510`, `json.cyr:69`, `:114` | robustness (unreachable) | size rounding before its bound check; reserve sizes that could wrap for impossible lengths | **fixed** (part 2) |
 | T1 | `tests/parity_core.cyr` `_par_main`; CI; gates | **bug** | pending rows (no dispatcher arm) and measured rows fail nothing: a golden row of an unported function passes every gate and CI (replayed: "1 pending", exit 0) | **fixed** (part 1) |
 | T4 | `scripts/probes/run.sh` | **bug** | cross-target probe builds discard their status, so a failed rebuild reruns the last binary and passes; probe pipes lack pipefail; p6's exit statuses unchecked; p8's trap passes on any build failure | **fixed** (part 1) |
 | T8 | `release.yml` | **bug** | an empty changelog section ships "No changelog entry"; a missing asset is hidden; locked deps without `--features chemistry`; the installer from `main`, the version never asserted | **fixed** (part 1) |
@@ -42,7 +42,7 @@ itself.
 | T7 | CI vs gates | gap | CI, the release gate, runs a subset of the gates (no unit tests on aarch64/PE, no cross-target comparison, coverage or audit); the gates read lint/doc by grep, not exit status | **fixed** (part 1, D4) |
 | T9 | gates, CI | robustness | the generated-file lists are copied by hand | **fixed** (part 1) |
 | T10 | `validate.py`, `stats.py`, `closed_forms.py` | gap | histograms, χ² at 0 dof and a closed form with no in-domain value pass vacuously | **fixed** (part 1) |
-| T11 | tests | gap | untested: the readers' and writers' OOM paths outside metabolism, oral time-kill's BUFFER_TOO_SMALL, out-of-range enum names and writers in four modules | fix: tests |
+| T11 | tests | gap | untested: the readers' and writers' OOM paths outside metabolism, oral time-kill's BUFFER_TOO_SMALL, out-of-range enum names and writers in four modules | **fixed** (part 2) |
 | G4 | ADR 007, migration guide | doc | bayan refuses a repeated unknown JSON field that serde skips — noted in the golden rows, missing from the documents | fix |
 | E3, M7, S4 | docs, ADR 005 | doc | what `out` holds after an error (Euler trajectories, FVA); BUFFER_TOO_SMALL comes before the first propensity call | fix |
 | E4, S5, G6 | docs | doc | buffers that must not overlap (checkerboard grid, SSA rows and work, the n-strain twin) | fix |
@@ -132,3 +132,34 @@ again (T2, T3, T7: every finding in this group was a check written twice and kep
   artifact upload and download, the release upload) and the runner itself — read on GitHub after the push.
 - **The gates**: `scripts/gates.sh` green in 235 s, every step exit 0, with three other projects' gates running on the
   machine.
+
+## Part 2 — the code
+
+Every fix has a contract test, and each of those fails on the 2.0.0 sources (swapped back in for one run: 14 failed
+assertions in 7 files and 2 crashes — genetics' store through address 0 and the wrapped JSON reserve). No golden value
+changed: both parity summaries are `tests/parity.expected`'s on every target.
+
+- **S1.** Both simulators test their scratch as `n_reactions > work_cap || n_species > work_cap − n_reactions` (tau:
+  `n_reactions > work_cap / 2 || n_species > work_cap − 2·n_reactions`), which can't wrap; the n-strain RK4 twin's
+  `work_cap < 6·n` is written the same way. The test gives n_species = 2⁶³ − 2 (SSA) and 2⁶³ − 4 (tau): in 2.0.0 the
+  check passed and each trajectory row r landed at out − 8·r (tau: out − 24·r), over guard words that now stay intact.
+- **E1.** The four capacity compares are signed, and `_jvn_rk4_point` stores nothing for a cap of 0 or less. Tests:
+  SIR and SEIR (Euler and RK4) and both time-kill curves with cap −1 refuse and write nothing; the RK4 trajectory
+  helper with cap −1 and 0 stores nothing.
+- **G2, G3.** A negative count is refused by the n-strain step, its twin and the multi-species chemostat.
+- **M2.** FVA tests its region before asking for the work vectors: on a failing allocator it now makes one request.
+- **M6 (D2).** `jvn_reverse_complement` with `out` = 0 checks and counts, `Ok(n)`, as `jvn_translate_orf` does (ADR
+  005 row 15, the migration guide).
+- **F4, F5.** The region's alloc bounds a size by its room before rounding it. `_jvn_jw_reserve` refuses an `n` past
+  2⁶³ − 1 − len, where lib/str.cyr's `_sb_grow_a` wraps and reports success without growing (drafted upstream:
+  [`issues/2026-12-03-sb-grow-a-length-sum-wraps.md`](issues/2026-12-03-sb-grow-a-length-sum-wraps.md)); the string
+  and f64-array writers bound their count before multiplying it.
+- **T11.**
+  - `tests/json_oom.cyr` runs the codecs of all 34 serde types on lib/alloc.cyr's test allocator, refusing
+    allocation k + 1 for k = 0, 1, …. Each writer reports `OutOfMemory` until it can grow, then writes the default
+    allocator's bytes. Each reader refuses without touching `out` (`DeserializeError`; `OutOfMemory` too for the six
+    whose arrays are on the allocator), then reads.
+  - A negative control showed the helper fails a writer that ignores its allocator, a reader that writes `out` before
+    refusing, and an array reader that never reports `OutOfMemory`.
+  - Also new: oral time-kill's `BufferTooSmall`, and out-of-range names, writers and properties in taxonomy, biofilm
+    and metabolism. The T11 tests check behaviour that needed no source change.

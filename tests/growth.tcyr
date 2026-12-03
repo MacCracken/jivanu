@@ -19,6 +19,7 @@ include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "tests/json_oom.cyr"
 
 # 1 if |x − want| < tol.
 fn near(x: f64, want: f64, tol: f64): i64 {
@@ -1043,6 +1044,123 @@ fn port_n_strain_work() {
     return 0;
 }
 
+# jivanu 2.0.1, audit G2 and G3: a negative count is no slice length. Equal negative counts passed the length checks:
+# Appends one growth_phase with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_growth_phase(a, sb): i64 {
+    var t, v = jvn_growth_phase_to_json_a(a, sb, 2);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_growth_phase(a, doc, n): i64 {
+    var t, v = jvn_growth_phase_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# Appends one two_strain_state with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_two_strain_state(a, sb): i64 {
+    var x: JvnTwoStrainState;
+    x.n1 = 0.25;
+    x.n2 = 1.5;
+    var t, v = jvn_two_strain_state_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_two_strain_state(a, doc, n): i64 {
+    var t, v = jvn_two_strain_state_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one competition_params with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_competition_params(a, sb): i64 {
+    var x: JvnCompetitionParams;
+    x.r1 = 0.5;
+    x.r2 = 0.75;
+    x.k1 = 100.0;
+    x.k2 = 80.0;
+    x.alpha12 = 0.3;
+    x.alpha21 = 1.25;
+    var t, v = jvn_competition_params_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_competition_params(a, doc, n): i64 {
+    var t, v = jvn_competition_params_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one gillespie_event with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_gillespie_event(a, sb): i64 {
+    var x: JvnGillespieEvent;
+    x.time = 0.125;
+    x.population = 42;
+    var t, v = jvn_gillespie_event_to_json_a(a, sb, &x);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_gillespie_event(a, doc, n): i64 {
+    var t, v = jvn_gillespie_event_from_json_a(a, doc, n, OOM_OUT);
+    return oom_code(t, v);
+}
+
+# Appends one competition_outcome with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
+#must_use
+fn oom_w_competition_outcome(a, sb): i64 {
+    var t, v = jvn_competition_outcome_to_json_a(a, sb, 1);
+    return oom_code(t, v);
+}
+
+# Reads the n-byte document at doc with the `_a` reader: 0 or the error code.
+#must_use
+fn oom_r_competition_outcome(a, doc, n): i64 {
+    var t, v = jvn_competition_outcome_from_json_a(a, doc, n);
+    return oom_code(t, v);
+}
+
+# jivanu 2.0.1, audit T11: every JSON codec of the module on a failing allocator (tests/json_oom.cyr).
+fn test_audit_json_oom() {
+    test_group("port: the JSON codecs on a failing allocator (audit T11)");
+    assert_eq(oom_codec_holds(&oom_w_growth_phase, &oom_r_growth_phase, 0), 1, "growth_phase");
+    assert_eq(oom_codec_holds(&oom_w_two_strain_state, &oom_r_two_strain_state, 0), 1, "two_strain_state");
+    assert_eq(oom_codec_holds(&oom_w_competition_params, &oom_r_competition_params, 0), 1, "competition_params");
+    assert_eq(oom_codec_holds(&oom_w_gillespie_event, &oom_r_gillespie_event, 0), 1, "gillespie_event");
+    assert_eq(oom_codec_holds(&oom_w_competition_outcome, &oom_r_competition_outcome, 0), 1, "competition_outcome");
+    return 0;
+}
+
+# the n-strain step and its twin gave Ok(n < 0), the multi-species chemostat Ok(0) with R* = f64::MAX.
+fn test_audit_negative_counts() {
+    test_group("port: negative counts are refused (audit G2, G3)");
+    var one: f64[1];
+    one[0] = 1.0;
+    var out: f64[2];
+    var work: f64[6];
+    var t1, v1 = jvn_n_strain_competition_step(&one, 0 - 1, &one, 0 - 1, &one, 0 - 1, &one, 0 - 1, 0 - 1, 0.1, &out);
+    var t2, v2 = jvn_n_strain_competition_step_rk4(&one, 0 - 1, &one, 0 - 1, &one, 0 - 1, &one, 0 - 1, 0 - 1, 0.1,
+        &work, 6, &out);
+    assert(is_err_result(t1) == 1 && v1 == JVN_ERR_COMPUTATION_ERROR && is_err_result(t2) == 1 &&
+        v2 == JVN_ERR_COMPUTATION_ERROR, "n-strain, Euler and RK4: n = -1 everywhere is refused");
+    out[0] = 7.0;
+    var t3, v3 = jvn_multi_species_chemostat(&one, 0 - 1, &one, 0 - 1, 0.1, &out);
+    var kept: f64 = out[0];
+    assert(is_err_result(t3) == 1 && v3 == JVN_ERR_COMPUTATION_ERROR && kept == 7.0,
+        "multi-species chemostat: -1 species is refused, out untouched");
+    var t4, v4 = jvn_n_strain_competition_step_rk4(&one, 0, &one, 0, &one, 0, &one, 0, 0, 0.1, &work, 0 - 1, &out);
+    assert(is_err_result(t4) == 1 && v4 == JVN_ERR_BUFFER_TOO_SMALL, "a negative work_cap is short, even for n = 0");
+    return 0;
+}
+
 # Every test.
 fn main() {
     alloc_init();
@@ -1119,6 +1237,8 @@ fn main() {
     test_gillespie_event_serde_roundtrip();
     port_gillespie_buffer();
     port_n_strain_work();
+    test_audit_negative_counts();
+    test_audit_json_oom();
     return assert_summary();
 }
 

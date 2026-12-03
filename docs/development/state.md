@@ -360,4 +360,6 @@ move to 2.0; then 2.1.x, the roadmap's accuracy candidates and extensions.
 
 2.0.1 progress: part 1, the verification (T1–T10), is done — `scripts/check_logs.py` reads the gates' and CI's logs
 with one rule, `tests/parity.expected` pins the parity summaries, CI runs the gates' full content (D4), and the release
-ships the bundles (D3). Next: part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests.
+ships the bundles (D3). Part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests, is done: each fix has a
+contract test that fails on 2.0.0, and `tests/json_oom.cyr` runs all 34 serde types' codecs on a failing allocator.
+Next: part 3, the documents (G1, G4, E3–E4, S4–S5, M4–M5, M7, F2–F3, G5–G6) and step 5's external research.

@@ -130,8 +130,9 @@ fn jvn_dna_invalid_char(dna, n): i64 {
 
 # The reverse complement of the `n` bytes at `dna` (A↔T, G↔C — base index k ↔ k ^ 2 in the table's order T C A G —
 # read backwards; either case in, upper case out) into
-# `out` (cap bytes, not overlapping dna): Ok(n); Err(JVN_ERR_COMPUTATION_ERROR) for a byte that is not a base (out
-# untouched), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n. An empty sequence is Ok(0). Mirrors
+# `out` (cap bytes, not overlapping dna): Ok(n); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a byte that is
+# not a base (out untouched), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n. An empty sequence is Ok(0). With out = 0 it
+# only checks and counts: Ok(n), as jvn_translate_orf (2.0.1; 2.0.0 stored through address 0). Mirrors
 # `genetics::reverse_complement`.
 #must_use
 fn jvn_reverse_complement(dna, n, out, cap): Result {
@@ -141,6 +142,7 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
         if (_JVN_BASE_INDEX[load8(dna + i)] > 3) { return Err(JVN_ERR_COMPUTATION_ERROR); }
         i = i + 1;
     }
+    if (out == 0) { return Ok(n); }                     # count mode (audit M6, decision D2)
     if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
     i = 0;
     while (i < n) {
