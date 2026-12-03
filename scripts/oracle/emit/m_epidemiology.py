@@ -345,7 +345,7 @@ def emit():
                "SirsParams": [(0.5, 0.1, 0.05, 0.02, 0.01), (1.0, 2.0, 0.0, 0.0, 1e300)]}
     for name, _ in STRUCTS:
         struct_rows(m, name, fields[name], samples[name])
-    data = D.header("epidemiology", "epidemiology.rs's structs' field names", "m_epidemiology.py")
+    data = D.header("epidemiology", "epidemiology.rs's structs' field names", "m_epidemiology.py", enums=False)
     for name, var in STRUCTS:
         data += D.fields_section("epidemiology", name, var, [f for f, _ in fields[name]])
     return m, {"src/epidemiology_data.cyr": "\n".join(data)}

@@ -5284,8 +5284,8 @@ var _JVN_AMINO_ACID_CODON_DEGENERACY: u8[21] = {
 # jivanu — growth data: growth.rs's enums with their serde names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/growth.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_growth.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/growth.tsv).
+# scripts/oracle/gen.py (emit/m_growth.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/growth.tsv).
 #
 # Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
 # explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
@@ -6220,8 +6220,8 @@ fn jvn_competition_outcome_from_json(buf, n): Result {
 # jivanu — biofilm data: biofilm.rs's enum with its serde names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/biofilm.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_biofilm.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/biofilm.tsv).
+# scripts/oracle/gen.py (emit/m_biofilm.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/biofilm.tsv).
 #
 # Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
 # explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
@@ -6350,8 +6350,8 @@ fn jvn_biofilm_stage_from_json(buf, n): Result {
 # jivanu — taxonomy data: taxonomy.rs's enums with their serde names, MicrobialProfile's field names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/taxonomy.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
+# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
 #
 # Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
 # explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
@@ -6803,8 +6803,8 @@ fn jvn_microbial_profile_from_json(buf, n, out: *JvnMicrobialProfile): Result {
 # jivanu — metabolism data: metabolism.rs's enums with their serde names, its ATP yields, its structs' field names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/metabolism.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_metabolism.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/metabolism.tsv).
+# scripts/oracle/gen.py (emit/m_metabolism.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/metabolism.tsv).
 #
 # Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
 # explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
@@ -8344,12 +8344,8 @@ fn jvn_gene_transfer_mechanism_from_json(buf, n): Result {
 # jivanu — epidemiology data: epidemiology.rs's structs' field names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/epidemiology.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_epidemiology.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/epidemiology.tsv).
-#
-# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
-# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
-# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+# scripts/oracle/gen.py (emit/m_epidemiology.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/epidemiology.tsv).
 
 # epidemiology::SirState's field names, NUL-separated in declaration order: s, i, r.
 var _JVN_SIR_STATE_FIELDS: u8[6] = {
@@ -9048,4 +9044,372 @@ fn jvn_sirs_params_from_json_a(a, buf, n, out: *JvnSirsParams): Result {
 #must_use
 fn jvn_sirs_params_from_json(buf, n, out: *JvnSirsParams): Result {
     return jvn_sirs_params_from_json_a(default_alloc(), buf, n, out);
+}
+
+# --- pharmacokinetics_data.cyr ---
+
+# jivanu — pharmacokinetics data: pharmacokinetics.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/pharmacokinetics.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_pharmacokinetics.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/pharmacokinetics.tsv).
+
+# pharmacokinetics::TwoCompartmentState's field names, NUL-separated in declaration order: central, peripheral.
+var _JVN_TWO_COMPARTMENT_STATE_FIELDS: u8[19] = {
+    99, 101, 110, 116, 114, 97, 108, 0,  # central
+    112, 101, 114, 105, 112, 104, 101, 114, 97, 108, 0,  # peripheral
+};
+
+# pharmacokinetics::TwoCompartmentParams's field names, NUL-separated in declaration order: v_c, k_e, k_12, k_21.
+var _JVN_TWO_COMPARTMENT_PARAMS_FIELDS: u8[18] = {
+    118, 95, 99, 0,  # v_c
+    107, 95, 101, 0,  # k_e
+    107, 95, 49, 50, 0,  # k_12
+    107, 95, 50, 49, 0,  # k_21
+};
+
+# --- pharmacokinetics.cyr ---
+
+# pharmacokinetics.cyr — drug absorption, distribution and elimination: half-lives, the one-compartment IV and oral
+# models, Tmax and Cmax, AUC, the two-compartment model (port of rust-old/src/pharmacokinetics.rs; M5 part 2).
+#
+# Each function is pharmacokinetics.rs's in its operation order, one operation per typed local in Rust's grouping,
+# exp, exp_m1, ln and ln_1p correctly rounded (src/mathx.cyr; class C), `min` / `max` with Rust's NaN rule, validating
+# in Rust's order (error.rs's validators: JVN_ERR_COMPUTATION_ERROR). The guarded forms keep Rust's switches: the oral
+# Bateman shape takes exp_m1 below x = |k_a − k_e|·t = 1 and the limit t at k_a = k_e; Tmax takes ln_1p below
+# |ratio| = 0.5 and the limit 1/k at k_a = k_e. The two-compartment step comes in Rust's default Euler and, as
+# `jvn_two_compartment_step_rk4`, its `hisab` build (one RK4 step, src/numerics.cyr; P6, ADR 005 row 2); a state or
+# parameter struct is passed by pointer and the step fills the caller's `out` (which may be the input), and the AUC
+# takes its slices as pointer and count (ADR 005 row 12). tests/golden/pharmacokinetics.tsv holds every function
+# against the accurate value (ADR 004); validate.py measures the two-compartment step's local order against the exact
+# solution. pharmacokinetics_data.cyr (generated) holds the structs' field names.
+
+# ── the one-compartment models ──
+
+# The elimination half-life t½ = ln 2 / k_e. Ok(t½), or Err(JVN_ERR_COMPUTATION_ERROR) for k_e not positive. Mirrors
+# `pharmacokinetics::half_life`.
+#must_use
+fn jvn_half_life(k_e: f64): Result {
+    var e = _jvn_validate_positive(k_e);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ln2: f64 = 0x3FE62E42FEFA39EF;     # core::f64::consts::LN_2
+    var t: f64 = ln2 / k_e;
+    return Ok(t);
+}
+
+# The elimination rate constant k_e = ln 2 / t½. Ok(k_e), or Err(JVN_ERR_COMPUTATION_ERROR) for t_half not positive.
+# Mirrors `pharmacokinetics::elimination_rate`.
+#must_use
+fn jvn_elimination_rate(t_half: f64): Result {
+    var e = _jvn_validate_positive(t_half);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ln2: f64 = 0x3FE62E42FEFA39EF;     # core::f64::consts::LN_2
+    var k: f64 = ln2 / t_half;
+    return Ok(k);
+}
+
+# One-compartment IV bolus, C(t) = (dose / V_d)·e^(−k_e·t). Ok(C), or Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d or
+# k_e not positive or a negative time. Mirrors `pharmacokinetics::iv_bolus_concentration`.
+#must_use
+fn jvn_iv_bolus_concentration(dose: f64, v_d: f64, k_e: f64, t: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_non_negative(t);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var c0: f64 = dose / v_d;
+    var nk: f64 = -k_e;
+    var x: f64 = nk * t;
+    var decay: f64 = _jvn_km_cr_exp(x);
+    var c: f64 = c0 * decay;
+    return Ok(c);
+}
+
+# One-compartment oral dosing (the Bateman equation) in its cancellation-free form, C(t) = F·D·k_a/V_d ·
+# e^(−k_min·t) · (1 − e^(−|k_a − k_e|·t)) / |k_a − k_e|, k_min = min(k_a, k_e): the shape (1 − e^(−x))/gap takes
+# −expm1(−x)/gap below x = 1, (1 − e^(−x))/gap at and above it, and its limit t at gap = 0; flip-flop kinetics (k_a <
+# k_e) included. Ok(C), or Err(JVN_ERR_COMPUTATION_ERROR) for dose, bioavailability, v_d, k_a or k_e not positive, a
+# bioavailability above 1, or a negative time. Mirrors `pharmacokinetics::oral_concentration`.
+#must_use
+fn jvn_oral_concentration(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k_e: f64, t: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(bioavailability);
+    if (e != JVN_ERR_NONE || bioavailability > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    e = _jvn_validate_positive(v_d) | _jvn_validate_positive(k_a) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_non_negative(t);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var k_min: f64 = _jvn_min(k_a, k_e);
+    var d: f64 = k_a - k_e;
+    var gap: f64 = f64_abs(d);
+    var x: f64 = gap * t;
+    var shape: f64 = t;
+    if (gap != 0.0) {
+        var nx: f64 = -x;
+        if (x < 1.0) {
+            var em: f64 = _jvn_km_cr_expm1(nx);
+            var nem: f64 = -em;
+            shape = nem / gap;
+        } else {
+            var ex: f64 = _jvn_km_cr_exp(nx);
+            var one_minus: f64 = 1.0 - ex;
+            shape = one_minus / gap;
+        }
+    }
+    var fd: f64 = bioavailability * dose;
+    var fdk: f64 = fd * k_a;
+    var lead: f64 = fdk / v_d;
+    var nkm: f64 = -k_min;
+    var y: f64 = nkm * t;
+    var decay: f64 = _jvn_km_cr_exp(y);
+    var a: f64 = lead * decay;
+    var c: f64 = a * shape;
+    return Ok(c);
+}
+
+# The time of the oral peak, T_max = ln(k_a / k_e) / (k_a − k_e): ln_1p((k_a − k_e)/k_e) / (k_a − k_e) while
+# |ratio| < 0.5, ln(k_a/k_e) / (k_a − k_e) otherwise, and its limit 1/k at k_a = k_e. Ok(T_max), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for k_a or k_e not positive. Mirrors `pharmacokinetics::oral_tmax`.
+#must_use
+fn jvn_oral_tmax(k_a: f64, k_e: f64): Result {
+    var e = _jvn_validate_positive(k_a) | _jvn_validate_positive(k_e);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var diff: f64 = k_a - k_e;
+    if (diff == 0.0) {
+        var lim: f64 = 1.0 / k_e;
+        return Ok(lim);
+    }
+    var ratio: f64 = diff / k_e;
+    var ar: f64 = f64_abs(ratio);
+    if (ar < 0.5) {
+        var lp: f64 = _jvn_pmn_cr_log1p(ratio);
+        var t1: f64 = lp / diff;
+        return Ok(t1);
+    }
+    var q: f64 = k_a / k_e;
+    var l: f64 = _jvn_km_cr_ln(q);
+    var t2: f64 = l / diff;
+    return Ok(t2);
+}
+
+# The oral peak concentration: oral_concentration at oral_tmax. Ok(C_max), or Err(JVN_ERR_COMPUTATION_ERROR) as
+# either. Mirrors `pharmacokinetics::oral_cmax`.
+#must_use
+fn jvn_oral_cmax(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k_e: f64): Result {
+    var t, tmax = jvn_oral_tmax(k_a, k_e);
+    if (is_ok(t) == 0) { return Err(tmax); }
+    var tm: f64 = tmax;
+    return jvn_oral_concentration(dose, bioavailability, v_d, k_a, k_e, tm);
+}
+
+# The area under the concentration–time curve by the trapezoidal rule over the paired `n_t` times and `n_c`
+# concentrations (sorted by time), Σ 0.5·(c_i + c_i+1)·(t_i+1 − t_i) from 0.0. Ok(AUC), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for counts that differ or are below 2, a time that is not finite, a negative or
+# non-finite concentration, or a time below the one before it. Mirrors `pharmacokinetics::auc_trapezoidal`.
+#must_use
+fn jvn_auc_trapezoidal(times: *f64, n_t, concentrations: *f64, n_c): Result {
+    if (n_t != n_c || n_t < 2) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var k = 0;
+    while (k < n_t) {
+        var e = _jvn_validate_finite(times[k]) | _jvn_validate_non_negative(concentrations[k]);
+        if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        k = k + 1;
+    }
+    var auc: f64 = 0.0;
+    k = 0;
+    while (k + 1 < n_t) {
+        var t0: f64 = times[k];
+        var t1: f64 = times[k + 1];
+        var dt: f64 = t1 - t0;
+        if (dt < 0.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        var c0: f64 = concentrations[k];
+        var c1: f64 = concentrations[k + 1];
+        var cs: f64 = c0 + c1;
+        var half: f64 = 0.5 * cs;
+        var area: f64 = half * dt;
+        auc = auc + area;
+        k = k + 1;
+    }
+    return Ok(auc);
+}
+
+# The analytical one-compartment IV AUC (0 → ∞), dose / (V_d·k_e). Ok(AUC), or Err(JVN_ERR_COMPUTATION_ERROR) for
+# dose, v_d or k_e not positive. Mirrors `pharmacokinetics::auc_iv_bolus`.
+#must_use
+fn jvn_auc_iv_bolus(dose: f64, v_d: f64, k_e: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var vk: f64 = v_d * k_e;
+    var auc: f64 = dose / vk;
+    return Ok(auc);
+}
+
+# ── the two-compartment model ──
+
+# pharmacokinetics::TwoCompartmentState: the drug amount in the central and peripheral compartments (mg).
+struct JvnTwoCompartmentState {
+    central: f64;
+    peripheral: f64;
+}
+
+# pharmacokinetics::TwoCompartmentParams: the central volume (L), the elimination rate from it, the transfer rates
+# central → peripheral and back (1/hr).
+struct JvnTwoCompartmentParams {
+    v_c: f64;
+    k_e: f64;
+    k_12: f64;
+    k_21: f64;
+}
+
+# The two-compartment right-hand side RK4 integrates (ctx: k_e, k_12, k_21; moved from tests/parity_systems.cyr):
+# dA_c = −(k_e + k_12)·A_c + k_21·A_p, dA_p = k_12·A_c − k_21·A_p.
+fn _jvn_pk_rhs_two_compartment(ctx: *f64, t: f64, y: *f64, dy: *f64, n) {
+    var ke: f64 = ctx[0];
+    var k12: f64 = ctx[1];
+    var k21: f64 = ctx[2];
+    var s: f64 = ke + k12;
+    var ns: f64 = -s;
+    var a: f64 = ns * y[0];
+    var b: f64 = k21 * y[1];
+    dy[0] = a + b;
+    var c: f64 = k12 * y[0];
+    var d: f64 = k21 * y[1];
+    dy[1] = c - d;
+    return 0;
+}
+
+# two_compartment_step's validation, in Rust's order: JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_two_compartment_check(st: *JvnTwoCompartmentState, p: *JvnTwoCompartmentParams, dt: f64): i64 {
+    var e = _jvn_validate_non_negative(st.central) | _jvn_validate_non_negative(st.peripheral);
+    e = e | _jvn_validate_positive(p.v_c) | _jvn_validate_positive(p.k_e) | _jvn_validate_non_negative(p.k_12);
+    e = e | _jvn_validate_non_negative(p.k_21) | _jvn_validate_positive(dt);
+    if (e != JVN_ERR_NONE) { return JVN_ERR_COMPUTATION_ERROR; }
+    return JVN_ERR_NONE;
+}
+
+# One forward-Euler step of the two-compartment IV model (each compartment then at least 0) into *out (which may be
+# state): Ok(0), or Err(JVN_ERR_COMPUTATION_ERROR) for a negative amount, v_c, k_e or dt not positive, or a negative
+# transfer rate. Mirrors `pharmacokinetics::two_compartment_step` (Rust's default build).
+#must_use
+fn jvn_two_compartment_step(state: *JvnTwoCompartmentState, params: *JvnTwoCompartmentParams, dt: f64,
+    out: *JvnTwoCompartmentState): Result {
+    var e = _jvn_two_compartment_check(state, params, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ac: f64 = state.central;
+    var ap: f64 = state.peripheral;
+    var k12: f64 = params.k_12;
+    var k21: f64 = params.k_21;
+    var ke: f64 = params.k_e;
+    var s: f64 = ke + k12;
+    var ns: f64 = -s;
+    var a: f64 = ns * ac;
+    var b: f64 = k21 * ap;
+    var dac: f64 = a + b;
+    var c: f64 = k12 * ac;
+    var d: f64 = k21 * ap;
+    var dap: f64 = c - d;
+    var sc: f64 = dac * dt;
+    var sp: f64 = dap * dt;
+    var c1: f64 = ac + sc;
+    var p1: f64 = ap + sp;
+    out.central = _jvn_max(c1, 0.0);
+    out.peripheral = _jvn_max(p1, 0.0);
+    return Ok(0);
+}
+
+# jvn_two_compartment_step's `hisab` twin: one RK4 step over [0, dt], each compartment then at least 0. Mirrors
+# `pharmacokinetics::two_compartment_step` with the `hisab` feature.
+#must_use
+fn jvn_two_compartment_step_rk4(state: *JvnTwoCompartmentState, params: *JvnTwoCompartmentParams, dt: f64,
+    out: *JvnTwoCompartmentState): Result {
+    var e = _jvn_two_compartment_check(state, params, dt);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ctx: f64[3];
+    var y: f64[2];
+    var work: f64[12];
+    ctx[0] = params.k_e;
+    ctx[1] = params.k_12;
+    ctx[2] = params.k_21;
+    y[0] = state.central;
+    y[1] = state.peripheral;
+    var t, v = _jvn_rk4(&_jvn_pk_rhs_two_compartment, &ctx, 0.0, &y, 2, dt, 1, &work);
+    if (is_ok(t) == 0) { return Err(v); }
+    out.central = _jvn_max(y[0], 0.0);
+    out.peripheral = _jvn_max(y[1], 0.0);
+    return Ok(0);
+}
+
+# The plasma concentration of a two-compartment state, A_central / V_c (the amount itself unchecked, as Rust's).
+# Ok(C), or Err(JVN_ERR_COMPUTATION_ERROR) for v_c not positive. Mirrors `pharmacokinetics::plasma_concentration`.
+#must_use
+fn jvn_plasma_concentration(state: *JvnTwoCompartmentState, v_c: f64): Result {
+    var e = _jvn_validate_positive(v_c);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ac: f64 = state.central;
+    var c: f64 = ac / v_c;
+    return Ok(c);
+}
+
+# ── the JSON (ADR 007) ──
+
+# Appends TwoCompartmentState `x`, `{"central":…,"peripheral":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_two_compartment_state_to_json_a(a, sb, x: *JvnTwoCompartmentState): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 2, &_JVN_TWO_COMPARTMENT_STATE_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_two_compartment_state_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_two_compartment_state_to_json(sb, x: *JvnTwoCompartmentState): Result {
+    return jvn_two_compartment_state_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a TwoCompartmentState by serde's rules (the tree on allocator `a`, which the caller resets): Ok(0) with *out
+# filled, or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_two_compartment_state_from_json_a(a, buf, n, out: *JvnTwoCompartmentState): Result {
+    var w: f64[2];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 2, &_JVN_TWO_COMPARTMENT_STATE_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 16);
+    return Ok(0);
+}
+
+# jvn_two_compartment_state_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_two_compartment_state_from_json(buf, n, out: *JvnTwoCompartmentState): Result {
+    return jvn_two_compartment_state_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends TwoCompartmentParams `x`, `{"v_c":…,"k_e":…,"k_12":…,"k_21":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_two_compartment_params_to_json_a(a, sb, x: *JvnTwoCompartmentParams): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 4, &_JVN_TWO_COMPARTMENT_PARAMS_FIELDS) != 0) {
+        return Err(JVN_ERR_OUT_OF_MEMORY);
+    }
+    return Ok(0);
+}
+
+# jvn_two_compartment_params_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_two_compartment_params_to_json(sb, x: *JvnTwoCompartmentParams): Result {
+    return jvn_two_compartment_params_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a TwoCompartmentParams by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_two_compartment_params_from_json_a(a, buf, n, out: *JvnTwoCompartmentParams): Result {
+    var w: f64[4];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 4, &_JVN_TWO_COMPARTMENT_PARAMS_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 32);
+    return Ok(0);
+}
+
+# jvn_two_compartment_params_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_two_compartment_params_from_json(buf, n, out: *JvnTwoCompartmentParams): Result {
+    return jvn_two_compartment_params_from_json_a(default_alloc(), buf, n, out);
 }

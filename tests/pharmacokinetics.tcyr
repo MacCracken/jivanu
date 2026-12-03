@@ -1,0 +1,566 @@
+# pharmacokinetics.tcyr — pharmacokinetics.rs's tests, ported (M5 part 2; scripts/rust_test_ledger.py tracks each).
+#
+# All 29 of pharmacokinetics.rs's tests, integration.rs's 2 and validation.rs's 2 pharmacokinetics tests, with the
+# same inputs and tolerances; the two-compartment tests run on both twins (Rust's CI ran both builds). Then the port's
+# contracts (ADR 005 rows 2 and 12: the twins, out aliasing the input, slices as pointer and count, the switches).
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/numerics.cyr"
+include "src/pharmacokinetics_data.cyr"
+include "src/pharmacokinetics.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# core::f64::consts::LN_2.
+fn ln2(): f64 {
+    var x: f64 = 0x3FE62E42FEFA39EF;
+    return x;
+}
+
+# core::f64::consts::E.
+fn euler_e(): f64 {
+    var x: f64 = 0x4005BF0A8B145769;
+    return x;
+}
+
+# two_compartment_step on the twin `rk4` picks.
+fn step(st: *JvnTwoCompartmentState, p: *JvnTwoCompartmentParams, dt: f64, out: *JvnTwoCompartmentState, rk4): Result {
+    if (rk4 == 1) { return jvn_two_compartment_step_rk4(st, p, dt, out); }
+    return jvn_two_compartment_step(st, p, dt, out);
+}
+
+# The twin's name, for the assertion messages.
+fn twin(rk4): i64 {
+    if (rk4 == 1) { return "RK4"; }
+    return "Euler";
+}
+
+# Sets a TwoCompartmentState.
+fn set_state(s: *JvnTwoCompartmentState, central: f64, peripheral: f64) {
+    s.central = central;
+    s.peripheral = peripheral;
+}
+
+# Sets a TwoCompartmentParams.
+fn set_params(p: *JvnTwoCompartmentParams, v_c: f64, k_e: f64, k_12: f64, k_21: f64) {
+    p.v_c = v_c;
+    p.k_e = k_e;
+    p.k_12 = k_12;
+    p.k_21 = k_21;
+}
+
+# AUC of up to 4 points given as two literal arrays' first n entries.
+fn auc4(n, t0: f64, t1: f64, t2: f64, t3: f64, c0: f64, c1: f64, c2: f64, c3: f64): Result {
+    var ts: f64[4];
+    var cs: f64[4];
+    ts[0] = t0;
+    ts[1] = t1;
+    ts[2] = t2;
+    ts[3] = t3;
+    cs[0] = c0;
+    cs[1] = c1;
+    cs[2] = c2;
+    cs[3] = c3;
+    return jvn_auc_trapezoidal(&ts, n, &cs, n);
+}
+
+# ── pharmacokinetics.rs ──
+
+# rust src/pharmacokinetics.rs: test_half_life
+fn test_half_life() {
+    test_group("pharmacokinetics: t½ at k_e = ln 2 is 1");
+    var t, v = jvn_half_life(ln2());
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_elimination_rate
+fn test_elimination_rate() {
+    test_group("pharmacokinetics: k_e at t½ = 1 is ln 2");
+    var t, v = jvn_elimination_rate(1.0);
+    assert_eq(ok_near(t, v, ln2(), 0.0000000001), 1, "ln 2");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_half_life_elimination_rate_roundtrip
+fn test_half_life_elimination_rate_roundtrip() {
+    test_group("pharmacokinetics: k_e → t½ → k_e");
+    var t1, h = jvn_half_life(0.35);
+    var t2, k = jvn_elimination_rate(okf(t1, h));
+    assert_eq(ok_near(t2, k, 0.35, 0.0000000001), 1, "0.35 back");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_iv_bolus_at_t0
+fn test_iv_bolus_at_t0() {
+    test_group("pharmacokinetics: IV bolus at t = 0 is dose / V_d");
+    var t, v = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, 0.0);
+    assert_eq(ok_near(t, v, 10.0, 0.0000000001), 1, "10");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_iv_bolus_decay
+fn test_iv_bolus_decay() {
+    test_group("pharmacokinetics: IV bolus decays");
+    var t0, c0 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, 0.0);
+    var t1, c1 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, 1.0);
+    var a: f64 = okf(t0, c0);
+    var b: f64 = okf(t1, c1);
+    assert(b < a && b > 0.0, "0 < C(1) < C(0)");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_iv_bolus_at_half_life
+fn test_iv_bolus_at_half_life() {
+    test_group("pharmacokinetics: IV bolus halves at t½");
+    var th, h = jvn_half_life(0.1);
+    var t0, c0 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, 0.0);
+    var t1, c1 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, okf(th, h));
+    var half: f64 = okf(t0, c0) / 2.0;
+    assert_eq(near(okf(t1, c1), half, 0.000001), 1, "C0/2");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_concentration_at_t0
+fn test_oral_concentration_at_t0() {
+    test_group("pharmacokinetics: no oral absorption yet at t = 0");
+    var t, v = jvn_oral_concentration(500.0, 1.0, 50.0, 1.0, 0.1, 0.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_concentration_rises_then_falls
+fn test_oral_concentration_rises_then_falls() {
+    test_group("pharmacokinetics: oral concentration rises, then falls");
+    var t1, c1 = jvn_oral_concentration(500.0, 1.0, 50.0, 1.0, 0.1, 1.0);
+    var t2, cp = jvn_oral_concentration(500.0, 1.0, 50.0, 1.0, 0.1, 3.0);
+    var t3, cl = jvn_oral_concentration(500.0, 1.0, 50.0, 1.0, 0.1, 20.0);
+    var a: f64 = okf(t1, c1);
+    var peak: f64 = okf(t2, cp);
+    var late: f64 = okf(t3, cl);
+    assert(a > 0.0 && late < peak, "C(1) > 0, C(20) < C(3)");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_tmax
+fn test_oral_tmax() {
+    test_group("pharmacokinetics: Tmax = ln(k_a/k_e) / (k_a − k_e)");
+    var t, v = jvn_oral_tmax(1.0, 0.1);
+    var l10: f64 = _jvn_km_cr_ln(10.0);
+    var want: f64 = l10 / 0.9;
+    assert(okf(t, v) > 0.0, "positive");
+    assert_eq(ok_near(t, v, want, 0.0000000001), 1, "ln 10 / 0.9");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_tmax_equal_rates_limit
+fn test_oral_tmax_equal_rates_limit() {
+    test_group("pharmacokinetics: Tmax at k_a = k_e is 1/k");
+    var t, v = jvn_oral_tmax(0.5, 0.5);
+    assert_eq(ok_near(t, v, 2.0, 0.000000000001), 1, "2");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_tmax_continuous_near_equal_rates
+fn test_oral_tmax_continuous_near_equal_rates() {
+    test_group("pharmacokinetics: Tmax is continuous at k_a = k_e");
+    var t1, exact = jvn_oral_tmax(0.5, 0.5);
+    var ka: f64 = 0.5 + 0.000000000001;
+    var t2, nearv = jvn_oral_tmax(ka, 0.5);
+    assert_eq(near(okf(t2, nearv), okf(t1, exact), 0.000000001), 1, "within 1e-9");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_concentration_equal_rates_limit
+fn test_oral_concentration_equal_rates_limit() {
+    test_group("pharmacokinetics: oral concentration and Cmax at k_a = k_e");
+    var t, c = jvn_oral_concentration(500.0, 0.8, 50.0, 0.3, 0.3, 4.0);
+    var fdk: f64 = 0.8 * 500.0 * 0.3 * 4.0;
+    var x: f64 = -0.3 * 4.0;
+    var e: f64 = _jvn_km_cr_exp(x);
+    var num: f64 = fdk * e;
+    var want: f64 = num / 50.0;
+    assert_eq(ok_near(t, c, want, 0.000000000001), 1, "F·D·k·t·e^(−k·t)/V");
+    var tm, cm = jvn_oral_cmax(500.0, 0.8, 50.0, 0.3, 0.3);
+    var den: f64 = 50.0 * euler_e();
+    var wm: f64 = 400.0 / den;
+    assert_eq(ok_near(tm, cm, wm, 0.000000000001), 1, "Cmax F·D/(V·e)");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_concentration_matches_bateman
+fn test_oral_concentration_matches_bateman() {
+    test_group("pharmacokinetics: the stable form agrees with the textbook Bateman expression");
+    var kas: f64[3];
+    var kes: f64[3];
+    var ts: f64[4];
+    kas[0] = 1.0;
+    kas[1] = 0.1;
+    kas[2] = 2.5;
+    kes[0] = 0.1;
+    kes[1] = 1.0;
+    kes[2] = 0.7;
+    ts[0] = 0.0;
+    ts[1] = 0.5;
+    ts[2] = 3.0;
+    ts[3] = 24.0;
+    var ok = 1;
+    var i = 0;
+    while (i < 3) {
+        var j = 0;
+        while (j < 4) {
+            var ka: f64 = kas[i];
+            var ke: f64 = kes[i];
+            var t: f64 = ts[j];
+            var tc, c = jvn_oral_concentration(500.0, 0.9, 40.0, ka, ke, t);
+            var diff: f64 = ka - ke;
+            var lead: f64 = 0.9 * 500.0 * ka;
+            var den: f64 = 40.0 * diff;
+            var a: f64 = lead / den;
+            var x1: f64 = -ke * t;
+            var x2: f64 = -ka * t;
+            var e1: f64 = _jvn_km_cr_exp(x1);
+            var e2: f64 = _jvn_km_cr_exp(x2);
+            var gap: f64 = e1 - e2;
+            var bateman: f64 = a * gap;
+            if (ok_near(tc, c, bateman, 0.0000000001) == 0) { ok = 0; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    assert_eq(ok, 1, "12 points, flip-flop included");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_concentration_flip_flop_long_time_finite
+fn test_oral_concentration_flip_flop_long_time_finite() {
+    test_group("pharmacokinetics: flip-flop kinetics at a long time stay finite");
+    var t, v = jvn_oral_concentration(500.0, 1.0, 50.0, 0.01, 10.0, 1000.0);
+    var c: f64 = okf(t, v);
+    assert(_jvn_is_finite(c) == 1 && c >= 0.0, "finite, not negative");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_rejects_non_finite
+fn test_auc_trapezoidal_rejects_non_finite() {
+    test_group("pharmacokinetics: AUC refuses a NaN time and a negative concentration");
+    var t1, v1 = auc4(2, 0.0, _jvn_km_nan(), 0.0, 0.0, 1.0, 1.0, 0.0, 0.0);
+    var t2, v2 = auc4(2, 0.0, 1.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0);
+    assert(is_err_result(t1) == 1 && is_err_result(t2) == 1, "both refused");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_oral_cmax
+fn test_oral_cmax() {
+    test_group("pharmacokinetics: oral Cmax below the IV C0");
+    var t, v = jvn_oral_cmax(500.0, 1.0, 50.0, 1.0, 0.1);
+    var c: f64 = okf(t, v);
+    assert(c > 0.0 && c < 10.0, "0 < Cmax < 500/50");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_rectangle
+fn test_auc_trapezoidal_rectangle() {
+    test_group("pharmacokinetics: AUC of a rectangle");
+    var t, v = auc4(2, 0.0, 5.0, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0);
+    assert_eq(ok_near(t, v, 50.0, 0.0000000001), 1, "50");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_triangle
+fn test_auc_trapezoidal_triangle() {
+    test_group("pharmacokinetics: AUC of a triangle");
+    var t, v = auc4(2, 0.0, 10.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0);
+    assert_eq(ok_near(t, v, 50.0, 0.0000000001), 1, "50");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_multipoint
+fn test_auc_trapezoidal_multipoint() {
+    test_group("pharmacokinetics: AUC over four points");
+    var t, v = auc4(4, 0.0, 1.0, 2.0, 3.0, 10.0, 8.0, 4.0, 1.0);
+    assert_eq(ok_near(t, v, 17.5, 0.0000000001), 1, "9 + 6 + 2.5");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_too_few_points
+fn test_auc_trapezoidal_too_few_points() {
+    test_group("pharmacokinetics: AUC needs two points");
+    var t, v = auc4(1, 0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR, "refused");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_trapezoidal_non_monotonic
+fn test_auc_trapezoidal_non_monotonic() {
+    test_group("pharmacokinetics: AUC refuses a time going back");
+    var t, v = auc4(3, 0.0, 2.0, 1.0, 0.0, 10.0, 5.0, 3.0, 0.0);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR, "refused");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_auc_iv_bolus_analytical
+fn test_auc_iv_bolus_analytical() {
+    test_group("pharmacokinetics: the analytical IV AUC");
+    var t, v = jvn_auc_iv_bolus(500.0, 50.0, 0.1);
+    assert_eq(ok_near(t, v, 100.0, 0.0000000001), 1, "100");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_two_compartment_step_elimination
+fn test_two_compartment_step_elimination(rk4) {
+    test_group("pharmacokinetics: a two-compartment step moves drug out of the centre");
+    var st: JvnTwoCompartmentState;
+    var p: JvnTwoCompartmentParams;
+    var nx: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 0.0);
+    set_params(&p, 50.0, 0.1, 0.2, 0.1);
+    var t, v = step(&st, &p, 0.1, &nx, rk4);
+    assert(is_ok(t) == 1 && nx.central < 500.0 && nx.peripheral > 0.0, twin(rk4));
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_two_compartment_mass_decreases
+fn test_two_compartment_mass_decreases(rk4) {
+    test_group("pharmacokinetics: elimination lowers the total drug mass");
+    var st: JvnTwoCompartmentState;
+    var p: JvnTwoCompartmentParams;
+    var nx: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 100.0);
+    set_params(&p, 50.0, 0.1, 0.2, 0.1);
+    var t, v = step(&st, &p, 0.1, &nx, rk4);
+    var after: f64 = nx.central + nx.peripheral;
+    assert(is_ok(t) == 1 && after < 600.0, twin(rk4));
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_two_compartment_no_transfer
+fn test_two_compartment_no_transfer(rk4) {
+    test_group("pharmacokinetics: without transfer it is one compartment");
+    var st: JvnTwoCompartmentState;
+    var p: JvnTwoCompartmentParams;
+    var nx: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 0.0);
+    set_params(&p, 50.0, 0.1, 0.0, 0.0);
+    var t, v = step(&st, &p, 0.1, &nx, rk4);
+    assert(is_ok(t) == 1 && nx.central < 500.0 && near(nx.peripheral, 0.0, 0.0000000001) == 1, twin(rk4));
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_plasma_concentration
+fn test_plasma_concentration() {
+    test_group("pharmacokinetics: plasma concentration A_c / V_c");
+    var st: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 100.0);
+    var t, v = jvn_plasma_concentration(&st, 50.0);
+    assert_eq(ok_near(t, v, 10.0, 0.0000000001), 1, "10");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_plasma_concentration_invalid_vc
+fn test_plasma_concentration_invalid_vc() {
+    test_group("pharmacokinetics: plasma concentration refuses V_c = 0");
+    var st: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 0.0);
+    var t, v = jvn_plasma_concentration(&st, 0.0);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR, "refused");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_two_compartment_state_serde_roundtrip
+fn test_two_compartment_state_serde_roundtrip() {
+    test_group("pharmacokinetics: TwoCompartmentState through JSON");
+    var st: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 100.0);
+    var sb = str_builder_new();
+    var tw, vw = jvn_two_compartment_state_to_json(sb, &st);
+    var back: JvnTwoCompartmentState;
+    var tr, vr = jvn_two_compartment_state_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.central, 500.0, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/pharmacokinetics.rs: test_two_compartment_params_serde_roundtrip
+fn test_two_compartment_params_serde_roundtrip() {
+    test_group("pharmacokinetics: TwoCompartmentParams through JSON");
+    var p: JvnTwoCompartmentParams;
+    set_params(&p, 50.0, 0.1, 0.2, 0.1);
+    var sb = str_builder_new();
+    var tw, vw = jvn_two_compartment_params_to_json(sb, &p);
+    var back: JvnTwoCompartmentParams;
+    var tr, vr = jvn_two_compartment_params_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.k_e, 0.1, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# ── integration.rs ──
+
+# rust tests/integration.rs: test_iv_bolus_halves_at_half_life
+fn test_integration_iv_bolus_halves_at_half_life() {
+    test_group("integration: the IV bolus halves at its half-life");
+    var th, h = jvn_half_life(0.1);
+    var t0, c0 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, 0.0);
+    var t1, c1 = jvn_iv_bolus_concentration(500.0, 50.0, 0.1, okf(th, h));
+    var half: f64 = okf(t0, c0) / 2.0;
+    assert_eq(near(okf(t1, c1), half, 0.000001), 1, "C0/2");
+    return 0;
+}
+
+# rust tests/integration.rs: test_oral_cmax_less_than_iv_c0
+fn test_integration_oral_cmax_less_than_iv_c0() {
+    test_group("integration: oral Cmax below the IV C0");
+    var t, v = jvn_oral_cmax(500.0, 1.0, 50.0, 1.0, 0.1);
+    var c: f64 = okf(t, v);
+    assert(c < 10.0, "below 10");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_half_life_identity
+fn test_validate_half_life_identity() {
+    test_group("validation: t½ = ln 2 / k_e round trips");
+    var ks: f64[5];
+    ks[0] = 0.01;
+    ks[1] = 0.1;
+    ks[2] = 0.5;
+    ks[3] = 1.0;
+    ks[4] = 5.0;
+    var ok = 1;
+    var i = 0;
+    while (i < 5) {
+        var k: f64 = ks[i];
+        var th, h = jvn_half_life(k);
+        var tk, kb = jvn_elimination_rate(okf(th, h));
+        if (ok_near(tk, kb, k, 0.0000000001) == 0) { ok = 0; }
+        i = i + 1;
+    }
+    assert_eq(ok, 1, "five rates");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_gentamicin_pk
+fn test_validate_gentamicin_pk() {
+    test_group("validation: gentamicin, C0 20 mg/L and 10 mg/L at t½ = 2 hr (Bauer 2008)");
+    var k: f64 = ln2() / 2.0;
+    var t0, c0 = jvn_iv_bolus_concentration(350.0, 17.5, k, 0.0);
+    assert_eq(ok_near(t0, c0, 20.0, 0.1), 1, "C0");
+    var t2, c2 = jvn_iv_bolus_concentration(350.0, 17.5, k, 2.0);
+    assert_eq(ok_near(t2, c2, 10.0, 0.1), 1, "C(2 hr)");
+    return 0;
+}
+
+# ── the port's contracts (ADR 005 rows 2 and 12) ──
+
+# A step into its own input; the twins agree at a small step; the Bateman switch is continuous across x = 1; the
+# slices' counts.
+fn test_port_contracts() {
+    test_group("port: aliasing, the twins, the expm1 switch, the AUC counts");
+    var st: JvnTwoCompartmentState;
+    var p: JvnTwoCompartmentParams;
+    var copy: JvnTwoCompartmentState;
+    set_state(&st, 500.0, 100.0);
+    set_params(&p, 50.0, 0.3, 0.5, 0.2);
+    var ta, va = jvn_two_compartment_step(&st, &p, 0.1, &copy);
+    var tb, vb = jvn_two_compartment_step(&st, &p, 0.1, &st);
+    assert(memeq(&st, &copy, 16) == 1, "out = state gives the same step");
+    set_state(&st, 500.0, 100.0);
+    var e: JvnTwoCompartmentState;
+    var r: JvnTwoCompartmentState;
+    var t1, v1 = jvn_two_compartment_step(&st, &p, 0.0001, &e);
+    var t2, v2 = jvn_two_compartment_step_rk4(&st, &p, 0.0001, &r);
+    assert_eq(near(e.central, r.central, 0.0001), 1, "Euler and RK4 agree to O(dt²) at dt 1e-4");
+    var below: f64 = 0x3FEFFFFFFFFFFFFF;
+    var tl, cl = jvn_oral_concentration(500.0, 0.9, 40.0, 2.0, 1.0, below);
+    var tu, cu = jvn_oral_concentration(500.0, 0.9, 40.0, 2.0, 1.0, 1.0);
+    var jump: f64 = okf(tu, cu) - okf(tl, cl);
+    assert(f64_abs(jump) < 0.000000001, "x = gap·t across 1: expm1 below, exp at 1, no jump");
+    var ts: f64[2];
+    var cs: f64[3];
+    ts[0] = 0.0;
+    ts[1] = 1.0;
+    cs[0] = 1.0;
+    cs[1] = 1.0;
+    cs[2] = 1.0;
+    var t3, v3 = jvn_auc_trapezoidal(&ts, 2, &cs, 3);
+    assert(is_err_result(t3) == 1, "2 times, 3 concentrations: refused");
+    var t4, v4 = jvn_oral_concentration(500.0, 1.0000000000000002, 50.0, 1.0, 0.1, 1.0);
+    assert(is_err_result(t4) == 1, "a bioavailability an ulp past 1: refused");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_half_life();
+    test_elimination_rate();
+    test_half_life_elimination_rate_roundtrip();
+    test_iv_bolus_at_t0();
+    test_iv_bolus_decay();
+    test_iv_bolus_at_half_life();
+    test_oral_concentration_at_t0();
+    test_oral_concentration_rises_then_falls();
+    test_oral_tmax();
+    test_oral_tmax_equal_rates_limit();
+    test_oral_tmax_continuous_near_equal_rates();
+    test_oral_concentration_equal_rates_limit();
+    test_oral_concentration_matches_bateman();
+    test_oral_concentration_flip_flop_long_time_finite();
+    test_auc_trapezoidal_rejects_non_finite();
+    test_oral_cmax();
+    test_auc_trapezoidal_rectangle();
+    test_auc_trapezoidal_triangle();
+    test_auc_trapezoidal_multipoint();
+    test_auc_trapezoidal_too_few_points();
+    test_auc_trapezoidal_non_monotonic();
+    test_auc_iv_bolus_analytical();
+    var rk4 = 0;
+    while (rk4 < 2) {
+        test_two_compartment_step_elimination(rk4);
+        test_two_compartment_mass_decreases(rk4);
+        test_two_compartment_no_transfer(rk4);
+        rk4 = rk4 + 1;
+    }
+    test_plasma_concentration();
+    test_plasma_concentration_invalid_vc();
+    test_two_compartment_state_serde_roundtrip();
+    test_two_compartment_params_serde_roundtrip();
+    test_integration_iv_bolus_halves_at_half_life();
+    test_integration_oral_cmax_less_than_iv_c0();
+    test_validate_half_life_identity();
+    test_validate_gentamicin_pk();
+    test_port_contracts();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

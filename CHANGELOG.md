@@ -92,12 +92,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ([ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)): Euler's observed order 0.93–0.99 and RK4's
   3.88–3.98 against a 50-digit solution. epidemiology.rs's 31 tests (each on both integrators), integration.rs's 3
   and validation.rs's 4.
+- M5 part 2: pharmacokinetics.rs (`src/pharmacokinetics.cyr`) — half-life and the elimination rate, the IV bolus,
+  the oral one-compartment form (its exp_m1 switch and the k_a = k_e limit), oral Tmax and Cmax, the trapezoidal and
+  IV-bolus AUCs, the two-compartment step in Rust's default Euler with an `_rk4` twin
+  ([ADR 005](docs/adr/005-port-api-divergences.md) row 2), plasma_concentration, and the JSON codecs of
+  TwoCompartmentState and TwoCompartmentParams. 2,893 golden rows checked by two models and replayed on three targets;
+  the step's local order against the exact biexponential solution
+  ([ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)): Euler 1.89–1.99, RK4 4.95–4.99.
+  pharmacokinetics.rs's 29 tests, integration.rs's 2 and validation.rs's 2. The test-only
+  `tests/parity_systems.cyr` is gone: every right-hand side the RK4 rows use is now its module's.
 
 ### Fixed
 
 - CI's "generated sources current" step diffed 2 of the generated data files (`src/constants.cyr`,
-  `src/genetics_data.cyr`); it now diffs all 6, so a stale `src/growth_data.cyr`, `biofilm_data.cyr`,
-  `taxonomy_data.cyr` or `metabolism_data.cyr` fails CI.
+  `src/genetics_data.cyr`); it now diffs every one (8 at M5 part 2), so a stale `src/growth_data.cyr`,
+  `biofilm_data.cyr`, `taxonomy_data.cyr`, `metabolism_data.cyr`, `epidemiology_data.cyr` or
+  `pharmacokinetics_data.cyr` fails CI.
 
 ### Performance
 

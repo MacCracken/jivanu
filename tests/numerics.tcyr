@@ -19,7 +19,6 @@ include "src/growth_data.cyr"
 include "src/growth.cyr"
 include "src/epidemiology_data.cyr"
 include "src/epidemiology.cyr"
-include "tests/parity_systems.cyr"
 
 # A sentinel word.
 fn guard_word(): i64 {

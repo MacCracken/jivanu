@@ -1,0 +1,19 @@
+# jivanu — pharmacokinetics data: pharmacokinetics.rs's structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/pharmacokinetics.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_pharmacokinetics.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/pharmacokinetics.tsv).
+
+# pharmacokinetics::TwoCompartmentState's field names, NUL-separated in declaration order: central, peripheral.
+var _JVN_TWO_COMPARTMENT_STATE_FIELDS: u8[19] = {
+    99, 101, 110, 116, 114, 97, 108, 0,  # central
+    112, 101, 114, 105, 112, 104, 101, 114, 97, 108, 0,  # peripheral
+};
+
+# pharmacokinetics::TwoCompartmentParams's field names, NUL-separated in declaration order: v_c, k_e, k_12, k_21.
+var _JVN_TWO_COMPARTMENT_PARAMS_FIELDS: u8[18] = {
+    118, 95, 99, 0,  # v_c
+    107, 95, 101, 0,  # k_e
+    107, 95, 49, 50, 0,  # k_12
+    107, 95, 50, 49, 0,  # k_21
+};

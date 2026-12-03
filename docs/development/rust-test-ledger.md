@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 281 ported; 57 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 314 ported; 24 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -19,14 +19,14 @@
 | `src/growth.rs` | 64 | 64 | 0 | — |
 | `src/lp.rs` | 7 | 7 | 0 | — |
 | `src/metabolism.rs` | 52 | 52 | 0 | — |
-| `src/pharmacokinetics.rs` | 29 | 0 | 0 | 29 (M5) |
+| `src/pharmacokinetics.rs` | 29 | 29 | 0 | — |
 | `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
-| `tests/integration.rs` | 22 | 18 | 0 | 4 (M5) |
-| `tests/validation.rs` | 18 | 14 | 0 | 3 (M5), 1 (M7) |
-| **Total** | **393** | **281** | **0** | |
+| `tests/integration.rs` | 22 | 20 | 0 | 2 (M5) |
+| `tests/validation.rs` | 18 | 16 | 0 | 1 (M5), 1 (M7) |
+| **Total** | **393** | **314** | **0** | |
 
 ## Where each is ported
 
@@ -260,6 +260,35 @@
 | `src/metabolism.rs` `test_total_aerobic_atp` | `tests/metabolism.tcyr` `test_total_aerobic_atp` |
 | `src/metabolism.rs` `test_uncompetitive_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_uncompetitive_inhibition_reduces_rate` |
 | `src/metabolism.rs` `test_uncompetitive_inhibition_zero_inhibitor` | `tests/metabolism.tcyr` `test_uncompetitive_inhibition_zero_inhibitor` |
+| `src/pharmacokinetics.rs` `test_auc_iv_bolus_analytical` | `tests/pharmacokinetics.tcyr` `test_auc_iv_bolus_analytical` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_multipoint` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_multipoint` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_non_monotonic` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_non_monotonic` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_rectangle` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_rectangle` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_rejects_non_finite` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_rejects_non_finite` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_too_few_points` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_too_few_points` |
+| `src/pharmacokinetics.rs` `test_auc_trapezoidal_triangle` | `tests/pharmacokinetics.tcyr` `test_auc_trapezoidal_triangle` |
+| `src/pharmacokinetics.rs` `test_elimination_rate` | `tests/pharmacokinetics.tcyr` `test_elimination_rate` |
+| `src/pharmacokinetics.rs` `test_half_life` | `tests/pharmacokinetics.tcyr` `test_half_life` |
+| `src/pharmacokinetics.rs` `test_half_life_elimination_rate_roundtrip` | `tests/pharmacokinetics.tcyr` `test_half_life_elimination_rate_roundtrip` |
+| `src/pharmacokinetics.rs` `test_iv_bolus_at_half_life` | `tests/pharmacokinetics.tcyr` `test_iv_bolus_at_half_life` |
+| `src/pharmacokinetics.rs` `test_iv_bolus_at_t0` | `tests/pharmacokinetics.tcyr` `test_iv_bolus_at_t0` |
+| `src/pharmacokinetics.rs` `test_iv_bolus_decay` | `tests/pharmacokinetics.tcyr` `test_iv_bolus_decay` |
+| `src/pharmacokinetics.rs` `test_oral_cmax` | `tests/pharmacokinetics.tcyr` `test_oral_cmax` |
+| `src/pharmacokinetics.rs` `test_oral_concentration_at_t0` | `tests/pharmacokinetics.tcyr` `test_oral_concentration_at_t0` |
+| `src/pharmacokinetics.rs` `test_oral_concentration_equal_rates_limit` | `tests/pharmacokinetics.tcyr` `test_oral_concentration_equal_rates_limit` |
+| `src/pharmacokinetics.rs` `test_oral_concentration_flip_flop_long_time_finite` | `tests/pharmacokinetics.tcyr` `test_oral_concentration_flip_flop_long_time_finite` |
+| `src/pharmacokinetics.rs` `test_oral_concentration_matches_bateman` | `tests/pharmacokinetics.tcyr` `test_oral_concentration_matches_bateman` |
+| `src/pharmacokinetics.rs` `test_oral_concentration_rises_then_falls` | `tests/pharmacokinetics.tcyr` `test_oral_concentration_rises_then_falls` |
+| `src/pharmacokinetics.rs` `test_oral_tmax` | `tests/pharmacokinetics.tcyr` `test_oral_tmax` |
+| `src/pharmacokinetics.rs` `test_oral_tmax_continuous_near_equal_rates` | `tests/pharmacokinetics.tcyr` `test_oral_tmax_continuous_near_equal_rates` |
+| `src/pharmacokinetics.rs` `test_oral_tmax_equal_rates_limit` | `tests/pharmacokinetics.tcyr` `test_oral_tmax_equal_rates_limit` |
+| `src/pharmacokinetics.rs` `test_plasma_concentration` | `tests/pharmacokinetics.tcyr` `test_plasma_concentration` |
+| `src/pharmacokinetics.rs` `test_plasma_concentration_invalid_vc` | `tests/pharmacokinetics.tcyr` `test_plasma_concentration_invalid_vc` |
+| `src/pharmacokinetics.rs` `test_two_compartment_mass_decreases` | `tests/pharmacokinetics.tcyr` `test_two_compartment_mass_decreases` |
+| `src/pharmacokinetics.rs` `test_two_compartment_no_transfer` | `tests/pharmacokinetics.tcyr` `test_two_compartment_no_transfer` |
+| `src/pharmacokinetics.rs` `test_two_compartment_params_serde_roundtrip` | `tests/pharmacokinetics.tcyr` `test_two_compartment_params_serde_roundtrip` |
+| `src/pharmacokinetics.rs` `test_two_compartment_state_serde_roundtrip` | `tests/pharmacokinetics.tcyr` `test_two_compartment_state_serde_roundtrip` |
+| `src/pharmacokinetics.rs` `test_two_compartment_step_elimination` | `tests/pharmacokinetics.tcyr` `test_two_compartment_step_elimination` |
 | `src/rng.rs` `test_ln_factorial_matches_direct_sum` | `tests/rng.tcyr` `test_ln_factorial_matches_direct_sum` |
 | `src/rng.rs` `test_matches_original_inline_generator` | `tests/rng.tcyr` `test_matches_original_inline_generator` |
 | `src/rng.rs` `test_poisson_large_lambda_not_capped` | `tests/rng.tcyr` `test_poisson_large_lambda_not_capped` |
@@ -291,9 +320,11 @@
 | `tests/integration.rs` `test_hardy_weinberg_p06` | `tests/genetics.tcyr` `test_integration_hardy_weinberg_p06` |
 | `tests/integration.rs` `test_herd_immunity_60_percent` | `tests/epidemiology.tcyr` `test_integration_herd_immunity_60_percent` |
 | `tests/integration.rs` `test_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_integration_inhibition_reduces_rate` |
+| `tests/integration.rs` `test_iv_bolus_halves_at_half_life` | `tests/pharmacokinetics.tcyr` `test_integration_iv_bolus_halves_at_half_life` |
 | `tests/integration.rs` `test_metabolic_network_steady_state` | `tests/metabolism.tcyr` `test_integration_metabolic_network_steady_state` |
 | `tests/integration.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_integration_michaelis_menten_at_km` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
+| `tests/integration.rs` `test_oral_cmax_less_than_iv_c0` | `tests/pharmacokinetics.tcyr` `test_integration_oral_cmax_less_than_iv_c0` |
 | `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
 | `tests/integration.rs` `test_r_naught_2_5` | `tests/epidemiology.tcyr` `test_integration_r_naught_2_5` |
 | `tests/integration.rs` `test_reverse_complement_involution` | `tests/genetics.tcyr` `test_integration_reverse_complement_involution` |
@@ -305,6 +336,8 @@
 | `tests/validation.rs` `validate_covid_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_covid_herd_immunity` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
 | `tests/validation.rs` `validate_ecoli_gc_range` | `tests/genetics.tcyr` `test_validate_ecoli_gc_range` |
+| `tests/validation.rs` `validate_gentamicin_pk` | `tests/pharmacokinetics.tcyr` `test_validate_gentamicin_pk` |
+| `tests/validation.rs` `validate_half_life_identity` | `tests/pharmacokinetics.tcyr` `test_validate_half_life_identity` |
 | `tests/validation.rs` `validate_kyte_doolittle_extremes` | `tests/genetics.tcyr` `test_validate_kyte_doolittle_extremes` |
 | `tests/validation.rs` `validate_measles_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_measles_herd_immunity` |
 | `tests/validation.rs` `validate_michaelis_menten_identity` | `tests/metabolism.tcyr` `test_validate_michaelis_menten_identity` |

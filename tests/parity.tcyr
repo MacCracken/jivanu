@@ -44,7 +44,8 @@ include "src/metabolism.cyr"
 include "src/genetics.cyr"
 include "src/epidemiology_data.cyr"
 include "src/epidemiology.cyr"
-include "tests/parity_systems.cyr"
+include "src/pharmacokinetics_data.cyr"
+include "src/pharmacokinetics.cyr"
 include "tests/parity_core.cyr"
 
 # The Rust variant name of a JVN_ERR_* code (src/error.cyr).
@@ -1686,6 +1687,122 @@ fn _par_epi_json(fp, fl): i64 {
     return _par_epi_got(tr, vr, &w, n);
 }
 
+# ── pharmacokinetics (M5 part 2) ────────────────────────────────────────────────────────────────────────────────────
+
+# The pharmacokinetics rows: the closed forms, the AUC, the two-compartment step on both integrators, the JSON.
+fn _par_pharmacokinetics(fp, fl): i64 {
+    if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_pk_json(fp, fl); }
+    if (_par_eq(fp, fl, "pharmacokinetics::auc_trapezoidal") == 1) {
+        var nt = _par_in(0);
+        var ts = alloc(nt * 8 + 8);
+        _par_in_f64s(0, ts);
+        var nc = _par_in(1 + nt);
+        var cs = alloc(nc * 8 + 8);
+        _par_in_f64s(1 + nt, cs);
+        var tu, vu = jvn_auc_trapezoidal(ts, nt, cs, nc);
+        return _par_got_result_f(tu, vu);
+    }
+    var a: f64[7];
+    var j = 0;
+    while (j < 7) {
+        store64(&a + j * 8, _par_in(j));
+        j = j + 1;
+    }
+    if (_par_starts(fp, fl, "pharmacokinetics::two_compartment_step") == 1) {
+        var out: f64[2];
+        var tt = 0;
+        var vt = 0;
+        if (load8(fp + fl - 1) == 93) {
+            var t1, v1 = jvn_two_compartment_step_rk4(&a, &a + 16, a[6], &out);
+            tt = t1;
+            vt = v1;
+        } else {
+            var t2, v2 = jvn_two_compartment_step(&a, &a + 16, a[6], &out);
+            tt = t2;
+            vt = v2;
+        }
+        return _par_epi_got(tt, vt, &out, 2);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::half_life") == 1) {
+        var th, vh = jvn_half_life(a[0]);
+        return _par_got_result_f(th, vh);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::elimination_rate") == 1) {
+        var te, ve = jvn_elimination_rate(a[0]);
+        return _par_got_result_f(te, ve);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::auc_iv_bolus") == 1) {
+        var ta, va = jvn_auc_iv_bolus(a[0], a[1], a[2]);
+        return _par_got_result_f(ta, va);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::iv_bolus_concentration") == 1) {
+        var ti, vi = jvn_iv_bolus_concentration(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(ti, vi);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::oral_concentration") == 1) {
+        var to, vo = jvn_oral_concentration(a[0], a[1], a[2], a[3], a[4], a[5]);
+        return _par_got_result_f(to, vo);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::oral_tmax") == 1) {
+        var tm, vm = jvn_oral_tmax(a[0], a[1]);
+        return _par_got_result_f(tm, vm);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::oral_cmax") == 1) {
+        var tc, vc = jvn_oral_cmax(a[0], a[1], a[2], a[3], a[4]);
+        return _par_got_result_f(tc, vc);
+    }
+    if (_par_eq(fp, fl, "pharmacokinetics::plasma_concentration") == 1) {
+        var tp, vp = jvn_plasma_concentration(&a, a[2]);
+        return _par_got_result_f(tp, vp);
+    }
+    return 0;
+}
+
+# The two structs' JSON rows.
+fn _par_pk_json(fp, fl): i64 {
+    var state = _par_eq(fp, fl, "serde_json::to_string<TwoCompartmentState>");
+    state = state | _par_eq(fp, fl, "serde_json::from_slice<TwoCompartmentState>");
+    var params = _par_eq(fp, fl, "serde_json::to_string<TwoCompartmentParams>");
+    params = params | _par_eq(fp, fl, "serde_json::from_slice<TwoCompartmentParams>");
+    if (state == 0 && params == 0) { return 0; }
+    var n = 4;
+    if (state == 1) { n = 2; }
+    var w: f64[4];
+    if (_par_starts(fp, fl, "serde_json::to_string<") == 1) {
+        var j = 0;
+        while (j < n) {
+            store64(&w + j * 8, _par_in(j));
+            j = j + 1;
+        }
+        var sb = str_builder_new();
+        var tw = 0;
+        if (state == 1) {
+            var a0, b0 = jvn_two_compartment_state_to_json(sb, &w);
+            tw = a0;
+        } else {
+            var a1, b1 = jvn_two_compartment_params_to_json(sb, &w);
+            tw = a1;
+        }
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var tr = 0;
+    var vr = 0;
+    if (state == 1) {
+        var c0, d0 = jvn_two_compartment_state_from_json(bp, _par_bytes_n, &w);
+        tr = c0;
+        vr = d0;
+    } else {
+        var c1, d1 = jvn_two_compartment_params_from_json(bp, _par_bytes_n, &w);
+        tr = c1;
+        vr = d1;
+    }
+    return _par_epi_got(tr, vr, &w, n);
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -2037,7 +2154,18 @@ fn _par_rng(fp, fl): i64 {
 
 # ── numerics ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The numerics rows: hisab 1.4.0's RK4 (final state, or every point) on test-side right-hand sides.
+# The right-hand side of numerics system k (1 … 5), each its module's (tests/parity_systems.cyr held them until their
+# modules ported; it went away at M5 part 2), or 0.
+fn _par_rhs(k): i64 {
+    if (k == 1) { return &_jvn_epi_rhs_sir; }
+    if (k == 2) { return &_jvn_epi_rhs_seir; }
+    if (k == 3) { return &_jvn_epi_rhs_sirs; }
+    if (k == 4) { return &_jvn_growth_rhs_competition; }
+    if (k == 5) { return &_jvn_pk_rhs_two_compartment; }
+    return 0;
+}
+
+# The numerics rows: hisab 1.4.0's RK4 (final state, or every point) on jivanu's right-hand sides.
 fn _par_numerics(fp, fl): i64 {
     var traj = _par_eq(fp, fl, "hisab::num::rk4_trajectory");
     if (traj == 0 && _par_eq(fp, fl, "hisab::num::rk4") == 0) { return 0; }
@@ -2151,6 +2279,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "metabolism") == 1) { return _par_metabolism(fp, fl); }
     if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
     if (_par_eq(mp, ml, "epidemiology") == 1) { return _par_epidemiology(fp, fl); }
+    if (_par_eq(mp, ml, "pharmacokinetics") == 1) { return _par_pharmacokinetics(fp, fl); }
     return 0;
 }
 

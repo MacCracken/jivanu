@@ -1,8 +1,8 @@
 # jivanu — taxonomy data: taxonomy.rs's enums with their serde names, MicrobialProfile's field names
 #
 # GENERATED from jivanu 1.1.0's source (rust-old/src/taxonomy.rs, the functional spec, read as text) by
-# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the source),
-# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
+# scripts/oracle/gen.py (emit/m_taxonomy.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/taxonomy.tsv).
 #
 # Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
 # explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as

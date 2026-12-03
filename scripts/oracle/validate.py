@@ -94,7 +94,13 @@ CLASS.update({f"epidemiology::{fn}{sfx}": "B" for fn in ("sir_step", "seir_step"
 CLASS.update({f"epidemiology::{fn}": "B" for fn in ("r_naught", "herd_immunity_threshold", "case_fatality_rate",
                                                      "effective_r", "critical_vaccination_coverage")})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
-              for ty in ("SirState", "SeirState", "SeirParams", "SirsState", "SirsParams")})
+              for ty in ("SirState", "SeirState", "SeirParams", "SirsState", "SirsParams", "TwoCompartmentState",
+                         "TwoCompartmentParams")})
+CLASS.update({f"pharmacokinetics::{fn}": "B" for fn in ("half_life", "elimination_rate", "auc_iv_bolus", "auc_trapezoidal",
+                                                         "plasma_concentration", "two_compartment_step",
+                                                         "two_compartment_step[hisab]")})
+CLASS.update({f"pharmacokinetics::{fn}": "C" for fn in ("iv_bolus_concentration", "oral_concentration", "oral_tmax",
+                                                         "oral_cmax")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -2372,30 +2378,14 @@ def _ep_orders(finals, problems):
 
 def check_epidemiology(root, rows):
     structs = module_structs(root, "epidemiology")
-    notes = {}
-    for line in (root / "tests" / "golden" / "epidemiology.tsv").read_text(encoding="utf-8").split("\n"):
-        c = line.split("\t")
-        if len(c) == 5:
-            notes[(c[0], c[2])] = c[4]
+    notes = _golden_notes(root, "epidemiology")
     finals, problems = {}, {}
     bad = 0
     for fn, cls, ins, outs in rows:
         name = fn.split("::", 1)[1] if fn.startswith("epidemiology::") else None
         try:
             if fn.startswith("serde_json::"):
-                ty = fn[fn.index("<") + 1:-1]
-                fields = [(f, "f64") for f, _ in structs[ty]]
-                if fn.startswith("serde_json::to_string"):
-                    parts = [check_json.text_str(f.encode()) + b":" + check_json.text_f64(tok_f(x)).encode()
-                             for (f, _), x in zip(fields, ins)]
-                    ok = len(ins) == len(fields) and outs == ["s:" + g.pct_bytes(b"{" + b",".join(parts) + b"}")]
-                else:
-                    doc = check_json.unpct(ins[0][2:])
-                    serde = check_json.read_struct(fields, doc, False)
-                    port = check_json.read_struct(fields, doc, True)
-                    m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
-                    ok = outs == serde and ((m is None) if port == serde else (
-                        m is not None and m.group(1) == "ADR 007 reader limit" and m.group(2).split(" ") == port))
+                ok = _f64_struct_json(fn, ins, outs, structs, notes)
             elif name == "case_fatality_rate":
                 d, c_ = tok_i(ins[0]), tok_i(ins[1])
                 if c_ == 0 or d > c_:
@@ -2439,6 +2429,203 @@ def check_epidemiology(root, rows):
             bad += 1
             print(f"  epidemiology_data.cyr: {var}")
     return bad + _ep_orders(finals, problems)
+
+
+def _f64_struct_json(fn, ins, outs, structs, notes):
+    """A serde_json row of a struct of f64 fields (epidemiology's, pharmacokinetics'): the text from check_json's printer,
+    or serde's reading and the port's, an ADR 007 note exactly where they differ. Extracted at its second user, after
+    growth's own (which also has u64 fields)."""
+    ty = fn[fn.index("<") + 1:-1]
+    fields = [(f, "f64") for f, _ in structs[ty]]
+    if fn.startswith("serde_json::to_string"):
+        parts = [check_json.text_str(f.encode()) + b":" + check_json.text_f64(tok_f(x)).encode()
+                 for (f, _), x in zip(fields, ins)]
+        return len(ins) == len(fields) and outs == ["s:" + g.pct_bytes(b"{" + b",".join(parts) + b"}")]
+    doc = check_json.unpct(ins[0][2:])
+    serde = check_json.read_struct(fields, doc, False)
+    port = check_json.read_struct(fields, doc, True)
+    m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
+    return outs == serde and ((m is None) if port == serde else (
+        m is not None and m.group(1) == "ADR 007 reader limit" and m.group(2).split(" ") == port))
+
+
+def _golden_notes(root, module):
+    """{(fn, inputs wire): note} of a golden file."""
+    notes = {}
+    for line in (root / "tests" / "golden" / f"{module}.tsv").read_text(encoding="utf-8").split("\n"):
+        c = line.split("\t")
+        if len(c) == 5:
+            notes[(c[0], c[2])] = c[4]
+    return notes
+
+
+# ── pharmacokinetics (M5 part 2): pharmacokinetics.rs a second time, and the two-compartment step's local order ──
+#
+# The closed forms with exact rationals and the decimal model's exp, expm1, ln and ln_1p (cr_*), min and max by the
+# bit rules; the trapezoid sum folded from +0.0; the two-compartment step's Euler with exact rationals and its RK4 twin
+# on this file's _rk4_points. Then the convergence family: one state stepped once at dt = 1/2 … 1/32, each step against
+# the exact solution exp(A·dt)·y0 of the linear system (its two real eigenvalues, Sylvester's formula, decimal at 50
+# digits): the local error of one step falls as dt² for Euler and dt⁵ for RK4.
+
+_PK_LN2 = fbits(0x3FE62E42FEFA39EF)
+
+
+def _pk_eval(fn, a):
+    if fn in ("half_life", "elimination_rate"):
+        _pos(a[0])
+        return x_div(_PK_LN2, a[0])
+    if fn == "auc_iv_bolus":
+        _pos(a[0], a[1], a[2])
+        return x_div(a[0], x_mul(a[1], a[2]))
+    if fn == "iv_bolus_concentration":
+        _pos(a[0], a[1], a[2])
+        _nonneg(a[3])
+        return x_mul(x_div(a[0], a[1]), cr_exp(x_mul(x_neg(a[2]), a[3])))
+    if fn == "oral_tmax":
+        k_a, k_e = a
+        _pos(k_a, k_e)
+        diff = x_sub(k_a, k_e)
+        if diff == 0.0:
+            return x_div(1.0, k_e)
+        ratio = x_div(diff, k_e)
+        if fbits(tobits(ratio) & ~SIGN & M64) < 0.5:
+            return x_div(cr_log1p(ratio), diff)
+        return x_div(cr_ln(x_div(k_a, k_e)), diff)
+    if fn in ("oral_concentration", "oral_cmax"):
+        if fn == "oral_cmax":
+            a = list(a) + [_pk_eval("oral_tmax", a[3:5])]
+        dose, f, v_d, k_a, k_e, t = a
+        _pos(dose, f)
+        if f > 1.0:
+            raise _Refused("ComputationError")
+        _pos(v_d, k_a, k_e)
+        _nonneg(t)
+        k_min = fbits(min_rust(tobits(k_a), tobits(k_e)))
+        gap = fbits(tobits(x_sub(k_a, k_e)) & ~SIGN & M64)
+        x = x_mul(gap, t)
+        if gap == 0.0:
+            shape = t
+        elif x < 1.0:
+            shape = x_div(x_neg(cr_expm1(x_neg(x))), gap)
+        else:
+            shape = x_div(x_sub(1.0, cr_exp(x_neg(x))), gap)
+        lead = x_div(x_mul(x_mul(f, dose), k_a), v_d)
+        return x_mul(x_mul(lead, cr_exp(x_mul(x_neg(k_min), t))), shape)
+    if fn == "plasma_concentration":
+        _pos(a[2])
+        return x_div(a[0], a[2])
+    raise KeyError(fn)
+
+
+def _pk_auc(ins):
+    n = tok_v(ins[0])
+    ts = [fbits(tok_f(x)) for x in ins[1:1 + n]]
+    m_ = tok_v(ins[1 + n])
+    cs = [fbits(tok_f(x)) for x in ins[2 + n:2 + n + m_]]
+    if n != m_ or n < 2:
+        raise _Refused("ComputationError")
+    for t_, c in zip(ts, cs):
+        _fin(t_)
+        _nonneg(c)
+    auc = 0.0
+    for k in range(n - 1):
+        dt = x_sub(ts[k + 1], ts[k])
+        if dt < 0.0:
+            raise _Refused("ComputationError")
+        auc = x_add(auc, x_mul(x_mul(0.5, x_add(cs[k], cs[k + 1])), dt))
+    return auc
+
+
+def _pk_two(a, rk4):
+    c, p_, v_c, k_e, k12, k21, dt = a
+    _nonneg(c, p_)
+    _pos(v_c, k_e)
+    _nonneg(k12, k21)
+    _pos(dt)
+    if rk4:
+        return [_ep_max0(x) for x in _rk4_points(5, (k_e, k12, k21), 0.0, [c, p_], dt, 1)[-1][1]]
+    dac = x_add(x_mul(x_neg(x_add(k_e, k12)), c), x_mul(k21, p_))
+    dap = x_sub(x_mul(k12, c), x_mul(k21, p_))
+    return [_ep_max0(x_add(c, x_mul(dac, dt))), _ep_max0(x_add(p_, x_mul(dap, dt)))]
+
+
+def _pk_exact(y0, k_e, k12, k21, h):
+    """exp(A·h)·y0 for A = [[−(k_e + k12), k21], [k12, −k21]], by Sylvester's formula on its two real eigenvalues."""
+    with localcontext() as c:
+        c.prec = 50
+        a11, a12, a21, a22 = -(Decimal(k_e) + Decimal(k12)), Decimal(k21), Decimal(k12), -Decimal(k21)
+        tr, det = a11 + a22, a11 * a22 - a12 * a21
+        root = (tr * tr - 4 * det).sqrt()
+        l1, l2 = (tr + root) / 2, (tr - root) / 2
+        e1, e2 = (l1 * Decimal(h)).exp(), (l2 * Decimal(h)).exp()
+        y = [Decimal(v) for v in y0]
+        m1 = [[a11 - l2, a12], [a21, a22 - l2]]          # (A − λ2) e^{λ1 h} − (A − λ1) e^{λ2 h}, over λ1 − λ2
+        m2 = [[a11 - l1, a12], [a21, a22 - l1]]
+        return [((m1[i][0] * y[0] + m1[i][1] * y[1]) * e1 - (m2[i][0] * y[0] + m2[i][1] * y[1]) * e2) / (l1 - l2)
+                for i in range(2)]
+
+
+PK_LOCAL_ORDER = {"Euler": (1.8, 2.2), "RK4": (4.6, 5.4)}
+
+
+def _pk_orders(steps):
+    """steps: {integrator: {dt: (inputs, outputs)}}. The local order of each integrator against the exact solution."""
+    bad = 0 if set(steps) == {"Euler", "RK4"} else 1
+    for integ in ("Euler", "RK4"):
+        got = steps.get(integ, {})
+        dts = sorted(got, reverse=True)
+        errs = []
+        for dt in dts:
+            a, out = got[dt]
+            exact = _pk_exact(a[:2], a[3], a[4], a[5], dt)
+            errs.append(max(abs(Decimal(x) - e) for x, e in zip(out, exact)))
+        orders = [math.log2(float(x / y)) for x, y in zip(errs, errs[1:])]
+        lo, hi = PK_LOCAL_ORDER[integ]
+        ok = len(dts) == 5 and all(lo <= o <= hi for o in orders[1:])
+        if not ok:
+            bad += 1
+        print(f"  pharmacokinetics: two-compartment {integ}: one-step errors at dt {dts[0]}…{dts[-1]} "
+              f"{float(errs[0]):.2e} … {float(errs[-1]):.2e}, local orders {', '.join(f'{o:.3f}' for o in orders)} "
+              f"(bound {lo}–{hi} past the first){'' if ok else ' — FAILED'}")
+    return bad
+
+
+def check_pharmacokinetics(root, rows):
+    structs = module_structs(root, "pharmacokinetics")
+    notes = _golden_notes(root, "pharmacokinetics")
+    conv = {}
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        name = fn.split("::", 1)[1] if fn.startswith("pharmacokinetics::") else None
+        try:
+            if fn.startswith("serde_json::"):
+                ok = _f64_struct_json(fn, ins, outs, structs, notes)
+            elif name == "auc_trapezoidal":
+                ok = len(outs) == 1 and same_f(outs[0], _pk_auc(ins))
+            elif name.startswith("two_compartment_step"):
+                a = [fbits(tok_f(x)) for x in ins]
+                rk4 = name.endswith("[hisab]")
+                want = _pk_two(a, rk4)
+                ok = len(outs) == 2 and all(same_f(o, w) for o, w in zip(outs, want))
+                if ok and "convergence" in notes.get((fn, " ".join(ins)), ""):
+                    conv.setdefault("RK4" if rk4 else "Euler", {})[a[-1]] = (a, want)
+            else:
+                ok = len(outs) == 1 and same_f(outs[0], _pk_eval(name, [fbits(tok_f(x)) for x in ins]))
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED pharmacokinetics: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    d = cyr_items(root / "src" / "pharmacokinetics_data.cyr")
+    for struct, fields in structs.items():
+        var = "_JVN_" + "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(struct)) + \
+            "_FIELDS"
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in fields]:
+            bad += 1
+            print(f"  pharmacokinetics_data.cyr: {var}")
+    return bad + _pk_orders(conv)
 
 
 def check_metabolism(root, rows):
@@ -2582,6 +2769,8 @@ def main(argv):
             bad += check_genetics(root, rows)
         if name == "epidemiology":
             bad += check_epidemiology(root, rows)
+        if name == "pharmacokinetics":
+            bad += check_pharmacokinetics(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

@@ -30,10 +30,10 @@ from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 
 # The modules whose milestone has come.
-PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology"]
+PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology", "pharmacokinetics"]
 # The rest, with their milestone (port plan §3.1).
 SCHEDULED = {
-    "pharmacokinetics": "M5", "resistance": "M5",
+    "resistance": "M5",
     "stochastic": "M6",
     "bridge": "M7",
 }
@@ -67,6 +67,8 @@ TYPES = {
     "SeirParams": ("JvnSeirParams", "seir_params"),
     "SirsState": ("JvnSirsState", "sirs_state"),
     "SirsParams": ("JvnSirsParams", "sirs_params"),
+    "TwoCompartmentState": ("JvnTwoCompartmentState", "two_compartment_state"),
+    "TwoCompartmentParams": ("JvnTwoCompartmentParams", "two_compartment_params"),
 }
 # Rust item -> the Cyrius names that carry it, where the rules give none.
 MAPPED = {

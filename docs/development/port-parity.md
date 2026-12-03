@@ -468,3 +468,22 @@ CLAUDE.md's f64 rules stand as written.
 - **Tests:** all 31 of epidemiology.rs's tests (each step and trajectory test on both twins, with the build's own
   tolerance where Rust has two), integration.rs's 3, validation.rs's 4, and the contracts; 69 assertions. The ledger:
   281 of 393; epidemiology PORTED, surface parity 25 of 25. The fuzz harness reads the five structs.
+
+### 8b. Part 2: pharmacokinetics (2026-12-02)
+
+- `src/pharmacokinetics.cyr`: half-life and the elimination rate, the IV bolus, the oral Bateman form (its
+  `x < 1` switch to `exp_m1` and the `k_a = k_e` limit `t`), oral Tmax (`ln_1p` when `|ratio| < 0.5`, the `1/k_e`
+  limit at `k_a = k_e`) and Cmax, the trapezoidal AUC and the IV bolus AUC; the two-compartment step in Rust's
+  default Euler and its `_rk4` twin (ADR 005 row 2), plasma_concentration, the two structs and their codecs. The
+  last right-hand side moved into `src/`, so `tests/parity_systems.cyr` is gone: `tests/parity.tcyr` keeps the
+  five-system dispatch the numerics rows use, now over the modules' own functions.
+- **Golden rows:** `pharmacokinetics.tsv`, 2,893 (B 1,672, C 1,178, A 43): the closed forms over seeded points,
+  every special value and both sides of each switch; the step on both integrators; the structs' JSON.
+- **Model 2:** exact rationals and the decimal exp, exp_m1, ln and ln_1p, validate.py's own Euler and RK4; 11 of
+  11 planted mutations caught. **Replay: every row on the first run.**
+- **Accuracy (ADR 006):** pharmacokinetics.rs has a step and no trajectory, so the reference is one step from
+  (500, 0) at dt = 1/2 … 1/32 against the exact biexponential (Sylvester's formula in `decimal`, 50 digits):
+  the local order, Euler 1.89–1.99 and RK4 4.95–4.99, within the fixed bounds [1.8, 2.2] and [4.6, 5.4].
+- **Tests:** all 29 of pharmacokinetics.rs's tests (the step's on both twins), integration.rs's 2, validation.rs's
+  2, and the contracts; 44 assertions. The ledger: 314 of 393; pharmacokinetics PORTED, surface parity 16 of 16.
+  The fuzz harness reads the two structs.

@@ -13,19 +13,25 @@ def snake(name):
     return "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(name)).upper()
 
 
-def header(module, what, emitter):
-    return [
+def header(module, what, emitter, enums=True):
+    """The data file's header; the enum paragraph only where the file has enums."""
+    out = [
         f"# jivanu — {module} data: {what}",
         "#",
         f"# GENERATED from jivanu 1.1.0's source (rust-old/src/{module}.rs, the functional spec, read as text) by",
-        f"# scripts/oracle/gen.py (emit/{emitter}). Do not edit. Checked by validate.py (every name against the source),",
-        f"# probe_tables.py (every cell, compiled) and the parity harness (tests/golden/{module}.tsv).",
-        "#",
-        "# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,",
-        "# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as",
-        "# a NUL-terminated blob with u16 offsets (for the JSON codecs).",
-        "",
+        f"# scripts/oracle/gen.py (emit/{emitter}). Do not edit. Checked by validate.py (every name against the",
+        f"# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/{module}.tsv).",
     ]
+    if enums:
+        out += [
+            "#",
+            "# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration "
+            "order,",
+            "# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names "
+            "as",
+            "# a NUL-terminated blob with u16 offsets (for the JSON codecs).",
+        ]
+    return out + [""]
 
 
 def blob(var, names, label):

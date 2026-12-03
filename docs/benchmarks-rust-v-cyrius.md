@@ -31,10 +31,13 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | epidemiology/sir_step (RK4) | 95.20 ns | 300 ns | 3.2× | M5 part 1 |
 | epidemiology/sirs_step (RK4) | 104.49 ns | 457 ns | 4.4× | M5 part 1 |
 | epidemiology/sir_trajectory_1000 (RK4) | 52.35 µs | 233 µs | 4.5× | M5 part 1 |
+| pharmacokinetics/iv_bolus | 9.55 ns | 68 ns | 7.1× | M5 part 2 |
+| pharmacokinetics/oral_concentration | 18.83 ns | 138 ns | 7.3× | M5 part 2 |
+| pharmacokinetics/oral_tmax | 8.49 ns | 76 ns | 9.0× | M5 part 2 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 17 join with their modules: genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. The other 7 join with their modules: resistance at M5 part 3; stochastic at M6; bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -118,3 +121,14 @@ sir_trajectory_1000 57 µs**.
   side has twice SIR's operations, hence 457 ns against 300.
 - **The trajectory** runs 233 ns a step against the single step's 300: the work buffer is zeroed and the context set
   once per run, not per step. Its 1,001 states go into one reused caller buffer where Rust allocates a Vec per call.
+
+## M5 part 2 (2026-12-02): pharmacokinetics
+
+Four runs (three alone and the gates' run; the table's median, each within 3 ns).
+- **The correctly rounded primitives are the cost** (ADR 006), as for growth's exponential_growth (part 1a): at the
+  benches' inputs iv_bolus is four validations and one `exp` (68 ns against exponential_growth's 63);
+  oral_concentration takes the `x ≥ 1` branch (x = 2.7), so two `exp`s (138 ns); oral_tmax's ratio is 7, so the
+  `ln(k_a/k_e)` branch, one `ln` (76 ns; ln alone measured 61 ns at M2 part 1b). Rust's glibc `exp` and `ln` (not
+  correctly rounded) take a few ns each: the accuracy reference's cost, kept.
+- **What remains** is the validations and the value-form Result, about 10–15 ns a call, as for the other closed
+  forms.
