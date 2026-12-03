@@ -8,21 +8,52 @@ import math
 from pathlib import Path
 
 import mpfr
+import spec
 
-SRC = (Path(__file__).resolve().parents[2] / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-for _expr in ("state: seed.wrapping_add(1),", "self.state = self.state.wrapping_mul(LCG_MULTIPLIER).wrapping_add(1);",
-              "(self.state >> 33) as f64 / TWO_POW_31", "if lambda < PTRS_THRESHOLD {", "let l = (-lambda).exp();",
-              "p *= self.next_f64();", "if p <= l {", "k.saturating_sub(1)", "let slam = lambda.sqrt();",
-              "let loglam = lambda.ln();", "let b = 0.931 + 2.53 * slam;", "let a = -0.059 + 0.02483 * b;",
-              "let ln_invalpha = (1.1239 + 1.1328 / (b - 3.4)).ln();", "let vr = 0.9277 - 3.6224 / (b - 2.0);",
-              "let u = self.next_f64() - 0.5;", "let v = self.next_f64();", "let us = 0.5 - u.abs();",
-              "let k = ((2.0 * a / us + b) * u + lambda + 0.43).floor();", "if us >= 0.07 && v <= vr {",
-              "if k < 0.0 || (us < 0.013 && v > us) {", "let lhs = v.ln() + ln_invalpha - (a / (us * us) + b).ln();",
-              "if lhs <= -lambda + k * loglam - ln_factorial(k) {", "if k < 20.0 {", "product *= i;",
-              "(x - 0.5) * x.ln() - x + 0.5 * (2.0 * core::f64::consts::PI).ln() + 1.0 / (12.0 * x)",
-              "- 1.0 / (360.0 * x * x2)", "+ 1.0 / (1260.0 * x * x2 * x2)", "const LCG_MULTIPLIER: u64 = 6_364_136_223_846_793_005;",
-              "const TWO_POW_31: f64 = 2_147_483_648.0;", "const PTRS_THRESHOLD: f64 = 30.0;"):
-    assert _expr in SRC, f"rng.rs changed: {_expr}"
+_EXPRS = (
+    "state: seed.wrapping_add(1),",
+    "self.state = self.state.wrapping_mul(LCG_MULTIPLIER).wrapping_add(1);",
+    "(self.state >> 33) as f64 / TWO_POW_31",
+    "if lambda < PTRS_THRESHOLD {",
+    "let l = (-lambda).exp();",
+    "p *= self.next_f64();",
+    "if p <= l {",
+    "k.saturating_sub(1)",
+    "let slam = lambda.sqrt();",
+    "let loglam = lambda.ln();",
+    "let b = 0.931 + 2.53 * slam;",
+    "let a = -0.059 + 0.02483 * b;",
+    "let ln_invalpha = (1.1239 + 1.1328 / (b - 3.4)).ln();",
+    "let vr = 0.9277 - 3.6224 / (b - 2.0);",
+    "let u = self.next_f64() - 0.5;",
+    "let v = self.next_f64();",
+    "let us = 0.5 - u.abs();",
+    "let k = ((2.0 * a / us + b) * u + lambda + 0.43).floor();",
+    "if us >= 0.07 && v <= vr {",
+    "if k < 0.0 || (us < 0.013 && v > us) {",
+    "let lhs = v.ln() + ln_invalpha - (a / (us * us) + b).ln();",
+    "if lhs <= -lambda + k * loglam - ln_factorial(k) {",
+    "if k < 20.0 {",
+    "product *= i;",
+    "(x - 0.5) * x.ln() - x + 0.5 * (2.0 * core::f64::consts::PI).ln() + 1.0 / (12.0 * x)",
+    "- 1.0 / (360.0 * x * x2)",
+    "+ 1.0 / (1260.0 * x * x2 * x2)",
+    "const LCG_MULTIPLIER: u64 = 6_364_136_223_846_793_005;",
+    "const TWO_POW_31: f64 = 2_147_483_648.0;",
+    "const PTRS_THRESHOLD: f64 = 30.0;",
+)
+
+
+@spec.fact("model_rng.rng_rs_holds_the_model")
+def _rng_rs_holds_the_model():
+    """The drift guard: every expression this model transcribes is in rng.rs's text (a spec fact: True once checked)."""
+    src = (spec.RUST / "src" / "rng.rs").read_text(encoding="utf-8")
+    for expr in _EXPRS:
+        assert expr in src, f"rng.rs changed: {expr}"
+    return True
+
+
+_rng_rs_holds_the_model()
 
 M64 = (1 << 64) - 1
 MULT = 6_364_136_223_846_793_005

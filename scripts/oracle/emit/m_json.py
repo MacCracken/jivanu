@@ -23,16 +23,23 @@ import golden as g
 import model_json as J
 import mpfr
 import rustsrc
+import spec
 
 LIMIT = "ADR 007 reader limit: the port reads "
 OWN = "ADR 005 row 11: the port reads "
 
 
-def messages():
+@spec.fact("m_json.error_messages")
+def _error_messages():
     """{variant: the Display text before `: {0}`} from error.rs's #[error] attributes."""
     code = "\n".join(rustsrc.library_lines(rustsrc.SRC / "error.rs"))
     pairs = re.findall(r'#\[error\("([^"]*): \{0\}"\)\]\s*(\w+)\(String\),', code)
-    out = {v: msg for msg, v in pairs}
+    return {v: msg for msg, v in pairs}
+
+
+def messages():
+    """error.rs's Display texts, each variant model_json knows."""
+    out = _error_messages()
     if sorted(out) != sorted(J.VARIANTS):
         raise ValueError(f"error.rs: variants {sorted(out)} differ from model_json's {J.VARIANTS}")
     return out

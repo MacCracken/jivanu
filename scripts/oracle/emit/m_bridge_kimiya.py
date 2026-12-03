@@ -21,20 +21,28 @@ import m_metabolism as MM
 import m_pharmacokinetics as MP
 import mpfr
 import rustsrc
+import spec
 from m_bridge import F, _call, _finite, _pos, Err
 from m_growth import SPECIAL, Ranges, hash_seed, nxt
 
 
 # ── kimiya 1.2.0's three functions (the spec's dependency text, read here) and the four bridges on them ──
 
-_KM = rustsrc.ROOT / "rust-old" / "spec" / "kimiya-1.2.0" / "src"
-for _f, _expr in (("kinetics.rs",
-                   "Ok(pre_exponential * (-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp())"),
-                  ("kinetics.rs", "Ok(std::f64::consts::LN_2 / rate_constant)"),
-                  ("solution.rs", "Ok(-h_molar.log10())"), ("validate.rs", "x > 0.0 && x.is_finite()")):
-    assert _expr in (_KM / _f).read_text(encoding="utf-8"), f"kimiya 1.2.0's {_f} no longer has: {_expr}"
-GAS_CONSTANT = float(re.search(r"pub const GAS_CONSTANT: f64 = ([0-9.]+);",
-                               (_KM / "element.rs").read_text(encoding="utf-8")).group(1))
+@spec.fact("m_bridge_kimiya.gas_constant")
+def _gas_constant():
+    """kimiya 1.2.0's GAS_CONSTANT, after the drift guard: the three functions' expressions this model transcribes are
+    in its text."""
+    km = spec.RUST / "spec" / "kimiya-1.2.0" / "src"
+    arrhenius = "Ok(pre_exponential * (-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp())"
+    for f, expr in (("kinetics.rs", arrhenius),
+                    ("kinetics.rs", "Ok(std::f64::consts::LN_2 / rate_constant)"),
+                    ("solution.rs", "Ok(-h_molar.log10())"), ("validate.rs", "x > 0.0 && x.is_finite()")):
+        assert expr in (km / f).read_text(encoding="utf-8"), f"kimiya 1.2.0's {f} no longer has: {expr}"
+    return float(re.search(r"pub const GAS_CONSTANT: f64 = ([0-9.]+);",
+                           (km / "element.rs").read_text(encoding="utf-8")).group(1))
+
+
+GAS_CONSTANT = _gas_constant()
 
 
 def _km_positive(x):

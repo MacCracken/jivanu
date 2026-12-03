@@ -13,28 +13,58 @@ System 6's sum is Rust's `.sum()`, a left fold from −0.0."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ODE = (ROOT / "rust-old" / "spec" / "hisab-1.4.0" / "src" / "num" / "ode.rs").read_text(encoding="utf-8")
-for _e in ("tmp[i] = y[i] + 0.5 * h * k1[i];", "f(t + 0.5 * h, tmp, k2);", "tmp[i] = y[i] + 0.5 * h * k2[i];",
-           "f(t + 0.5 * h, tmp, k3);", "tmp[i] = y[i] + h * k3[i];", "f(t + h, tmp, k4);", "let h6 = h / 6.0;",
-           "let delta = h6 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);", "let new_sum = y[i] + delta;",
-           "if y[i].abs() >= delta.abs() {", "comp[i] += (y[i] - new_sum) + delta;",
-           "comp[i] += (delta - new_sum) + y[i];", "y[i] = new_sum + comp[i];", "let h = (t_end - t0) / n as f64;",
-           "t += h;", "trajectory.push((t, y.clone()));"):
-    assert _e in ODE, f"hisab 1.4.0's ode.rs changed: {_e}"
-_EPI = (ROOT / "rust-old" / "src" / "epidemiology.rs").read_text(encoding="utf-8")
-_GRO = (ROOT / "rust-old" / "src" / "growth.rs").read_text(encoding="utf-8")
-_PK = (ROOT / "rust-old" / "src" / "pharmacokinetics.rs").read_text(encoding="utf-8")
-for _src, _e in ((_EPI, "dy[0] = -beta * y[0] * y[1];"), (_EPI, "dy[1] = beta * y[0] * y[1] - gamma * y[1];"),
-                 (_EPI, "dy[2] = gamma * y[1];"), (_EPI, "dy[0] = -beta * y[0] * y[2];"),
-                 (_EPI, "dy[1] = beta * y[0] * y[2] - sigma * y[1];"), (_EPI, "dy[2] = sigma * y[1] - gamma * y[2];"),
-                 (_EPI, "dy[3] = gamma * y[2];"), (_EPI, "dy[0] = -beta * y[0] * y[1] + delta * y[2] - nu * y[0];"),
-                 (_EPI, "dy[2] = gamma * y[1] - delta * y[2] + nu * y[0];"),
-                 (_GRO, "dy[0] = r1 * y[0] * (1.0 - (y[0] + alpha12 * y[1]) / k1);"),
-                 (_GRO, "dy[1] = r2 * y[1] * (1.0 - (y[1] + alpha21 * y[0]) / k2);"),
-                 (_PK, "dy[0] = -(k_e + k_12) * y[0] + k_21 * y[1];"), (_PK, "dy[1] = k_12 * y[0] - k_21 * y[1];"),
-                 (_GRO, "let sum: f64 = row.iter().zip(y).map(|(a, yj)| a * yj).sum();"),
-                 (_GRO, "*d = r * yi * (1.0 - sum / k);")):
-    assert _e in _src, f"a right-hand side changed: {_e}"
+import spec
+
+_ODE_EXPRS = (
+    "tmp[i] = y[i] + 0.5 * h * k1[i];",
+    "f(t + 0.5 * h, tmp, k2);",
+    "tmp[i] = y[i] + 0.5 * h * k2[i];",
+    "f(t + 0.5 * h, tmp, k3);",
+    "tmp[i] = y[i] + h * k3[i];",
+    "f(t + h, tmp, k4);",
+    "let h6 = h / 6.0;",
+    "let delta = h6 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]);",
+    "let new_sum = y[i] + delta;",
+    "if y[i].abs() >= delta.abs() {",
+    "comp[i] += (y[i] - new_sum) + delta;",
+    "comp[i] += (delta - new_sum) + y[i];",
+    "y[i] = new_sum + comp[i];",
+    "let h = (t_end - t0) / n as f64;",
+    "t += h;",
+    "trajectory.push((t, y.clone()));",
+)
+_RHS_EXPRS = (
+    ("epidemiology", "dy[0] = -beta * y[0] * y[1];"),
+    ("epidemiology", "dy[1] = beta * y[0] * y[1] - gamma * y[1];"),
+    ("epidemiology", "dy[2] = gamma * y[1];"),
+    ("epidemiology", "dy[0] = -beta * y[0] * y[2];"),
+    ("epidemiology", "dy[1] = beta * y[0] * y[2] - sigma * y[1];"),
+    ("epidemiology", "dy[2] = sigma * y[1] - gamma * y[2];"),
+    ("epidemiology", "dy[3] = gamma * y[2];"),
+    ("epidemiology", "dy[0] = -beta * y[0] * y[1] + delta * y[2] - nu * y[0];"),
+    ("epidemiology", "dy[2] = gamma * y[1] - delta * y[2] + nu * y[0];"),
+    ("growth", "dy[0] = r1 * y[0] * (1.0 - (y[0] + alpha12 * y[1]) / k1);"),
+    ("growth", "dy[1] = r2 * y[1] * (1.0 - (y[1] + alpha21 * y[0]) / k2);"),
+    ("pharmacokinetics", "dy[0] = -(k_e + k_12) * y[0] + k_21 * y[1];"),
+    ("pharmacokinetics", "dy[1] = k_12 * y[0] - k_21 * y[1];"),
+    ("growth", "let sum: f64 = row.iter().zip(y).map(|(a, yj)| a * yj).sum();"),
+    ("growth", "*d = r * yi * (1.0 - sum / k);"),
+)
+
+
+@spec.fact("model_rk4.ode_rs_and_rhs_hold_the_model")
+def _spec_holds_the_model():
+    """The drift guard: hisab 1.4.0's RK4 lines and the right-hand sides this model transcribes are in the spec's text
+    (a spec fact: True once checked)."""
+    ode = (spec.RUST / "spec" / "hisab-1.4.0" / "src" / "num" / "ode.rs").read_text(encoding="utf-8")
+    for e in _ODE_EXPRS:
+        assert e in ode, f"hisab 1.4.0's ode.rs changed: {e}"
+    for module, e in _RHS_EXPRS:
+        assert e in (spec.RUST / "src" / f"{module}.rs").read_text(encoding="utf-8"), f"a right-hand side changed: {e}"
+    return True
+
+
+_spec_holds_the_model()
 
 
 def rhs(system, p, y):

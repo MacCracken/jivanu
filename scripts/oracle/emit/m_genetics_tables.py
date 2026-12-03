@@ -12,6 +12,7 @@ from decimal import Decimal
 import datafile as D
 import golden as g
 import rustsrc
+import spec
 
 ENUMS = [("AminoAcid", "JVN_AMINO_ACID"), ("ChargeClass", "JVN_CHARGE_CLASS"),
          ("GeneTransferMechanism", "JVN_GENE_TRANSFER_MECHANISM")]
@@ -140,8 +141,9 @@ def data_file(variants, cols, codons, letters, degeneracy):
     return "\n".join(out)
 
 
-def codon_degeneracy(variants):
-    """codon_degeneracy's `match aa { AminoAcid::A | … => n, … }`: {variant: n}; every variant once, no wildcard."""
+@spec.fact("m_genetics_tables.codon_degeneracy_arms")
+def _codon_degeneracy_arms():
+    """codon_degeneracy's `match aa { AminoAcid::A | … => n, … }`: {variant: n}; each variant once, no wildcard."""
     code = rustsrc._code("genetics")
     m = re.search(r"pub const fn codon_degeneracy\(aa: AminoAcid\) -> u8\s*\{", code)
     body = rustsrc._block(code, m.end() - 1)
@@ -155,6 +157,12 @@ def codon_degeneracy(variants):
             if v in out:
                 raise ValueError(f"codon_degeneracy: {v} twice")
             out[v] = int(n)
+    return out
+
+
+def codon_degeneracy(variants):
+    """codon_degeneracy's arms, every variant covered."""
+    out = _codon_degeneracy_arms()
     if set(out) != set(variants):
         raise ValueError(f"codon_degeneracy covers {sorted(set(out) ^ set(variants))} wrongly")
     return out

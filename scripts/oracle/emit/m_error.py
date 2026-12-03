@@ -10,13 +10,16 @@ import re
 
 import golden as g
 import rustsrc
+import spec
 
 SPECIAL = [0x0, 1 << 63, 0x3FF0000000000000, 0xBFF0000000000000, 0x1, 0x8000000000000001, 0x0010000000000000,
            0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000, 0x7FF8000000000000,
            0xFFF8000000000000, 0x3E112E0BE826D695, 0xBE112E0BE826D695]
 
 
+@spec.fact("m_error.variants")
 def variants():
+    """JivanuError's variants in declaration order."""
     code = "\n".join(rustsrc.library_lines(rustsrc.SRC / "error.rs"))
     body = code[code.index("pub enum JivanuError"):]
     body = body[:body.index("\n}")]
@@ -26,7 +29,10 @@ def variants():
     return names
 
 
-def ceiling():
+@spec.fact("m_error.error_rs_rules_hold")
+def _rules_hold():
+    """The drift guard: error.rs's capacity rule and validators are the ones modelled (a spec fact: True once
+    checked)."""
     code = "\n".join(rustsrc.library_lines(rustsrc.SRC / "error.rs"))
     if ".filter(|&n| n <= isize::MAX as usize / 64)" not in code or ".checked_add(1)" not in code:
         raise ValueError("error.rs: trajectory_capacity changed")
@@ -34,6 +40,12 @@ def ceiling():
                      ("validate_non_negative", "if value >= 0.0 {")):
         if rule not in code:
             raise ValueError(f"error.rs: {fn} changed")
+    return True
+
+
+def ceiling():
+    """trajectory_capacity's limit, isize::MAX / 64."""
+    _rules_hold()
     return ((1 << 63) - 1) // 64
 
 

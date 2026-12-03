@@ -19,12 +19,14 @@ import datafile as D
 import golden as g
 import model_json as J
 import rustsrc
+import spec
 
 ENUMS = [("Domain", "JVN_DOMAIN", "JvnDomain"), ("GramStain", "JVN_GRAM_STAIN", "JvnGramStain"),
          ("CellShape", "JVN_CELL_SHAPE", "JvnCellShape"),
          ("OxygenRequirement", "JVN_OXYGEN_REQUIREMENT", "JvnOxygenRequirement")]
 
 
+@spec.fact("m_taxonomy.predicates")
 def predicates():
     """{(type, method): [(subject, enum, {variants})]} — each predicate as the conjunction of its matches! terms;
     subject is None for `self` (an enum method) or the MicrobialProfile field."""

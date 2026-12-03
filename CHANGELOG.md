@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **The reference without `rust-old/`, begun** (2.0.x upkeep, part 2a).
+  - What `gen.py` reads from the frozen Rust crate is now recorded as data in `scripts/oracle/spec_facts.txt`: 55
+    facts (constants, enum variants, struct fields, tables, error messages, and the drift guards' results), written by
+    `scripts/oracle/spec.py`. They are answers, not Rust text.
+  - `gen.py` replays them by default, and `JIVANU_SPEC=check` recomputes each from `rust-old/`.
+  - On a copy of the tree without `rust-old/`, `gen.py --write` regenerates the whole corpus with every digest as
+    recorded.
 - **CI:** `actions/checkout` and `softprops/action-gh-release` are re-pinned, by commit, to releases that run on Node
   24: checkout v7.0.1 (from v4) and action-gh-release v3.0.4 (from v2). GitHub had warned that the Node 20 actions
   were being forced onto Node 24. The artifact actions already ran on Node 24.

@@ -18,6 +18,23 @@ python3 -I -B scripts/oracle/probe_tables.py . --all-targets   # every generated
 
 After a deliberate change to an emitter: `--write`, `validate.py`, then `--write-digests` and commit `digests.txt`.
 
+## The spec's facts (2.0.x: the reference without `rust-old/`)
+
+`spec.py` records what the tooling reads from the frozen crate, so the reference outlives it.
+- **The file:** `spec_facts.txt`, one line a call: `<reader>(<arguments>)<TAB><answer as a Python literal>`. The
+  answers are numbers, names, tables and short strings, never the Rust text.
+- **The readers:** each is a function decorated `@spec.fact(name)`: `rustsrc.py`'s, and those in the models and
+  emitters.
+- **The drift guards** (expressions asserted present in the spec's text) are facts too. They record `True` once
+  checked.
+- **`JIVANU_SPEC`:**
+  - unset (the default) replays the record, and a call it does not hold raises;
+  - `check` recomputes every fact from `rust-old/` and must equal the record;
+  - `freeze` recomputes and records.
+- **Status (2.0.x part 2a):** every fact `gen.py` needs is recorded (55). `gen.py --write` and `--check` run on a copy
+  of the tree without `rust-old/`, every generated source and every golden digest the same.
+  `validate.py`'s independent readings, the probes, surface parity and the Rust-test ledger come next (parts 2b–2c).
+
 ## Two independent models
 
 | | `gen.py` (writes the rows) | `validate.py` (checks every row) |

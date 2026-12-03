@@ -10,6 +10,7 @@ import m_epidemiology as ME
 import m_genetics as MGEN
 import m_metabolism as MM
 import rustsrc
+import spec
 
 BASIC_TEXT = (
     'let mu = jivanu::growth::monod_kinetics(5.0, 0.5, 1.0)?;',
@@ -28,12 +29,19 @@ BASIC_TEXT = (
 )
 
 
-def files():
-    text = (rustsrc.ROOT / "rust-old" / "examples" / "basic.rs").read_text(encoding="utf-8")
+@spec.fact("x_example.basic_rs_holds_the_lines")
+def _basic_rs_holds_the_lines():
+    """The drift guard: examples/basic.rs holds every line modelled below (a spec fact: True once checked)."""
+    text = (spec.RUST / "examples" / "basic.rs").read_text(encoding="utf-8")
     squashed = "".join(text.split())
     for line in BASIC_TEXT:
         if "".join(line.split()) not in squashed:
             raise SystemExit(f"gen: examples/basic.rs no longer holds the modelled line {line!r}")
+    return True
+
+
+def files():
+    _basic_rs_holds_the_lines()
     mu = MG.monod_kinetics(5.0, 0.5, 1.0)
     td = MG.doubling_time(mu)
     v = MM.michaelis_menten(2.0, 10.0, 1.0)

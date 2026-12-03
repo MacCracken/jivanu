@@ -1,9 +1,13 @@
 """Reads jivanu 1.1.0's source text in rust-old/src (the functional spec; ADR 004): it is never compiled or run.
 
-Every reader fails loudly on what it does not understand, so nothing the spec defines is skipped silently.
+Every reader fails loudly on what it does not understand, so nothing the spec defines is skipped silently. The public
+readers are spec facts (spec.py): their answers are recorded in spec_facts.txt and replayed from there, so they work
+once rust-old/ is gone; library_lines, _code and _block read the text itself and run only inside a fact's live reading.
 """
 import re
 from pathlib import Path
+
+import spec
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "rust-old" / "src"
@@ -22,6 +26,7 @@ _ITEM = re.compile(r"^\s*(pub(?:\([a-z]+\))?\s+)?(const|static)\s+([A-Z][A-Z0-9_
 _ANY = re.compile(r"^\s*(pub(?:\([a-z]+\))?\s+)?(const|static)\s+[A-Z]")
 
 
+@spec.fact("rustsrc.consts")
 def consts():
     """Every `const` / `static` item of the library code: (module, line, visibility, name, type, value).
 
@@ -73,6 +78,7 @@ def _code(module):
     return "\n".join(l.split("//")[0] for l in library_lines(SRC / f"{module}.rs"))
 
 
+@spec.fact("rustsrc.enum_variants")
 def enum_variants(module, enum):
     """The variants of `pub enum <enum>` in declaration order (unit variants only; anything else raises)."""
     code = _code(module)
@@ -87,6 +93,7 @@ def enum_variants(module, enum):
     return names
 
 
+@spec.fact("rustsrc.struct_fields")
 def struct_fields(module, name):
     """[(field, Rust type)] of `pub struct <name>` in <module>.rs, in declaration order (every field `pub`; extracted at
     its third user, metabolism, from growth's and taxonomy's emitters)."""
@@ -105,6 +112,7 @@ def struct_fields(module, name):
     raise ValueError(f"{module}::{name}: unterminated")
 
 
+@spec.fact("rustsrc.const_fn_values")
 def const_fn_values(module):
     """{name: value} of every `pub const fn <name>(…) -> u32` in <module>.rs whose body is one integer literal (comments
     removed); a `const fn -> u32` with any other body raises."""
@@ -118,6 +126,7 @@ def const_fn_values(module):
     return out
 
 
+@spec.fact("rustsrc.method_match")
 def method_match(module, ty, method):
     """`match self { Self::A | Self::B => value, … }` in `impl <ty>`'s `fn <method>(self)`: {variant: value text}.
     Every arm must name variants by `Self::`; a wildcard arm raises."""
@@ -139,6 +148,7 @@ def method_match(module, ty, method):
     return out
 
 
+@spec.fact("rustsrc.fn_match")
 def fn_match(module, fn, enum):
     """`match <arg> { <path>::<enum>::A | … => value, … }` in the free function `pub (const) fn <fn>(…)`: {variant:
     value text}. Every arm names its variants by `<enum>::`; a wildcard arm raises (bridge.rs's stage tables, M7
@@ -161,6 +171,7 @@ def fn_match(module, fn, enum):
     return out
 
 
+@spec.fact("rustsrc.codon_arms")
 def codon_arms():
     """genetics::decode_codon's arms: {codon (uppercase ASCII): AminoAcid variant}; every one of the 64 exactly once."""
     code = _code("genetics")
@@ -177,6 +188,7 @@ def codon_arms():
     return out
 
 
+@spec.fact("rustsrc.one_letter_arms")
 def one_letter_arms():
     """AminoAcid::from_one_letter's arms (after `to_ascii_uppercase`): {char: variant}."""
     code = _code("genetics")
