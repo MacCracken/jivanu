@@ -3,7 +3,7 @@
 > Sequencing: what ships, in what order. Live state is in [`state.md`](state.md); the port's detail, decisions
 > and tracking are in the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md).
 
-## 2.0.0 — the Cyrius port (in progress)
+## 2.0.0 — the Cyrius port (released 2026-12-03)
 
 jivanu 1.1.0 is the last Rust release and the port's functional spec (`rust-old/`). 2.0.0 is the same library in
 Cyrius: every module, both integrators, the kimiya bridges, every test and benchmark, against an accuracy reference
@@ -25,6 +25,9 @@ with no Rust in the tooling (ADR 004).
 
 ### 2.0.x — no API change
 
+- **2.0.1 — the P(-1) audit of 2.0.0** (in progress; [`audit-2.0.1.md`](audit-2.0.1.md)): the verification's holes
+  (part 1), the code's robustness and security fixes (part 2), the documents (part 3), bit-identical speed-ups
+  (part 4), the release (part 5).
 - Retire `rust-old/` (the maintainer deletes it); bhava and kiran move to 2.0.
 - File the upstream drafts in `issues/`; switch to a shared correctly rounded math module or hisab's system
   integrators when they ship (port plan §8).
@@ -47,6 +50,44 @@ with no Rust in the tooling (ADR 004).
 - Gene-reaction rules (GPR) and gene essentiality screens
 - SBML Level 3 import/export (profile-gated)
 - Diauxic growth / substrate switching
+
+**From the 2.0.1 audit's external research** (P(-1) step 5: established methods next to what 1.1.0 already has; each
+an addition, with the golden rows and an independent accuracy reference that any new function gets)
+- *Predictive microbiology: inactivation.* 1.1.0 models growth (Gompertz, Baranyi–Roberts, Ratkowsky, the cardinal
+  models) but not death under heat or stress. Bigelow's log-linear D and z values; the Weibull survival model
+  (Mafart et al. 2002; first-order kinetics is its special case, β < 1 a tailing curve); the Geeraerd et al. (2000)
+  shoulder-and-tail model (k_max, N_res), the shapes GInaFiT fits
+  ([GInaFiT guide](https://www.food.gov.uk/sites/default/files/media/document/fs241040glnafitmodelbuildguide.pdf)).
+- *Predictive microbiology: the gamma concept.* μ = μ_opt·γ(T)·γ(pH)·γ(a_w), the cardinal factors multiplied
+  (Zwietering et al.; ComBase cites the 1996 form), with a water-activity factor beside 1.1.0's cardinal temperature
+  and pH — Rosso & Robinson (2001) give a cardinal a_w model, for moulds
+  ([ComBase Predictor notes](https://combase.ars.usda.gov/Documents/ComBasePredictorUpdateDecember2025.pdf)).
+- *Pharmacokinetics.* `auc_trapezoidal` is the linear rule, which overestimates a declining, first-order limb;
+  linear-up/log-down (linear while concentrations rise, logarithmic while they fall) is PKNCA's default and the more
+  accurate NCA choice where elimination is first-order
+  ([PKNCA: AUC integration methods](https://ftp.fau.de/cran/web/packages/PKNCA/vignettes/v23-auc-integration-methods.html)).
+  Add it beside the linear rule, never in its place (1.x's values stay).
+- *Resistance: the mutant selection window.* Between the MIC and the mutant prevention concentration (MPC, the MIC of
+  the least susceptible single-step mutant); dosing keyed to AUC24/MPC (Drlica & Zhao 2007; a fluoroquinolone target
+  of 20–70 in Zhao & Drlica 2008, [PMC2734085](https://pmc.ncbi.nlm.nih.gov/articles/PMC2734085)). Fits beside
+  bridge.rs's AUC/MIC and Cmax/MIC indices.
+- *Epidemiology.* The final size of the SIR epidemic in closed form, z = 1 + W₀(−R₀·e^(−R₀))/R₀ with Lambert's W
+  (Kermack & McKendrick 1927), valid for any infectious-period distribution under homogeneous mixing (Ma & Earn) — an
+  exact reference for the trajectories' end state too. The instantaneous reproduction number R_t from incidence by
+  the renewal equation (Cori et al. 2013, *Am. J. Epidemiol.*; EpiEstim's gamma–Poisson update), beside 1.1.0's
+  `effective_r`.
+- *Stochastic simulation.* `tau_leaping` takes a fixed τ and saturates at 0; Cao, Gillespie & Petzold's step
+  selection bounds each propensity's relative change per leap (J. Chem. Phys. 124, 044109, 2006,
+  [doi:10.1063/1.2159468](https://doi.org/10.1063/1.2159468)), and their 2005 paper (J. Chem. Phys. 123, 054104)
+  avoids negative populations without clamping. An adaptive leaper beside the fixed one (seeded streams are part of
+  the contract: P11).
+- *Metabolism.* FBA's optimum is rarely unique. Parsimonious FBA (Lewis et al. 2010) picks the optimum of least total
+  flux — one more LP on the existing simplex — and loopless FBA (Schellenberger et al. 2011, *Biophys. J.*) removes
+  thermodynamically infeasible cycles, a mixed-integer problem
+  ([PMC3030201](https://pmc.ncbi.nlm.nih.gov/articles/PMC3030201)). pFBA first.
+- *Accuracy practice for the above.* Each new closed form gets ADR 006's treatment: a correctly rounded (or bounded)
+  primitive where it calls one (Lambert's W would be the first not in the vendored set), the source form's
+  cancellation measured against an exact reference, a bound that may only tighten.
 
 **Advanced / specialized**
 - Spatial reaction-diffusion (lattice-based, for biofilm modeling)

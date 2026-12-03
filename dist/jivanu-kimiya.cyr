@@ -4191,7 +4191,9 @@ fn _jvn_rk4_run(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out:
 
 # hisab 1.4.0's `num::rk4_trajectory`: as _jvn_rk4, storing every point (t, y) — the initial one, then one after each
 # step — into out (cap points); y ends at the final state. Ok(steps + 1), the point count, or
-# Err(JVN_ERR_SIMULATION_FAILED) for 0 steps.
+# Err(JVN_ERR_SIMULATION_FAILED) for 0 steps. The caller ensures cap >= steps + 1 and steps < 2^64 − 1: points past
+# cap are dropped silently (none for a cap of 0 or less), and steps = u64::MAX gives Ok(0). Its callers check both
+# with _jvn_epi_traj_check (error.rs's step limit, then the capacity).
 #must_use
 fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap): Result {
     return _jvn_rk4_run(f, ctx, t0, y, n, t_end, steps, work, out, cap, 1);
@@ -4556,8 +4558,9 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
 # Rust's slices, so lp.rs's checks are kept: every length, no NaN bound, no +inf lower or −inf upper bound, lower <=
 # upper, every coefficient, objective and extra term finite. Ok(_JVN_LP_OPTIMAL) with the solution in out (n), each
 # value clamped to its bounds; Ok(_JVN_LP_INFEASIBLE) or Ok(_JVN_LP_UNBOUNDED); Err(JVN_ERR_COMPUTATION_ERROR) for an
-# invalid problem, Err(JVN_ERR_SIMULATION_FAILED) at the iteration limit, Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused
-# the scratch. Mirrors `lp::BoundedLp::maximize`.
+# invalid problem, Err(JVN_ERR_SIMULATION_FAILED) at the iteration limit or for a phase I that comes back unbounded
+# (lp.rs's "phase I simplex unexpectedly unbounded"), Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the scratch. Mirrors
+# `lp::BoundedLp::maximize`.
 #must_use
 fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *f64, n_lower, upper: *f64, n_upper,
     c: *f64, n_c, g: *f64, n_g, h: f64, has_extra, out: *f64): Result {
@@ -5991,7 +5994,8 @@ fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rat
 
 # One step of n-strain competition with hisab 1.4.0's RK4 from t = 0 to dt (Rust's `hisab` build; P6), each density
 # then max(·, 0). As jvn_n_strain_competition_step, plus the integrator's scratch: `work`, `work_cap` f64s, at least
-# 6·n (Err(JVN_ERR_BUFFER_TOO_SMALL) otherwise, after Rust's own checks). out may be `populations`. The `hisab` twin of
+# 6·n (Err(JVN_ERR_BUFFER_TOO_SMALL) otherwise, after Rust's own checks). out may be `populations`, but must not
+# overlap the rates, the capacities, α or `work`: it is written while they are read. The `hisab` twin of
 # `growth::n_strain_competition_step`.
 #must_use
 fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
@@ -6032,10 +6036,13 @@ struct JvnGillespieEvent {
 # Gillespie's direct method for a birth–death process (per-capita rates b and d) from n0 (a u64) until t_end, on the
 # seeded LCG (src/rng.cyr): the initial event (0, n0), then one event per step while t < t_end and the population is
 # not 0 — the waiting time −ln(max(u1, 1e-15)) / ((b + d)·n), a birth when u2 < b·n / ((b + d)·n), the population
-# saturating at 0 and 2^64 − 1. With `out` 0 it only counts: Ok(the event count). Otherwise it writes the events to
-# `out` (cap JvnGillespieEvent): Ok(the count), or Err(JVN_ERR_BUFFER_TOO_SMALL) once a cap + 1-th event arises (the
-# count is then the one to ask for). Err(JVN_ERR_COMPUTATION_ERROR) for a negative rate or t_end not positive.
-# Mirrors `growth::gillespie_birth_death` (its `Vec`: ADR 005 row 4).
+# saturating at 0 and 2^64 − 1. With `out` 0 it only counts, Ok(the event count), and nothing bounds the count:
+# Rust's warning holds — a supercritical process (b > d) makes about e^((b − d)·t_end) events, so keep t_end modest
+# or use jvn_gillespie_ssa, which takes a max_events cap — and a total rate that overflows to +inf stops the clock
+# (dt = 0), so the count does not end in any practical time. Otherwise it writes the events to `out` (cap
+# JvnGillespieEvent) and stops at cap: Ok(the count), or Err(JVN_ERR_BUFFER_TOO_SMALL) once a cap + 1-th event
+# arises (the count is then the one to ask for). Err(JVN_ERR_COMPUTATION_ERROR) for a negative rate or t_end not
+# positive. Mirrors `growth::gillespie_birth_death` (its `Vec`: ADR 005 row 4).
 #must_use
 fn jvn_gillespie_birth_death(n0, birth_rate: f64, death_rate: f64, t_end: f64, seed, out, cap): Result {
     var e = _jvn_validate_non_negative(birth_rate);
@@ -6732,9 +6739,9 @@ fn jvn_oxygen_requirement_to_json(sb, v): Result {
     return jvn_oxygen_requirement_to_json_a(default_alloc(), sb, v);
 }
 
-# Reads a OxygenRequirement from the `n`-byte document at `buf` by serde's rules (its name as a string, or
-# `{"Name":null}`; the
-# tree on allocator `a`, which the caller resets): Ok(the JVN_OXYGEN_REQUIREMENT_* value), or Err(JVN_ERR_DESERIALIZE).
+# Reads an OxygenRequirement from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(the JVN_OXYGEN_REQUIREMENT_* value), or
+# Err(JVN_ERR_DESERIALIZE).
 #must_use
 fn jvn_oxygen_requirement_from_json_a(a, buf, n): Result {
     return _jvn_enum_from_json_a(a, buf, n, &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES,
@@ -7800,7 +7807,8 @@ fn jvn_flux_balance_analysis(net: *JvnMetabolicNetwork, objective: *f64, n_obj, 
 # threshold that is not finite: an objective that overflowed); Err(JVN_ERR_SIMULATION_FAILED) for an unbounded or
 # infeasible FBA problem; Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_reactions; Err(JVN_ERR_OUT_OF_MEMORY). The 2n + 1
 # solves share one block from `a` of a solve's worst case (src/lp.cyr's region), so `a` grows once per call, not once
-# per solve (reset it after the call). On an error out holds no result. Mirrors `metabolism::flux_variability_analysis`.
+# per solve (reset it after the call). A refusal before the solves writes nothing; a solve that fails can leave the
+# pairs before it in out: treat out as unspecified on an error. Mirrors `metabolism::flux_variability_analysis`.
 #must_use
 fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower,
     upper: *f64, n_upper, fraction: f64, out: *f64, cap): Result {
@@ -8033,9 +8041,10 @@ fn jvn_gc_content(dna, n): Result {
 
 # The character genetics.rs's "invalid DNA character" error names: the first of the `n` bytes at `dna` that is not A,
 # C, G or T (either case), as a Unicode scalar value — decoded from its UTF-8 bytes, U+FFFD (65533) where they are no
-# UTF-8 (a Rust &str always is) — or -1 when every byte is a base. gc_content and reverse_complement refuse a sequence
-# exactly when this is not -1 (and gc_content an empty one). Carries the payload of genetics.rs's private
-# `invalid_dna_char` (ADR 005 rows 1 and 15).
+# UTF-8 (a Rust &str always is) — or -1 when every byte is a base, and for a length of 0 or less. gc_content and
+# reverse_complement refuse a sequence of length n >= 0 exactly when this is not -1 (and gc_content an empty one); both
+# refuse a negative n, which no &str has. Carries the payload of genetics.rs's private `invalid_dna_char` (ADR 005 rows
+# 1 and 15).
 #must_use
 fn jvn_dna_invalid_char(dna, n): i64 {
     var i = 0;
@@ -8088,9 +8097,9 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
 
 # Translates the open reading frame in the `n` bytes at `dna` (codons in frame from the start, either case; a partial
 # trailing codon ignored) up to the first stop codon or the end, as one-letter codes into `out` (cap bytes):
-# Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a codon before the first stop holding a byte that is
-# no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0 it only
-# counts: Ok(the length). Mirrors `genetics::translate_orf`.
+# Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a codon before the first stop holding a
+# byte that is no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0
+# it only counts: Ok(the length). Mirrors `genetics::translate_orf`.
 #must_use
 fn jvn_translate_orf(dna, n, out, cap): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -8662,7 +8671,9 @@ fn _jvn_epi_traj_check(steps, cap): i64 {
 # A full SIR trajectory by forward Euler: steps + 1 states into `out` (cap states), the initial one first, then each
 # jvn_sir_step. Ok(steps + 1); Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument, a step count past error.rs's
 # limit, or a step that refuses (a compartment overflowed to inf); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < steps + 1.
-# On an error out holds no result. Mirrors `epidemiology::sir_trajectory` (Rust's default build).
+# A refused argument or buffer writes nothing; a step that refuses leaves the states before it in out, which Rust
+# drops (as ADR 005 rows 17 and 18 for the stochastic runs and the time-kill curves). Mirrors
+# `epidemiology::sir_trajectory` (Rust's default build).
 #must_use
 fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, out: *JvnSirState,
     cap): Result {
@@ -9633,7 +9644,8 @@ struct JvnCheckerboardResult {
 # minimum's class (Synergy for a minimum of 0, as Rust's guard), *out filled (out.fic_grid = grid): Ok(n_a·n_b).
 # Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive, an empty series, or a concentration that is negative or not
 # finite (every Rust refusal, found before anything is written); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_a·n_b.
-# A well that overflows is +inf and never the minimum. Mirrors `resistance::checkerboard`.
+# A well that overflows is +inf and never the minimum. `grid` must not overlap conc_a or conc_b: they are read while
+# it is written. Mirrors `resistance::checkerboard`.
 #must_use
 fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64, out: *JvnCheckerboardResult,
     grid: *f64, cap): Result {
@@ -9986,9 +9998,11 @@ fn _jvn_sto_row(out, row, t: f64, state, n_species) {
 # fills `out` (cap rows of 1 + n_species words: the time, then the populations): Ok(rows).
 # Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (t_end not positive and finite; no reaction; a species index at or past
 # n_species; then, at any event, a propensity count other than n_reactions or a propensity negative or not finite — the
-# rows before it stay in `out`);
-# Err(JVN_ERR_BUFFER_TOO_SMALL) for work_cap < n_reactions + n_species, after Rust's refusals, or once a cap + 1-th row
-# arises, so a run never takes more than cap events. Mirrors `stochastic::gillespie_ssa` (ADR 005 rows 3, 4 and 17).
+# rows before it stay in `out`), and for a negative n_species or change count, which no Rust slice has;
+# Err(JVN_ERR_BUFFER_TOO_SMALL) for work_cap < n_reactions + n_species or cap < 1 — after the argument refusals and
+# before the first propensity call, so a bad propensity with a short `work` reports this — or once a cap + 1-th row
+# arises, so a run never takes more than cap events. `out` must not overlap `work`. Mirrors `stochastic::gillespie_ssa`
+# (ADR 005 rows 3, 4 and 17).
 #must_use
 fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx,
     t_end: f64, max_events, seed, work, work_cap, out, cap): Result {
@@ -10056,9 +10070,10 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
 # positive) from the pre-leap state, then applies them all in reaction order, saturating. `work` holds 2·n_reactions +
 # n_species words (the propensities, the firing counts, the working state). The trajectory — the initial state, then
 # one row per leap — fills `out` as jvn_gillespie_ssa's: Ok(rows). Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (tau or
-# t_end not positive and finite, the reactions, then a leap's propensities); Err(JVN_ERR_BUFFER_TOO_SMALL) for a
-# short `work`, after Rust's refusals, or once a cap + 1-th row arises (about ⌈t_end / tau⌉ + 1 rows; one more where
-# rounding leaves t just short of t_end). Mirrors `stochastic::tau_leaping` (ADR 005 rows 3, 4 and 17).
+# t_end not positive and finite, the reactions, then a leap's propensities) and for a negative count;
+# Err(JVN_ERR_BUFFER_TOO_SMALL) for a short `work` or cap < 1, after the argument refusals and before the first
+# propensity call, or once a cap + 1-th row arises (about ⌈t_end / tau⌉ + 1 rows; one more where rounding leaves t
+# just short of t_end). `out` must not overlap `work`. Mirrors `stochastic::tau_leaping` (ADR 005 rows 3, 4 and 17).
 #must_use
 fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx, tau: f64,
     t_end: f64, seed, work, work_cap, out, cap): Result {

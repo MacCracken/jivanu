@@ -152,7 +152,8 @@ refused, the sequence form accepted). Three readings differ: a ragged matrix (a 
 `CheckerboardResult`'s grid), which serde reads but every Rust computation refuses, is refused by the reader
 (`JVN_ERR_DESERIALIZE`); `JivanuError`'s document carries the variant with its fixed message
 (`{"SimulationFailed":"simulation failed"}`), and its reader drops Rust's payload and also reads the three new
-variants; the readers' limits on extreme numbers are ADR 007's.
+variants. The readers' limits are ADR 007's: an integer at or past 2⁶³ refuses the document, so does a key repeated
+anywhere in it (serde skips a repeated unknown field), and an integer `-0` reads as 0 (serde_json reads −0.0).
 
 ## Accuracy (ADRs 004, 006)
 

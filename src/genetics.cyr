@@ -99,9 +99,10 @@ fn jvn_gc_content(dna, n): Result {
 
 # The character genetics.rs's "invalid DNA character" error names: the first of the `n` bytes at `dna` that is not A,
 # C, G or T (either case), as a Unicode scalar value — decoded from its UTF-8 bytes, U+FFFD (65533) where they are no
-# UTF-8 (a Rust &str always is) — or -1 when every byte is a base. gc_content and reverse_complement refuse a sequence
-# exactly when this is not -1 (and gc_content an empty one). Carries the payload of genetics.rs's private
-# `invalid_dna_char` (ADR 005 rows 1 and 15).
+# UTF-8 (a Rust &str always is) — or -1 when every byte is a base, and for a length of 0 or less. gc_content and
+# reverse_complement refuse a sequence of length n >= 0 exactly when this is not -1 (and gc_content an empty one); both
+# refuse a negative n, which no &str has. Carries the payload of genetics.rs's private `invalid_dna_char` (ADR 005 rows
+# 1 and 15).
 #must_use
 fn jvn_dna_invalid_char(dna, n): i64 {
     var i = 0;
@@ -154,9 +155,9 @@ fn jvn_reverse_complement(dna, n, out, cap): Result {
 
 # Translates the open reading frame in the `n` bytes at `dna` (codons in frame from the start, either case; a partial
 # trailing codon ignored) up to the first stop codon or the end, as one-letter codes into `out` (cap bytes):
-# Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a codon before the first stop holding a byte that is
-# no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0 it only
-# counts: Ok(the length). Mirrors `genetics::translate_orf`.
+# Ok(the protein's length); Err(JVN_ERR_COMPUTATION_ERROR) for a negative n or a codon before the first stop holding a
+# byte that is no base (a codon after it is never read), Err(JVN_ERR_BUFFER_TOO_SMALL) when cap is short. With out = 0
+# it only counts: Ok(the length). Mirrors `genetics::translate_orf`.
 #must_use
 fn jvn_translate_orf(dna, n, out, cap): Result {
     if (n < 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }

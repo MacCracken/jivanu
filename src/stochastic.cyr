@@ -117,9 +117,11 @@ fn _jvn_sto_row(out, row, t: f64, state, n_species) {
 # fills `out` (cap rows of 1 + n_species words: the time, then the populations): Ok(rows).
 # Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (t_end not positive and finite; no reaction; a species index at or past
 # n_species; then, at any event, a propensity count other than n_reactions or a propensity negative or not finite — the
-# rows before it stay in `out`);
-# Err(JVN_ERR_BUFFER_TOO_SMALL) for work_cap < n_reactions + n_species, after Rust's refusals, or once a cap + 1-th row
-# arises, so a run never takes more than cap events. Mirrors `stochastic::gillespie_ssa` (ADR 005 rows 3, 4 and 17).
+# rows before it stay in `out`), and for a negative n_species or change count, which no Rust slice has;
+# Err(JVN_ERR_BUFFER_TOO_SMALL) for work_cap < n_reactions + n_species or cap < 1 — after the argument refusals and
+# before the first propensity call, so a bad propensity with a short `work` reports this — or once a cap + 1-th row
+# arises, so a run never takes more than cap events. `out` must not overlap `work`. Mirrors `stochastic::gillespie_ssa`
+# (ADR 005 rows 3, 4 and 17).
 #must_use
 fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx,
     t_end: f64, max_events, seed, work, work_cap, out, cap): Result {
@@ -187,9 +189,10 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
 # positive) from the pre-leap state, then applies them all in reaction order, saturating. `work` holds 2·n_reactions +
 # n_species words (the propensities, the firing counts, the working state). The trajectory — the initial state, then
 # one row per leap — fills `out` as jvn_gillespie_ssa's: Ok(rows). Err(JVN_ERR_COMPUTATION_ERROR) as Rust's (tau or
-# t_end not positive and finite, the reactions, then a leap's propensities); Err(JVN_ERR_BUFFER_TOO_SMALL) for a
-# short `work`, after Rust's refusals, or once a cap + 1-th row arises (about ⌈t_end / tau⌉ + 1 rows; one more where
-# rounding leaves t just short of t_end). Mirrors `stochastic::tau_leaping` (ADR 005 rows 3, 4 and 17).
+# t_end not positive and finite, the reactions, then a leap's propensities) and for a negative count;
+# Err(JVN_ERR_BUFFER_TOO_SMALL) for a short `work` or cap < 1, after the argument refusals and before the first
+# propensity call, or once a cap + 1-th row arises (about ⌈t_end / tau⌉ + 1 rows; one more where rounding leaves t
+# just short of t_end). `out` must not overlap `work`. Mirrors `stochastic::tau_leaping` (ADR 005 rows 3, 4 and 17).
 #must_use
 fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reactions, propensity, ctx, tau: f64,
     t_end: f64, seed, work, work_cap, out, cap): Result {

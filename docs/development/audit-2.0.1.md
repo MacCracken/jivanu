@@ -31,7 +31,7 @@ itself.
 | G3 | `growth.cyr:343` | robustness | `multi_species_chemostat` with `n_mu = n_k = −1` gives `Ok(0)`, R* = f64::MAX | **fixed** (part 2) |
 | M2 | `metabolism.cyr:912` | robustness | FVA zeroes `m + 3n` words before testing the region it was refused (400 MB zeroed at n = 2²⁴ + 1) | **fixed** (part 2) |
 | M6 | `genetics.cyr:144` | robustness | `jvn_reverse_complement` with `out = 0` and `cap ≥ n` stores through address 0 (`translate_orf` counts there) | **fixed** (part 2, D2) |
-| G1 | `growth.cyr:652` | robustness | `gillespie_birth_death`'s counting pass (`out = 0`) has no bound: a clock that stalls (a rate overflowing to ∞) loops forever, where filling stops at `cap` | doc: unbounded, Rust's supercritical warning (D1) |
+| G1 | `growth.cyr:652` | robustness | `gillespie_birth_death`'s counting pass (`out = 0`) has no bound: a clock that stalls (a rate overflowing to ∞) loops forever, where filling stops at `cap` | **documented** (part 3, D1) |
 | F4, F5 | `lp.cyr:510`, `json.cyr:69`, `:114` | robustness (unreachable) | size rounding before its bound check; reserve sizes that could wrap for impossible lengths | **fixed** (part 2) |
 | T1 | `tests/parity_core.cyr` `_par_main`; CI; gates | **bug** | pending rows (no dispatcher arm) and measured rows fail nothing: a golden row of an unported function passes every gate and CI (replayed: "1 pending", exit 0) | **fixed** (part 1) |
 | T4 | `scripts/probes/run.sh` | **bug** | cross-target probe builds discard their status, so a failed rebuild reruns the last binary and passes; probe pipes lack pipefail; p6's exit statuses unchecked; p8's trap passes on any build failure | **fixed** (part 1) |
@@ -43,10 +43,10 @@ itself.
 | T9 | gates, CI | robustness | the generated-file lists are copied by hand | **fixed** (part 1) |
 | T10 | `validate.py`, `stats.py`, `closed_forms.py` | gap | histograms, χ² at 0 dof and a closed form with no in-domain value pass vacuously | **fixed** (part 1) |
 | T11 | tests | gap | untested: the readers' and writers' OOM paths outside metabolism, oral time-kill's BUFFER_TOO_SMALL, out-of-range enum names and writers in four modules | **fixed** (part 2) |
-| G4 | ADR 007, migration guide | doc | bayan refuses a repeated unknown JSON field that serde skips — noted in the golden rows, missing from the documents | fix |
-| E3, M7, S4 | docs, ADR 005 | doc | what `out` holds after an error (Euler trajectories, FVA); BUFFER_TOO_SMALL comes before the first propensity call | fix |
-| E4, S5, G6 | docs | doc | buffers that must not overlap (checkerboard grid, SSA rows and work, the n-strain twin) | fix |
-| M4, M5, F2, F3, G5 | docs, ADR 005 row 14 | doc | refusals the docs leave out or overstate (from_reactions, negative lengths, lp's phase I, the RK4 helpers' preconditions), a wrap | fix |
+| G4 | ADR 007, migration guide | doc | bayan refuses a repeated unknown JSON field that serde skips — noted in the golden rows, missing from the documents | **fixed** (part 3) |
+| E3, M7, S4 | docs, ADR 005 | doc | what `out` holds after an error (Euler trajectories, FVA); BUFFER_TOO_SMALL comes before the first propensity call | **fixed** (part 3) |
+| E4, S5, G6 | docs | doc | buffers that must not overlap (checkerboard grid, SSA rows and work, the n-strain twin) | **fixed** (part 3) |
+| M4, M5, F2, F3, G5 | docs, ADR 005 row 14 | doc | refusals the docs leave out or overstate (from_reactions, negative lengths, lp's phase I, the RK4 helpers' preconditions), a wrap | **fixed** (part 3) |
 | S3 | `stochastic.cyr:107` (+ `epidemiology.cyr:376`) | perf | rows copied with the stdlib `memcpy`, a byte loop: 22–60 ns → 8–14 ns a row (measured) | bit-identical; measure |
 | F1 | `rng.cyr:52` | perf | 0.5·ln(2π) recomputed (correctly rounded `ln`) per `ln k!`: 121 → 70 ns, PTRS 4–8 % (measured, bits identical over 2·10⁶ k) | generate the constant |
 | M3 | `genetics.cyr:159` | perf | `translate_orf` decodes every codon twice: 1.74 → 1.00 µs one-pass (measured, bytes identical) | bit-identical; measure |
@@ -163,3 +163,36 @@ changed: both parity summaries are `tests/parity.expected`'s on every target.
     refusing, and an array reader that never reports `OutOfMemory`.
   - Also new: oral time-kill's `BufferTooSmall`, and out-of-range names, writers and properties in taxonomy, biofilm
     and metabolism. The T11 tests check behaviour that needed no source change.
+
+## Part 3 — the documents and the external research
+
+No code changed: comments, ADRs, the migration guide and the roadmap.
+
+- **In the sources:**
+  - G1 (D1): `jvn_gillespie_birth_death`'s counting pass has no bound. Rust's supercritical warning, and a total rate
+    at +inf that stops the clock.
+  - G5: taxonomy's wrapped comment and "an OxygenRequirement".
+  - G6: the n-strain RK4 twin's `out` may be `populations` but must not overlap the other inputs or `work`.
+  - E3: an Euler SIR or SEIR trajectory whose step refuses leaves the states before it in `out`.
+  - E4: the checkerboard's `grid` must not overlap the concentration series.
+  - S4: the simulators' `BufferTooSmall` comes after the argument refusals and before the first propensity call.
+  - S5: their negative-count refusals, and that `out` must not overlap `work`.
+  - M5: `translate_orf` refuses a negative length; `dna_invalid_char`'s "exactly when" holds for n ≥ 0 only.
+  - M7: FVA's `out` is unspecified on an error.
+  - F2: `_jvn_lp_maximize_a` also fails on an unbounded phase I.
+  - F3: the RK4 trajectory helpers' preconditions (cap ≥ steps + 1, steps < 2⁶⁴ − 1), which their callers check.
+- **ADR 005:**
+  - Row 4: a run that fails part way leaves the elements before the failure (E3, M7).
+  - Row 14: what `from_reactions` refuses — negative counts and lengths and a stoichiometry total past 2⁵⁹ − 1, with
+    one past 2⁵⁵ − 1 out of memory — not UTF-8 or flags (M4).
+  - Row 17: when `BufferTooSmall` comes (S4).
+- **ADR 007 and the migration guide** (G4): the two reader limits the golden rows always noted and the documents
+  left out — a repeated key refuses the document (serde skips a repeated unknown field), and an integer `-0` reads as
+  0 (serde_json reads −0.0).
+- **External research (P(-1) step 5)**, written into the roadmap's 2.1.x list:
+  - established methods next to what 1.1.0 has: thermal inactivation (Bigelow, Weibull, Geeraerd), the gamma concept
+    with a water-activity factor, linear-up/log-down AUC, the mutant selection window (MPC, AUC24/MPC), the SIR final
+    size by Lambert's W, R_t by the renewal equation, Cao–Gillespie–Petzold tau selection, pFBA and loopless FBA;
+  - each with its source, and ADR 006's accuracy treatment for any new closed form.
+  - The roadmap's 2.0.0 heading (still "in progress") is now "released", with 2.0.1 listed under 2.0.x.
+

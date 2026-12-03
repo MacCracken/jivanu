@@ -348,8 +348,9 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
 # Rust's slices, so lp.rs's checks are kept: every length, no NaN bound, no +inf lower or −inf upper bound, lower <=
 # upper, every coefficient, objective and extra term finite. Ok(_JVN_LP_OPTIMAL) with the solution in out (n), each
 # value clamped to its bounds; Ok(_JVN_LP_INFEASIBLE) or Ok(_JVN_LP_UNBOUNDED); Err(JVN_ERR_COMPUTATION_ERROR) for an
-# invalid problem, Err(JVN_ERR_SIMULATION_FAILED) at the iteration limit, Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused
-# the scratch. Mirrors `lp::BoundedLp::maximize`.
+# invalid problem, Err(JVN_ERR_SIMULATION_FAILED) at the iteration limit or for a phase I that comes back unbounded
+# (lp.rs's "phase I simplex unexpectedly unbounded"), Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the scratch. Mirrors
+# `lp::BoundedLp::maximize`.
 #must_use
 fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *f64, n_lower, upper: *f64, n_upper,
     c: *f64, n_c, g: *f64, n_g, h: f64, has_extra, out: *f64): Result {

@@ -27,7 +27,10 @@ serde_json 1.0.154 on 330,628 doubles and 1,234 documents while its Rust still r
   by 1–2 ulp; the golden read rows hold the bits that were written).
 - **Known reader limits until bayan fixes them** (rasayan's drafted issues): integers at or above 2⁶³ refuse the
   document — jivanu writes such populations exactly but reads them back only below 2⁶³; serde_json's `null` for a
-  non-finite f64 is refused on read, as serde_json itself refuses it.
+  non-finite f64 is refused on read, as serde_json itself refuses it. Two more, which the golden rows have always
+  noted and this list left out until 2.0.1: a key repeated in any object refuses the document, where serde skips a
+  repeated unknown field (a repeated known field both refuse); and an integer `-0` reads as 0, where serde_json reads
+  the float −0.0, so an integer field takes it (serde_json refuses it) and an f64 field gets +0.0 (serde_json's −0.0).
 - **The reference for serde_json's bytes is rasayan's Python model** (`scripts/probes/probe_json.py`), verified
   against serde_json while rasayan's Rust ran; jivanu runs no Rust to know them (ADR 004).
 - **Golden rows**: every type's documents (default, perturbed, edge and special-f64 values) are class A; every type

@@ -140,7 +140,9 @@ fn _jvn_rk4_run(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out:
 
 # hisab 1.4.0's `num::rk4_trajectory`: as _jvn_rk4, storing every point (t, y) — the initial one, then one after each
 # step — into out (cap points); y ends at the final state. Ok(steps + 1), the point count, or
-# Err(JVN_ERR_SIMULATION_FAILED) for 0 steps.
+# Err(JVN_ERR_SIMULATION_FAILED) for 0 steps. The caller ensures cap >= steps + 1 and steps < 2^64 − 1: points past
+# cap are dropped silently (none for a cap of 0 or less), and steps = u64::MAX gives Ok(0). Its callers check both
+# with _jvn_epi_traj_check (error.rs's step limit, then the capacity).
 #must_use
 fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap): Result {
     return _jvn_rk4_run(f, ctx, t0, y, n, t_end, steps, work, out, cap, 1);

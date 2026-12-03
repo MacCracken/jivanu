@@ -251,7 +251,9 @@ fn _jvn_epi_traj_check(steps, cap): i64 {
 # A full SIR trajectory by forward Euler: steps + 1 states into `out` (cap states), the initial one first, then each
 # jvn_sir_step. Ok(steps + 1); Err(JVN_ERR_COMPUTATION_ERROR) for an invalid argument, a step count past error.rs's
 # limit, or a step that refuses (a compartment overflowed to inf); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < steps + 1.
-# On an error out holds no result. Mirrors `epidemiology::sir_trajectory` (Rust's default build).
+# A refused argument or buffer writes nothing; a step that refuses leaves the states before it in out, which Rust
+# drops (as ADR 005 rows 17 and 18 for the stochastic runs and the time-kill curves). Mirrors
+# `epidemiology::sir_trajectory` (Rust's default build).
 #must_use
 fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64, steps, out: *JvnSirState,
     cap): Result {

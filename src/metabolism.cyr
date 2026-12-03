@@ -897,7 +897,8 @@ fn jvn_flux_balance_analysis(net: *JvnMetabolicNetwork, objective: *f64, n_obj, 
 # threshold that is not finite: an objective that overflowed); Err(JVN_ERR_SIMULATION_FAILED) for an unbounded or
 # infeasible FBA problem; Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_reactions; Err(JVN_ERR_OUT_OF_MEMORY). The 2n + 1
 # solves share one block from `a` of a solve's worst case (src/lp.cyr's region), so `a` grows once per call, not once
-# per solve (reset it after the call). On an error out holds no result. Mirrors `metabolism::flux_variability_analysis`.
+# per solve (reset it after the call). A refusal before the solves writes nothing; a solve that fails can leave the
+# pairs before it in out: treat out as unspecified on an error. Mirrors `metabolism::flux_variability_analysis`.
 #must_use
 fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower,
     upper: *f64, n_upper, fraction: f64, out: *f64, cap): Result {

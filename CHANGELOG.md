@@ -25,6 +25,14 @@ function's signature; the one call whose behaviour is new crashed before (`jvn_r
 - **The release assets** are the bundles with their `.deps` sidecars, the source tarball and `SHA256SUMS`. The
   scaffold binary is no longer an asset (D3).
 - **After `gen.py --write`** the whole tree is compared, so no list of generated files is kept by hand (T9).
+- **Documentation** (audit part 3):
+  - the docs now say what the code does where they left it out or overstated it: the counting pass of
+    `jvn_gillespie_birth_death` is unbounded (Rust's supercritical warning); which buffers must not overlap; what
+    `out` holds after a run fails part way; when the simulators' `BufferTooSmall` comes; the refusals of negative
+    lengths;
+  - ADR 005 rows 4, 14 and 17, and ADR 007's reader limits (a repeated key, an integer `-0`), with the migration
+    guide;
+  - the roadmap's 2.1.x candidates from the external research, each with its source.
 - **Tests** (audit part 2):
   - a contract test for each fix above, each failing on 2.0.0;
   - `tests/json_oom.cyr`, which runs the JSON codecs of all 34 serde types on an allocator that fails at each

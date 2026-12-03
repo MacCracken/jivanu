@@ -118,7 +118,8 @@ struct JvnCheckerboardResult {
 # minimum's class (Synergy for a minimum of 0, as Rust's guard), *out filled (out.fic_grid = grid): Ok(n_a·n_b).
 # Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive, an empty series, or a concentration that is negative or not
 # finite (every Rust refusal, found before anything is written); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_a·n_b.
-# A well that overflows is +inf and never the minimum. Mirrors `resistance::checkerboard`.
+# A well that overflows is +inf and never the minimum. `grid` must not overlap conc_a or conc_b: they are read while
+# it is written. Mirrors `resistance::checkerboard`.
 #must_use
 fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64, out: *JvnCheckerboardResult,
     grid: *f64, cap): Result {

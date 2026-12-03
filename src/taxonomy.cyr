@@ -244,9 +244,9 @@ fn jvn_oxygen_requirement_to_json(sb, v): Result {
     return jvn_oxygen_requirement_to_json_a(default_alloc(), sb, v);
 }
 
-# Reads a OxygenRequirement from the `n`-byte document at `buf` by serde's rules (its name as a string, or
-# `{"Name":null}`; the
-# tree on allocator `a`, which the caller resets): Ok(the JVN_OXYGEN_REQUIREMENT_* value), or Err(JVN_ERR_DESERIALIZE).
+# Reads an OxygenRequirement from the `n`-byte document at `buf` by serde's rules (its name as a string, or
+# `{"Name":null}`; the tree on allocator `a`, which the caller resets): Ok(the JVN_OXYGEN_REQUIREMENT_* value), or
+# Err(JVN_ERR_DESERIALIZE).
 #must_use
 fn jvn_oxygen_requirement_from_json_a(a, buf, n): Result {
     return _jvn_enum_from_json_a(a, buf, n, &_JVN_OXYGEN_REQUIREMENT_VARIANT_BYTES,

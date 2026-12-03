@@ -608,7 +608,8 @@ fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rat
 
 # One step of n-strain competition with hisab 1.4.0's RK4 from t = 0 to dt (Rust's `hisab` build; P6), each density
 # then max(·, 0). As jvn_n_strain_competition_step, plus the integrator's scratch: `work`, `work_cap` f64s, at least
-# 6·n (Err(JVN_ERR_BUFFER_TOO_SMALL) otherwise, after Rust's own checks). out may be `populations`. The `hisab` twin of
+# 6·n (Err(JVN_ERR_BUFFER_TOO_SMALL) otherwise, after Rust's own checks). out may be `populations`, but must not
+# overlap the rates, the capacities, α or `work`: it is written while they are read. The `hisab` twin of
 # `growth::n_strain_competition_step`.
 #must_use
 fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n_rates, capacities: *f64, n_caps,
@@ -649,10 +650,13 @@ struct JvnGillespieEvent {
 # Gillespie's direct method for a birth–death process (per-capita rates b and d) from n0 (a u64) until t_end, on the
 # seeded LCG (src/rng.cyr): the initial event (0, n0), then one event per step while t < t_end and the population is
 # not 0 — the waiting time −ln(max(u1, 1e-15)) / ((b + d)·n), a birth when u2 < b·n / ((b + d)·n), the population
-# saturating at 0 and 2^64 − 1. With `out` 0 it only counts: Ok(the event count). Otherwise it writes the events to
-# `out` (cap JvnGillespieEvent): Ok(the count), or Err(JVN_ERR_BUFFER_TOO_SMALL) once a cap + 1-th event arises (the
-# count is then the one to ask for). Err(JVN_ERR_COMPUTATION_ERROR) for a negative rate or t_end not positive.
-# Mirrors `growth::gillespie_birth_death` (its `Vec`: ADR 005 row 4).
+# saturating at 0 and 2^64 − 1. With `out` 0 it only counts, Ok(the event count), and nothing bounds the count:
+# Rust's warning holds — a supercritical process (b > d) makes about e^((b − d)·t_end) events, so keep t_end modest
+# or use jvn_gillespie_ssa, which takes a max_events cap — and a total rate that overflows to +inf stops the clock
+# (dt = 0), so the count does not end in any practical time. Otherwise it writes the events to `out` (cap
+# JvnGillespieEvent) and stops at cap: Ok(the count), or Err(JVN_ERR_BUFFER_TOO_SMALL) once a cap + 1-th event
+# arises (the count is then the one to ask for). Err(JVN_ERR_COMPUTATION_ERROR) for a negative rate or t_end not
+# positive. Mirrors `growth::gillespie_birth_death` (its `Vec`: ADR 005 row 4).
 #must_use
 fn jvn_gillespie_birth_death(n0, birth_rate: f64, death_rate: f64, t_end: f64, seed, out, cap): Result {
     var e = _jvn_validate_non_negative(birth_rate);
