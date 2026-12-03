@@ -7,12 +7,12 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 355 ported; 38 at M7.
+**393 Rust tests:** 387 ported; 6 at M7 part 2.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
 | `src/biofilm.rs` | 8 | 8 | 0 | — |
-| `src/bridge.rs` | 37 | 0 | 0 | 37 (M7) |
+| `src/bridge.rs` | 37 | 31 | 0 | 6 (M7 part 2) |
 | `src/epidemiology.rs` | 31 | 31 | 0 | — |
 | `src/error.rs` | 7 | 7 | 0 | — |
 | `src/genetics.rs` | 59 | 59 | 0 | — |
@@ -25,8 +25,8 @@
 | `src/stochastic.rs` | 17 | 17 | 0 | — |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
 | `tests/integration.rs` | 22 | 22 | 0 | — |
-| `tests/validation.rs` | 18 | 17 | 0 | 1 (M7) |
-| **Total** | **393** | **355** | **0** | |
+| `tests/validation.rs` | 18 | 18 | 0 | — |
+| **Total** | **393** | **387** | **0** | |
 
 ## Where each is ported
 
@@ -40,6 +40,37 @@
 | `src/biofilm.rs` `test_quorum_sensing_above` | `tests/biofilm.tcyr` `test_quorum_sensing_above` |
 | `src/biofilm.rs` `test_quorum_sensing_at_threshold` | `tests/biofilm.tcyr` `test_quorum_sensing_at_threshold` |
 | `src/biofilm.rs` `test_quorum_sensing_below` | `tests/biofilm.tcyr` `test_quorum_sensing_below` |
+| `src/bridge.rs` `test_auc_mic_ratio` | `tests/bridge.tcyr` `test_auc_mic_ratio` |
+| `src/bridge.rs` `test_biofilm_kill_curve_dispersal_equals_planktonic` | `tests/bridge.tcyr` `test_biofilm_kill_curve_dispersal_equals_planktonic` |
+| `src/bridge.rs` `test_biofilm_kill_curve_protection` | `tests/bridge.tcyr` `test_biofilm_kill_curve_protection` |
+| `src/bridge.rs` `test_biofilm_limited_growth` | `tests/bridge.tcyr` `test_biofilm_limited_growth` |
+| `src/bridge.rs` `test_biofilm_mic_multiplier` | `tests/bridge.tcyr` `test_biofilm_mic_multiplier` |
+| `src/bridge.rs` `test_biofilm_stage_growth_modifier` | `tests/bridge.tcyr` `test_biofilm_stage_growth_modifier` |
+| `src/bridge.rs` `test_cmax_mic_ratio` | `tests/bridge.tcyr` `test_cmax_mic_ratio` |
+| `src/bridge.rs` `test_dose_for_cmax_mic` | `tests/bridge.tcyr` `test_dose_for_cmax_mic` |
+| `src/bridge.rs` `test_iv_time_kill_below_mic` | `tests/bridge.tcyr` `test_iv_time_kill_below_mic` |
+| `src/bridge.rs` `test_iv_time_kill_matches_analytic_integral` | `tests/bridge.tcyr` `test_iv_time_kill_matches_analytic_integral` |
+| `src/bridge.rs` `test_iv_time_kill_trajectory` | `tests/bridge.tcyr` `test_iv_time_kill_trajectory` |
+| `src/bridge.rs` `test_multi_dose_accumulation` | `tests/bridge.tcyr` `test_multi_dose_accumulation` |
+| `src/bridge.rs` `test_multi_dose_before_dose` | `tests/bridge.tcyr` `test_multi_dose_before_dose` |
+| `src/bridge.rs` `test_multi_dose_first_dose` | `tests/bridge.tcyr` `test_multi_dose_first_dose` |
+| `src/bridge.rs` `test_multi_dose_matches_superposition` | `tests/bridge.tcyr` `test_multi_dose_matches_superposition` |
+| `src/bridge.rs` `test_oral_time_kill_params_serde_roundtrip` | `tests/bridge.tcyr` `test_oral_time_kill_params_serde_roundtrip` |
+| `src/bridge.rs` `test_oral_time_kill_trajectory` | `tests/bridge.tcyr` `test_oral_time_kill_trajectory` |
+| `src/bridge.rs` `test_pae_above_mic` | `tests/bridge.tcyr` `test_pae_above_mic` |
+| `src/bridge.rs` `test_pae_below_mic` | `tests/bridge.tcyr` `test_pae_below_mic` |
+| `src/bridge.rs` `test_regrowth_time` | `tests/bridge.tcyr` `test_regrowth_time` |
+| `src/bridge.rs` `test_regrowth_time_never_exceeds` | `tests/bridge.tcyr` `test_regrowth_time_never_exceeds` |
+| `src/bridge.rs` `test_steady_state_trough` | `tests/bridge.tcyr` `test_steady_state_trough` |
+| `src/bridge.rs` `test_steady_state_trough_short_interval` | `tests/bridge.tcyr` `test_steady_state_trough_short_interval` |
+| `src/bridge.rs` `test_time_above_mic` | `tests/bridge.tcyr` `test_time_above_mic` |
+| `src/bridge.rs` `test_time_above_mic_below_threshold` | `tests/bridge.tcyr` `test_time_above_mic_below_threshold` |
+| `src/bridge.rs` `test_time_kill_absurd_steps_is_error` | `tests/bridge.tcyr` `test_time_kill_absurd_steps_is_error` |
+| `src/bridge.rs` `test_time_kill_ode_growth_no_drug` | `tests/bridge.tcyr` `test_time_kill_ode_growth_no_drug` |
+| `src/bridge.rs` `test_time_kill_ode_high_drug` | `tests/bridge.tcyr` `test_time_kill_ode_high_drug` |
+| `src/bridge.rs` `test_time_kill_ode_no_growth` | `tests/bridge.tcyr` `test_time_kill_ode_no_growth` |
+| `src/bridge.rs` `test_time_kill_point_serde_roundtrip` | `tests/bridge.tcyr` `test_time_kill_point_serde_roundtrip` |
+| `src/bridge.rs` `test_time_kill_survival_starts_at_one_and_never_increases` | `tests/bridge.tcyr` `test_time_kill_survival_starts_at_one_and_never_increases` |
 | `src/epidemiology.rs` `test_case_fatality_rate` | `tests/epidemiology.tcyr` `test_case_fatality_rate` |
 | `src/epidemiology.rs` `test_case_fatality_rate_deaths_exceed_cases` | `tests/epidemiology.tcyr` `test_case_fatality_rate_deaths_exceed_cases` |
 | `src/epidemiology.rs` `test_case_fatality_rate_zero_cases` | `tests/epidemiology.tcyr` `test_case_fatality_rate_zero_cases` |
@@ -372,6 +403,7 @@
 | `tests/integration.rs` `test_vaccination_suppresses_r_eff` | `tests/epidemiology.tcyr` `test_integration_vaccination_suppresses_r_eff` |
 | `tests/validation.rs` `validate_aerobic_atp_yield` | `tests/metabolism.tcyr` `test_validate_aerobic_atp_yield` |
 | `tests/validation.rs` `validate_amino_acid_mw_extremes` | `tests/genetics.tcyr` `test_validate_amino_acid_mw_extremes` |
+| `tests/validation.rs` `validate_aminoglycoside_pk_pd_target` | `tests/bridge.tcyr` `test_validate_aminoglycoside_pk_pd_target` |
 | `tests/validation.rs` `validate_competitive_inhibition_vmax_unchanged` | `tests/metabolism.tcyr` `test_validate_competitive_inhibition_vmax_unchanged` |
 | `tests/validation.rs` `validate_covid_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_covid_herd_immunity` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |

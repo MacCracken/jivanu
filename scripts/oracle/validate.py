@@ -14,8 +14,9 @@ imports only the token codec (golden.py), and recomputes every output another wa
 - json (serde_json's text and reading decisions): check_json.py — exact-fraction shortest digits, a byte-level
   escaper and a hand-written RFC 8259 parser, sharing nothing with the emitter's model_json.py.
 It also fixes each function's class (a row's class may not be widened), and checks ADR 006's accuracy references: the
-simplex against exact rationals (exact_lp.py), the integrators' observed order, and every closed form of M2–M5 against
-its exact formula within its fixed bound (closed_forms.py). Exit status 1 on any disagreement."""
+simplex against exact rationals (exact_lp.py), the integrators' and the time-kill trapezoid's observed orders, every
+closed form of M2–M5 and M7 against its exact formula within its fixed bound (closed_forms.py), and the samplers' and
+SSA's histograms against their exact laws (stats.py). Exit status 1 on any disagreement."""
 import math
 import struct
 import sys
@@ -115,6 +116,14 @@ CLASS.update({"stochastic::gillespie_ssa": "C", "stochastic::tau_leaping": "C", 
               "stochastic::gillespie_ssa [final histogram]": "C", "growth::gillespie_birth_death [final histogram]": "C"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("StochasticReaction", "StochasticState")})
+CLASS.update({f"bridge::{fn}": "C" for fn in ("time_above_mic", "regrowth_time", "post_antibiotic_effect",
+                                               "multi_dose_concentration", "steady_state_trough", "time_kill_ode_step",
+                                               "biofilm_kill_curve", "iv_time_kill", "oral_time_kill")})
+CLASS.update({f"bridge::{fn}": "B" for fn in ("cmax_mic_ratio", "auc_mic_ratio", "dose_for_cmax_mic",
+                                               "biofilm_limited_growth")})
+CLASS.update({"bridge::biofilm_stage_growth_modifier": "A", "bridge::biofilm_mic_multiplier": "A"})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("TimeKillPoint", "OralTimeKillParams")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -3146,6 +3155,218 @@ def check_stochastic(root, rows):
     return bad
 
 
+# ── bridge (M7 part 1): bridge.rs's bridges a second time, and the time-kill trapezoid's order ──
+#
+# Each function with exact rationals (x_*) and the decimal model's exp and ln, on this file's own models of what
+# bridge.rs calls (_pk_eval's IV and oral concentrations and AUC, _rs_kill, _bf_eval's diffusion, _gr_monod, _mb_eval's
+# Emax); every comparison — the C₀ ≤ MIC guards, a dose not yet given, the PAE's Cmax ≤ MIC — on _rs_key. The stage
+# tables are read from bridge.rs's text here (a line scan of the two match blocks) and the data file's cells compared
+# with them in biofilm.rs's variant order. The time-kill rows run the trapezoid on the log-survival rate from +0.0, point
+# by point. Then the convergence family, one IV problem above the MIC throughout at steps 8 … 128 over t ∈ [0, 5],
+# against the exact integral ln S(T) = −k·[C₀/(MIC·k_e)·(1 − e^(−k_e·T)) − T] (decimal, 50 digits): the trapezoid's
+# global error falls as dt², an observed order within ADR 006's bounds.
+
+_BR_CAP = ((1 << 63) - 1) // 64              # error.rs's trajectory_capacity: steps + 1 ≤ isize::MAX / 64
+BR_ORDER = (1.9, 2.1)
+
+
+def _br_tables(root):
+    """{fn: {variant: value}} of the two stage functions, from bridge.rs's match arms."""
+    text = (root / "rust-old" / "src" / "bridge.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+    out = {}
+    for fn in ("biofilm_stage_growth_modifier", "biofilm_mic_multiplier"):
+        body = text[text.index(f"pub const fn {fn}("):]
+        body = body[:body.index("\n}\n")]
+        out[fn] = {}
+        for line in body.split("\n"):
+            if "BiofilmStage::" in line and "=>" in line:
+                lhs, rhs = line.split("=>")
+                out[fn][lhs.strip().split("::")[-1]] = float(rhs.strip().rstrip(","))
+    return out
+
+
+def _br_c0(a):
+    """time_above_mic's and regrowth_time's value, None where C₀ = dose / V_d ≤ MIC."""
+    _pos(*a)
+    c0 = x_div(a[0], a[1])
+    if _rs_key(c0) <= _rs_key(a[3]):
+        return None
+    return x_div(cr_ln(x_div(c0, a[3])), a[2])
+
+
+def _br_eval(fn, a):
+    if fn in ("time_above_mic", "regrowth_time"):
+        v = _br_c0(a)
+        return v if v is not None else (0.0 if fn == "time_above_mic" else "n:")
+    if fn == "cmax_mic_ratio":
+        _pos(*a)
+        return x_div(a[0], x_mul(a[1], a[2]))
+    if fn == "auc_mic_ratio":
+        _pos(a[3])
+        return x_div(_pk_eval("auc_iv_bolus", a[:3]), a[3])
+    if fn == "dose_for_cmax_mic":
+        _pos(*a)
+        return x_mul(x_mul(a[0], a[1]), a[2])
+    if fn == "steady_state_trough":
+        _pos(*a)
+        decay = cr_exp(x_mul(x_neg(a[2]), a[3]))
+        return x_div(x_mul(x_div(a[0], a[1]), decay), x_sub(1.0, decay))
+    if fn == "biofilm_limited_growth":
+        mu, k_s, s, dz, dif = a
+        _pos(mu, k_s)
+        _nonneg(s)
+        _pos(dz, dif)
+        return _gr_monod(_bf_eval("diffusion_through_matrix", [s, dz, dif]), mu, k_s)
+    if fn == "post_antibiotic_effect":
+        cmax, mic, pae = a
+        _nonneg(cmax)
+        _pos(mic)
+        _nonneg(pae)
+        if _rs_key(cmax) <= _rs_key(mic):
+            return 0.0
+        return x_mul(pae, cr_ln(x_div(cmax, mic)))
+    if fn == "time_kill_ode_step":
+        n, cap, r, c, e_max, ec50, h, dt = a
+        _nonneg(n)
+        _pos(cap)
+        _nonneg(r, c, e_max)
+        _pos(ec50, h, dt)
+        kill = _mb_eval("emax_model", [c, e_max, ec50, h])
+        growth = x_mul(x_mul(r, n), x_sub(1.0, x_div(n, cap)))
+        return _ep_max0(x_add(n, x_mul(x_sub(growth, x_mul(kill, n)), dt)))
+    raise KeyError(fn)
+
+
+def _br_multi(a, n_doses):
+    dose, v_d, k_e, tau, t = a
+    _pos(dose, v_d, k_e, tau)
+    _nonneg(t)
+    c0 = x_div(dose, v_d)
+    total, k = 0.0, 0
+    while k < n_doses:
+        td = x_mul(tau, u64_as_f64(k))
+        if _rs_key(t) < _rs_key(td):
+            break
+        total = x_add(total, x_mul(c0, cr_exp(x_mul(x_neg(k_e), x_sub(t, td)))))
+        k += 1
+    return total
+
+
+def _br_time_kill(dt, steps, mic, kill, conc):
+    """[(t, C, S)]: the trapezoid on ln kill_curve(C(t)) from +0.0, or raises _Refused."""
+    if steps + 1 > _BR_CAP:
+        raise _Refused("ComputationError")
+    pts, log_s, prev = [], 0.0, None
+    for step in range(steps + 1):
+        t = x_mul(dt, u64_as_f64(step))
+        c = conc(t)
+        rate = cr_ln(_rs_kill(c, mic, kill))
+        if prev is not None:
+            log_s = x_add(log_s, x_mul(x_mul(0.5, dt), x_add(prev, rate)))
+        prev = rate
+        pts.append((t, c, cr_exp(log_s)))
+    return pts
+
+
+def _br_run(name, a, steps):
+    if name == "iv_time_kill":
+        dose, v_d, k_e, mic, kill, dt = a
+        _pos(*a)
+        return _br_time_kill(dt, steps, mic, kill, lambda t: _pk_eval("iv_bolus_concentration", [dose, v_d, k_e, t]))
+    dose, f, v_d, k_a, k_e, mic, kill, dt = a
+    _pos(*a)
+    return _br_time_kill(dt, steps, mic, kill,
+                         lambda t: _pk_eval("oral_concentration", [dose, f, v_d, k_a, k_e, t]))
+
+
+def _br_orders(conv):
+    """conv: {steps: (the problem's six inputs, the last point (t, S))}. The trapezoid's observed order against the exact
+    log-survival integral."""
+    steps = sorted(conv)
+    errs = []
+    for s in steps:
+        a, (t_end, surv) = conv[s]
+        dose, v_d, k_e, mic, k = (Decimal(x) for x in a[:5])
+        with localcontext() as c:
+            c.prec = 50
+            exact = -k * (dose / v_d / (mic * k_e) * (1 - (-k_e * Decimal(t_end)).exp()) - Decimal(t_end))
+            errs.append(abs(Decimal(surv).ln() - exact))
+    orders = [math.log2(float(x / y)) for x, y in zip(errs, errs[1:])]
+    lo, hi = BR_ORDER
+    ok = len(steps) == 5 and all(lo <= o <= hi for o in orders[1:])
+    print(f"  bridge: iv_time_kill's trapezoid at steps {steps[0] if steps else '-'} … {steps[-1] if steps else '-'}: "
+          f"log-survival errors {float(errs[0]) if errs else 0:.2e} … {float(errs[-1]) if errs else 0:.2e}, orders "
+          f"{', '.join(f'{o:.3f}' for o in orders)} (bound {lo}–{hi} past the first){'' if ok else ' — FAILED'}")
+    return 0 if ok else 1
+
+
+def _br_same(o, w):
+    """An output token against an expected value: `n:` for None, else an f64 bit-identical (or both NaN); a token of
+    the wrong kind is a disagreement, not an exception."""
+    if isinstance(w, str):
+        return o == w
+    return o.startswith("f:") and len(o) == 18 and same_f(o, w)
+
+
+def check_bridge(root, rows):
+    structs = module_structs(root, "bridge")
+    stages = module_enums(root, "biofilm")["BiofilmStage"]
+    tables = _br_tables(root)
+    notes = _golden_notes(root, "bridge")
+    conv = {}
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        name = fn.split("::", 1)[1] if fn.startswith("bridge::") else None
+        try:
+            if fn.startswith("serde_json::"):
+                ok = _f64_struct_json(fn, ins, outs, structs, notes)
+            elif name in tables:
+                v = ins[0].split(".", 1)[1]
+                ok = ins[0].startswith("e:BiofilmStage.") and v in stages and len(outs) == 1 and \
+                    _br_same(outs[0], tables[name][v])
+            elif name == "biofilm_kill_curve":
+                c, mic, k = (fbits(tok_f(x)) for x in ins[:3])
+                mult = tables["biofilm_mic_multiplier"][ins[3].split(".", 1)[1]]
+                ok = len(outs) == 1 and _br_same(outs[0], _rs_kill(c, x_mul(mic, mult), k))
+            elif name == "multi_dose_concentration":
+                a = [fbits(tok_f(x)) for x in ins[:4]] + [fbits(tok_f(ins[5]))]
+                ok = len(outs) == 1 and _br_same(outs[0], _br_multi(a, int(ins[4][2:])))
+            elif name in ("iv_time_kill", "oral_time_kill"):
+                a = [fbits(tok_f(x)) for x in ins[:-1]]
+                steps = int(ins[-1][2:])
+                pts = _br_run(name, a, steps)
+                want = [f"v:{len(pts)}"] + [x for pt in pts for x in pt]
+                ok = len(outs) == len(want) and outs[0] == want[0] and all(
+                    _br_same(o, w) for o, w in zip(outs[1:], want[1:]))
+                if ok and "convergence" in notes.get((fn, " ".join(ins)), ""):
+                    conv[steps] = (a, pts[-1][::2])
+            else:
+                want = _br_eval(name, [fbits(tok_f(x)) for x in ins])
+                ok = len(outs) == 1 and _br_same(outs[0], want)
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED bridge: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    d = cyr_items(root / "src" / "bridge_data.cyr")
+    for fn, var in (("biofilm_stage_growth_modifier", "_JVN_BIOFILM_STAGE_GROWTH_MODIFIER"),
+                    ("biofilm_mic_multiplier", "_JVN_BIOFILM_MIC_MULTIPLIER")):
+        cells = d.get(var, [])
+        if len(tables[fn]) != len(stages) or [tobits(cyr_num(x)) for x in cells] != \
+                [tobits(tables[fn][v]) for v in stages]:
+            bad += 1
+            print(f"  bridge_data.cyr: {var}")
+    for struct, fields in structs.items():
+        var = "_JVN_" + "".join(("_" + ch if ch.isupper() and k else ch.upper()) for k, ch in enumerate(struct)) + \
+            "_FIELDS"
+        names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
+        if [n.decode() for n in names] != [f for f, _ in fields]:
+            bad += 1
+            print(f"  bridge_data.cyr: {var}")
+    return bad + _br_orders(conv)
+
+
 def main(argv):
     root = Path(argv[1] if len(argv) > 1 else ".").resolve()
     gold = root / "tests" / "golden"
@@ -3206,6 +3427,8 @@ def main(argv):
             bad += check_resistance(root, rows)
         if name == "stochastic":
             bad += check_stochastic(root, rows)
+        if name == "bridge":
+            bad += check_bridge(root, rows)
         if name in closed_forms.MODULES:
             print(f"  {name}: closed forms against their exact formulas (ADR 006, c = e / (1 + κ + A)):")
             bad += closed_forms.check(name, rows)

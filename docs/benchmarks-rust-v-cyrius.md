@@ -38,10 +38,13 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | resistance/kill_curve | 13.12 ns | 78 ns | 5.9× | M5 part 3 |
 | stochastic/gillespie_ssa_100 | 2.51 µs | 14.3 µs | 5.7× | M6 part 1 |
 | stochastic/tau_leaping_1e6_pop | 817.73 ns | 6.07 µs | 7.4× | M6 part 1 |
+| bridge/biofilm_kill_curve | 11.39 ns | 22 ns | 1.9× | M7 part 1 |
+| bridge/iv_time_kill_100 | 2.65 µs | 26.6 µs | 10.0× | M7 part 1 |
+| bridge/multi_dose_concentration_30 | 47.51 ns | 407 ns | 8.6× | M7 part 1 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 3 join with their module: bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. All 27 are now ported.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -159,4 +162,15 @@ growth's gillespie_birth_death_100 measured 8.3–8.9 µs in the same runs again
   `sqrt` (the sampler's setup is per draw, as rng.rs's): the accuracy reference's cost (ADR 006), kept.
 - An earlier run on a busier host measured 25.8 µs and 10.4 µs (growth's Gillespie 8.7 µs): the record is the quieter
   runs'.
+
+## M7 part 1 (2026-12-02): the bridges
+
+- **biofilm_kill_curve** at a mature biofilm's effective MIC of 100 is below it: the multiplier lookup, a multiply and
+  kill_curve's three validations, no `exp` — 22 ns against Rust's 11.4.
+- **iv_time_kill_100** is 101 points, each an IV concentration (its four validations and an `exp`), a kill curve (an
+  `exp` while C > MIC, the first 28 points), an `ln` and an `exp` for the survival: 331 correctly rounded primitives.
+  Measured alone, net of the loop, `exp` costs 43 ns and `ln` 54 ns, so about 15 µs of the 26.6 µs is the primitives
+  (ADR 006) and the rest the validated calls Rust makes too; its glibc `exp` and `ln` take a few ns. The points go into
+  one reused caller buffer, where Rust allocates a Vec per call.
+- **multi_dose_concentration_30** gives 5 of its 30 doses by t = 36 h: five `exp`s, 407 ns.
 

@@ -21,7 +21,8 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M4 Genetics | done 2026-12-02 (genetics.rs) |
 | M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
 | M6 Stochastic | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
-| M7–M8 | not started |
+| M7 Bridges | part 1 done 2026-12-02 (bridge.rs's base bridges); part 2 (the kimiya bridges, `[lib.kimiya]`) next |
+| M8 | not started |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -219,6 +220,20 @@ M6 part 2 (2026-12-02; M6 done):
   Kendall's birth–death) with fixed bounds, χ² p ≥ 10⁻³ and |z| ≤ 4: measured p 0.033–0.979, |z| ≤ 1.92. Eight planted
   bugs fail it; PTRS's 0.43 read as 0.93 is no distribution change (its rejection test absorbs it).
 
+M7 part 1 (2026-12-02):
+- `src/bridge.cyr`: bridge.rs's 15 base bridges — the IV and oral time-kill curves on one trapezoid integrator (its
+  concentration a private callback; the points into a caller buffer), T>MIC, Cmax/MIC, AUC/MIC, the regrowth time
+  (Option as Ok(1)/Ok(0) and out[0]), the dose for a target, multi-dosing, the trough, diffusion-limited biofilm growth,
+  the stage factors and the biofilm kill curve, the PAE, the ODE step — and the two structs' codecs (ADR 005 row 18);
+  `src/bridge_data.cyr` generated, its stage tables read from the source's `match` arms (`rustsrc.fn_match`).
+- Golden `bridge.tsv` 3,357 rows (14,129 time-kill points), every value at 0 ulp on the first run; 14 golden and 12 port
+  mutations caught. ADR 006: bridge's 11 closed forms (2,459 values within their bounds, worst c 0.746; guards on
+  rounded values taken as the source does, counts held fixed in κ, two new amplifications) and the time-kill
+  trapezoid's order (2.000); `steady_state_trough` cancels for small k_e·τ, a 2.1.x candidate.
+- bridge.rs 31 of its 37 tests (its 6 kimiya ones at part 2) and validation.rs's PK/PD test; surface parity and the
+  ledger schedule the kimiya feature's items for part 2 (`SCHEDULED_FEATURES`). Benchmarks: biofilm_kill_curve 22 ns,
+  iv_time_kill_100 26.6 µs, multi_dose_concentration_30 407 ns (Rust 11.39 ns, 2.65 µs, 47.51 ns): 27 of 27 twins.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -236,37 +251,39 @@ M6 part 2 (2026-12-02; M6 done):
   `src/metabolism.cyr` (parts 2a–2b); `src/genetics.cyr` (M4); `src/epidemiology_data.cyr` and
   `src/epidemiology.cyr` (M5 part 1), `src/pharmacokinetics_data.cyr` and `src/pharmacokinetics.cyr` (part 2),
   `src/resistance_data.cyr` and `src/resistance.cyr` (part 3); `src/stochastic_data.cyr` and `src/stochastic.cyr` (M6
-  part 1); the scaffold's `src/main.cyr`.
+  part 1); `src/bridge_data.cyr` and `src/bridge.cyr` (M7 part 1); the scaffold's `src/main.cyr`.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
-  (`rust-test-ledger.md`): 355 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, taxonomy 14, lp 7,
-  metabolism 52, genetics 59, epidemiology 31, pharmacokinetics 29, resistance 21, stochastic 17, integration 22,
-  validation 17), 0 due unported;
-  the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
+  (`rust-test-ledger.md`): 387 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, taxonomy 14, lp 7,
+  metabolism 52, genetics 59, epidemiology 31, pharmacokinetics 29, resistance 21, stochastic 17, bridge 31,
+  integration 22, validation 18), 0 due unported; bridge.rs's 6 kimiya tests at M7 part 2. lib.rs's doc test is ported
+  too (`tests/growth.tcyr`).
 - Accuracy references (ADR 006, in `validate.py`): the simplex against exact rationals, the integrators' observed
-  orders, the 47 closed forms against their exact formulas (13,348 values within their bounds), and the samplers' and
-  SSA's 17 histograms against their exact laws (`stats.py`).
-- Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754,
+  orders and the time-kill trapezoid's, the 58 closed forms against their exact formulas (15,807 values within their
+  bounds), and the samplers' and SSA's 17 histograms against their exact laws (`stats.py`).
+- Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754, bridge
+  3,357 (C 2,260, B 1,047, A 50),
   epidemiology 2,918 (B 2,814, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,671
   (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
   7,622 (C 568, B 5,110, A 1,944), numerics 1,245 (B), pharmacokinetics 2,893 (B 1,672, C 1,178, A 43), resistance
   2,019 (C 585, B 976, A 458), rng 336 (A 42, C 294), stochastic 554 (C 228, A 326), taxonomy 619 (A); `validate.py`
   agrees on every row.
-- Parity harness: 75,547 ok, 142 accepted (ADR 007's reader limits 109, ADR 005 row 11 1, row 14 27, row 16 5), 0
+- Parity harness: 78,902 ok, 144 accepted (ADR 007's reader limits 111, ADR 005 row 11 1, row 14 27, row 16 5), 0
   failed, 0 pending; the same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
 - Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8, taxonomy.rs 14 of 14,
   lp.rs 7 of 7, metabolism.rs 52 of 52, genetics.rs 59 of 59, epidemiology.rs 31 of 31, pharmacokinetics.rs 29 of 29,
-  resistance.rs 21 of 21, stochastic.rs 17 of 17 (`tests/<module>.tcyr`, one file per module); `tests/numerics.tcyr`;
+  resistance.rs 21 of 21, stochastic.rs 17 of 17, bridge.rs 31 of 37 (`tests/<module>.tcyr`, one file per module);
+  `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
 
 ## Benchmarks
 
 - Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
-- Cyrius: `tests/jivanu.bcyr`, 24 of the 27 twins so far (growth's 5, metabolism's 5, genetics' 4, epidemiology's
-  3, pharmacokinetics' 3, resistance's 2, stochastic's 2), plus the Euler builds beside the RK4 ones
+- Cyrius: `tests/jivanu.bcyr`, all 27 twins (growth's 5, metabolism's 5, genetics' 4, epidemiology's 3,
+  pharmacokinetics' 3, resistance's 2, stochastic's 2, bridge's 3), plus the Euler builds beside the RK4 ones
   (`docs/benchmarks-rust-v-cyrius.md`).
 
 ## Dependencies
@@ -285,6 +302,7 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M6 is done. Every ADR 006 accuracy row is now measured except the literature values, which travel with each module's
-tests. Next: M7, the bridges (bridge.rs: the cross-crate functions, with `[lib.kimiya]`'s kimiya bridges; port plan
-§6).
+M7 part 1 is done: every function of `[lib]` is ported. Next: M7 part 2, bridge.rs's four kimiya bridges
+(`src/bridge_kimiya.cyr`, the `[lib.kimiya]` bundle on kimiya 2.0.1: arrhenius_growth_modifier,
+h_concentration_to_growth_modifier, temperature_adjusted_michaelis_menten, chemical_half_life_to_pk), their 6 tests and
+golden rows built and replayed on that profile.

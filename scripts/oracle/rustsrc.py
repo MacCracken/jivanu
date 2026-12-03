@@ -139,6 +139,28 @@ def method_match(module, ty, method):
     return out
 
 
+def fn_match(module, fn, enum):
+    """`match <arg> { <path>::<enum>::A | … => value, … }` in the free function `pub (const) fn <fn>(…)`: {variant:
+    value text}. Every arm names its variants by `<enum>::`; a wildcard arm raises (bridge.rs's stage tables, M7
+    part 1)."""
+    code = _code(module)
+    m = re.search(r"pub (?:const )?fn " + fn + r"\([^)]*\)[^{]*\{", code)
+    if not m:
+        raise ValueError(f"{module}: no fn {fn}")
+    body = _block(code, m.end() - 1)
+    mm = re.search(r"match \w+\s*\{", body)
+    arms = _block(body, mm.end() - 1)
+    out = {}
+    for lhs, rhs in re.findall(r"((?:\|?\s*(?:\w+::)*" + enum + r"::[A-Za-z0-9]+\s*)+)=>\s*([^,]+),", arms):
+        for v in re.findall(enum + r"::([A-Za-z0-9]+)", lhs):
+            if v in out:
+                raise ValueError(f"{module}::{fn}: {v} twice")
+            out[v] = rhs.strip()
+    if "_ =>" in arms:
+        raise ValueError(f"{module}::{fn}: a wildcard arm")
+    return out
+
+
 def codon_arms():
     """genetics::decode_codon's arms: {codon (uppercase ASCII): AminoAcid variant}; every one of the 64 exactly once."""
     code = _code("genetics")

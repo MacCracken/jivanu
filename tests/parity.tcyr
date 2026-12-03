@@ -50,6 +50,8 @@ include "src/resistance_data.cyr"
 include "src/resistance.cyr"
 include "src/stochastic_data.cyr"
 include "src/stochastic.cyr"
+include "src/bridge_data.cyr"
+include "src/bridge.cyr"
 include "tests/parity_core.cyr"
 
 # The Rust variant name of a JVN_ERR_* code (src/error.cyr).
@@ -2833,6 +2835,161 @@ fn _par_stochastic(fp, fl): i64 {
     return _par_sto_run(fp, fl);
 }
 
+# ── bridge (M7 part 1) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+# Appends a time-kill curve's Result: `v:count`, then each point's time, concentration and survival; or its error.
+fn _par_br_curve(t, v, buf): i64 {
+    if (is_ok(t) == 0) {
+        _par_got_err(v);
+        return 1;
+    }
+    _par_epi_traj(buf, v, 3);
+    return 1;
+}
+
+# The BiofilmStage of input token k (a JVN_BIOFILM_STAGE_* value), or -1.
+fn _par_br_stage(k): i64 {
+    return _par_in_enum(k, "BiofilmStage", &_JVN_BIOFILM_STAGE_VARIANT_BYTES, &_JVN_BIOFILM_STAGE_VARIANT_OFF,
+        JVN_BIOFILM_STAGE_COUNT);
+}
+
+# The bridge rows: the PK/PD indices, multi-dosing, the biofilm bridges, the ODE step, both time-kill curves, the JSON.
+fn _par_bridge(fp, fl): i64 {
+    if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_br_json(fp, fl); }
+    if (_par_eq(fp, fl, "bridge::biofilm_stage_growth_modifier") == 1) {
+        var g: f64 = jvn_biofilm_stage_growth_modifier(_par_br_stage(0));
+        _par_got_f(g);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::biofilm_mic_multiplier") == 1) {
+        var m: f64 = jvn_biofilm_mic_multiplier(_par_br_stage(0));
+        _par_got_f(m);
+        return 1;
+    }
+    var a: f64[9];
+    var j = 0;
+    while (j < 9) {
+        store64(&a + j * 8, _par_in(j));
+        j = j + 1;
+    }
+    if (_par_eq(fp, fl, "bridge::biofilm_kill_curve") == 1) {
+        var tb, vb = jvn_biofilm_kill_curve(a[0], a[1], a[2], _par_br_stage(3));
+        return _par_got_result_f(tb, vb);
+    }
+    if (_par_eq(fp, fl, "bridge::iv_time_kill") == 1) {
+        var steps = _par_in(6);
+        var cap = 0;
+        if (steps >= 0 && steps < 100000) { cap = steps + 1; }
+        var buf = alloc(cap * 24 + 8);
+        var ti, vi = jvn_iv_time_kill(a[0], a[1], a[2], a[3], a[4], a[5], steps, buf, cap);
+        return _par_br_curve(ti, vi, buf);
+    }
+    if (_par_eq(fp, fl, "bridge::oral_time_kill") == 1) {
+        var steps2 = _par_in(8);
+        var cap2 = 0;
+        if (steps2 >= 0 && steps2 < 100000) { cap2 = steps2 + 1; }
+        var buf2 = alloc(cap2 * 24 + 8);
+        var to, vo = jvn_oral_time_kill(&a, a[7], steps2, buf2, cap2);
+        return _par_br_curve(to, vo, buf2);
+    }
+    if (_par_eq(fp, fl, "bridge::multi_dose_concentration") == 1) {
+        var tm, vm = jvn_multi_dose_concentration(a[0], a[1], a[2], a[3], _par_in(4), a[5]);
+        return _par_got_result_f(tm, vm);
+    }
+    if (_par_eq(fp, fl, "bridge::regrowth_time") == 1) {
+        var x: f64[1];
+        var tr, vr = jvn_regrowth_time(a[0], a[1], a[2], a[3], &x);
+        if (is_ok(tr) == 0) {
+            _par_got_err(vr);
+            return 1;
+        }
+        if (vr == 0) {
+            _par_got_none();
+            return 1;
+        }
+        _par_got_f(x[0]);
+        return 1;
+    }
+    if (_par_eq(fp, fl, "bridge::time_above_mic") == 1) {
+        var t1, v1 = jvn_time_above_mic(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(t1, v1);
+    }
+    if (_par_eq(fp, fl, "bridge::cmax_mic_ratio") == 1) {
+        var t2, v2 = jvn_cmax_mic_ratio(a[0], a[1], a[2]);
+        return _par_got_result_f(t2, v2);
+    }
+    if (_par_eq(fp, fl, "bridge::auc_mic_ratio") == 1) {
+        var t3, v3 = jvn_auc_mic_ratio(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(t3, v3);
+    }
+    if (_par_eq(fp, fl, "bridge::dose_for_cmax_mic") == 1) {
+        var t4, v4 = jvn_dose_for_cmax_mic(a[0], a[1], a[2]);
+        return _par_got_result_f(t4, v4);
+    }
+    if (_par_eq(fp, fl, "bridge::steady_state_trough") == 1) {
+        var t5, v5 = jvn_steady_state_trough(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(t5, v5);
+    }
+    if (_par_eq(fp, fl, "bridge::biofilm_limited_growth") == 1) {
+        var t6, v6 = jvn_biofilm_limited_growth(a[0], a[1], a[2], a[3], a[4]);
+        return _par_got_result_f(t6, v6);
+    }
+    if (_par_eq(fp, fl, "bridge::post_antibiotic_effect") == 1) {
+        var t7, v7 = jvn_post_antibiotic_effect(a[0], a[1], a[2]);
+        return _par_got_result_f(t7, v7);
+    }
+    if (_par_eq(fp, fl, "bridge::time_kill_ode_step") == 1) {
+        var t8, v8 = jvn_time_kill_ode_step(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+        return _par_got_result_f(t8, v8);
+    }
+    return 0;
+}
+
+# The two structs' JSON rows.
+fn _par_br_json(fp, fl): i64 {
+    var point = _par_eq(fp, fl, "serde_json::to_string<TimeKillPoint>");
+    point = point | _par_eq(fp, fl, "serde_json::from_slice<TimeKillPoint>");
+    var params = _par_eq(fp, fl, "serde_json::to_string<OralTimeKillParams>");
+    params = params | _par_eq(fp, fl, "serde_json::from_slice<OralTimeKillParams>");
+    if (point == 0 && params == 0) { return 0; }
+    var n = 7;
+    if (point == 1) { n = 3; }
+    var w: f64[7];
+    if (_par_starts(fp, fl, "serde_json::to_string<") == 1) {
+        var j = 0;
+        while (j < n) {
+            store64(&w + j * 8, _par_in(j));
+            j = j + 1;
+        }
+        var sb = str_builder_new();
+        var tw = 0;
+        if (point == 1) {
+            var a0, b0 = jvn_time_kill_point_to_json(sb, &w);
+            tw = a0;
+        } else {
+            var a1, b1 = jvn_oral_time_kill_params_to_json(sb, &w);
+            tw = a1;
+        }
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var tr = 0;
+    var vr = 0;
+    if (point == 1) {
+        var c0, d0 = jvn_time_kill_point_from_json(bp, _par_bytes_n, &w);
+        tr = c0;
+        vr = d0;
+    } else {
+        var c1, d1 = jvn_oral_time_kill_params_from_json(bp, _par_bytes_n, &w);
+        tr = c1;
+        vr = d1;
+    }
+    return _par_epi_got(tr, vr, &w, n);
+}
+
 # One row: fill the got list (1 handled, 0 pending, -1 unusable).
 fn _par_dispatch(mp, ml, fp, fl): i64 {
     _par_got_n = 0;
@@ -2853,6 +3010,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "pharmacokinetics") == 1) { return _par_pharmacokinetics(fp, fl); }
     if (_par_eq(mp, ml, "resistance") == 1) { return _par_resistance(fp, fl); }
     if (_par_eq(mp, ml, "stochastic") == 1) { return _par_stochastic(fp, fl); }
+    if (_par_eq(mp, ml, "bridge") == 1) { return _par_bridge(fp, fl); }
     return 0;
 }
 

@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE / "emit"))
 import mpfr  # noqa: E402  (after the path set-up)
 
 # Emission order; tests/golden/modules.txt lists them for the parity harness.
-MODULES = ["biofilm", "constants", "epidemiology", "error", "genetics", "genetics_tables", "growth", "json", "lp", "math",
+MODULES = ["biofilm", "bridge", "constants", "epidemiology", "error", "genetics", "genetics_tables", "growth", "json", "lp", "math",
            "metabolism", "numerics", "pharmacokinetics", "resistance", "rng", "stochastic", "taxonomy"]
 
 DIGEST_HEAD = ("# sha256 of every file gen.py writes to tests/golden/ (ADR 004, P3). The corpus is never committed;\n"

@@ -57,7 +57,9 @@ def enum_section(module, enum, prefix, cyr, names):
 
 def fields_section(module, struct, var, fields):
     data = [b for f in fields for b in list(f.encode("ascii")) + [0]]
-    out = [f"# {module}::{struct}'s field names, NUL-separated in declaration order: {', '.join(fields)}.",
-           f"var {var}: u8[{len(data)}] = {{"]
+    head = f"# {module}::{struct}'s field names, NUL-separated in declaration order: {', '.join(fields)}."
+    if len(head) > 120:                     # lint's width (bridge's OralTimeKillParams, M7): the list on its own line
+        head = f"# {module}::{struct}'s field names, NUL-separated in declaration order:\n# {', '.join(fields)}."
+    out = [head, f"var {var}: u8[{len(data)}] = {{"]
     out += [f"    {', '.join(str(b) for b in list(f.encode('ascii')) + [0])},  # {f}" for f in fields]
     return out + ["};", ""]

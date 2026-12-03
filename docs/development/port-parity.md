@@ -667,3 +667,43 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   absorbs the constant. The reference finds distribution changes, which this is not.
 - **Cost:** validate.py 55 s in all (the histogram rows about 20 s of it); gen.py 4.5 s for rng.
 
+
+## 10. M7 Bridges
+
+### 10a. Part 1: bridge.rs's base bridges (2026-12-02)
+
+- `src/bridge.cyr`: the 15 functions of bridge.rs outside its `kimiya` feature — `iv_time_kill` and `oral_time_kill`
+  on one integrator (bridge.rs's `time_kill_trajectory`: the trapezoid on ln kill_curve(C(t)), its concentration a
+  private callback with a context), the PK/PD indices, multi-dose superposition, the steady-state trough, the biofilm
+  bridges, the PAE and the time-kill ODE step — with TimeKillPoint and OralTimeKillParams and their codecs;
+  `src/bridge_data.cyr` generated, the two stage tables read from the source's `match` arms (`rustsrc.fn_match`). Every
+  function calls the ported functions bridge.rs calls (pharmacokinetics, resistance, biofilm, growth, metabolism), so
+  their checks and errors are theirs: `time_kill_ode_step` with e_max = 0 passes bridge.rs's validation and is refused
+  by `emax_model`, as in Rust. The buffer and its size checks, the Option and the stage values are ADR 005 row 18.
+- **Golden rows:** `bridge.tsv`, 3,357 (C 2,260, B 1,047, A 50): 200 seeded points per closed form, every special value
+  per argument and each guard's edges (C₀ = dose / V_d on the MIC, an ulp either side, and 1/3 rounding onto a MIC of
+  1/3; Cmax on the MIC; t on a dose time and on 3·0.1's rounded time), 329 superpositions (up to 40 doses, u64::MAX),
+  the stage tables, and 208 time-kill rows (143 runs to completion, 14,129 points) with Rust's tests' and benchmarks' runs, steps 0 to 500,
+  the step limit and u64::MAX, a time dt·step or a C₀ that overflows (refused part way, as Rust), a survival that
+  underflows to 0 (ln 0 = −∞ carried through the sum), the oral curve's bioavailability one ulp over 1, a run crossing
+  the MIC, and the convergence family.
+- **Model 2:** validate.py's `check_bridge` on exact rationals and the decimal exp and ln, built on its own models of
+  the modules bridge.rs calls; it reads the stage tables from bridge.rs's text with its own scan. **Replay: every row on
+  the first run**, every value at 0 ulp; 2 ADR 007 reader-limit rows accepted. 14 of 14 planted golden mutations fail
+  model 2, and 12 of 12 planted port bugs fail the replay (the trapezoid as the left rule, a dose at its own time
+  excluded, a strict T>MIC guard — caught by the 2 rows where C₀ lands on the MIC —, the ODE step unclamped, the
+  log-survival's sign, an unscaled biofilm MIC, the trough's denominator, k_a read as k_e, None as Some, a field
+  dropped from the writer, the decay's sign, the PAE guard). A planted mutation found a gap in model 2 first: an `n:`
+  where a value belongs raised in its comparison instead of counting; it now counts.
+- **Accuracy (ADR 006, its M7 part 1 amendment):** bridge's 11 closed forms join `closed_forms.py` — 2,459 values,
+  72.3 % correctly rounded, every one within its bound (worst c 0.746) — and the time-kill trapezoid's observed order
+  against the exact integral is 2.000 on every halving from 8 to 128 steps. Finding: `steady_state_trough` cancels for
+  small k_e·τ (365 ulp at 1.2·10⁻³; ∞ below 2⁻⁵³), a 2.1.x candidate. 6 shared misreadings fail the references alone.
+- **Tests:** bridge.rs's 31 base tests and validation.rs's `validate_aminoglycoside_pk_pd_target` in
+  `tests/bridge.tcyr`, with the contracts (the buffer's size check after the arguments', the oral bioavailability
+  before it, a failed run's points left in place, 0 steps, None leaving `out` untouched, a stage that is no variant,
+  u64::MAX doses, e_max = 0); 56 assertions. The ledger: 387 of 393, the 6 kimiya tests at M7 part 2; surface parity:
+  bridge 21 of 21, its 4 kimiya functions scheduled for part 2 (`SCHEDULED_FEATURES` in both scripts). The fuzz
+  harness reads both structs.
+- **Benchmarks:** biofilm_kill_curve 22 ns, iv_time_kill_100 26.6 µs, multi_dose_concentration_30 407 ns (Rust
+  11.39 ns, 2.65 µs, 47.51 ns); all 27 of Rust's benchmarks now have their twins.

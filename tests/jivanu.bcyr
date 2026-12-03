@@ -18,6 +18,7 @@
 # epidemiology/sir_step, sirs_step and sir_trajectory_1000, the RK4 twins as Rust's measured build, Euler beside.
 # Part 2: pharmacokinetics/iv_bolus, oral_concentration and oral_tmax. Part 3: resistance/fic_index and kill_curve.
 # M6 part 1: stochastic/gillespie_ssa_100 and tau_leaping_1e6_pop, Rust's closure (a Vec per event) as a callback.
+# M7 part 1: bridge/biofilm_kill_curve, iv_time_kill_100 and multi_dose_concentration_30.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -31,6 +32,8 @@ include "src/rng.cyr"
 include "src/numerics.cyr"
 include "src/growth_data.cyr"
 include "src/growth.cyr"
+include "src/biofilm_data.cyr"
+include "src/biofilm.cyr"
 include "src/lp.cyr"
 include "src/metabolism_data.cyr"
 include "src/metabolism.cyr"
@@ -44,6 +47,8 @@ include "src/resistance_data.cyr"
 include "src/resistance.cyr"
 include "src/stochastic_data.cyr"
 include "src/stochastic.cyr"
+include "src/bridge_data.cyr"
+include "src/bridge.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -685,6 +690,70 @@ fn bench_kill_curve(n) {
     return 0;
 }
 
+# bridge/biofilm_kill_curve: biofilm_kill_curve(5, 1, 1, Maturation) (an effective MIC of 100: below it, no exp), as
+# Rust's bench_biofilm_kill_curve.
+fn bench_biofilm_kill_curve(n) {
+    var b = bench_new("bridge/biofilm_kill_curve");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_biofilm_kill_curve(5.0, 1.0, 1.0, JVN_BIOFILM_STAGE_MATURATION);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# A buffer of time-kill points.
+fn bn_tkp(p): *JvnTimeKillPoint {
+    return p;
+}
+
+# bridge/iv_time_kill_100: iv_time_kill(500, 50, 0.1, 5, 1, 0.25, 100), as Rust's bench_iv_time_kill; the 101 points
+# into one reused caller buffer (Rust allocates a Vec per call).
+fn bench_iv_time_kill(n) {
+    var buf = bn_tkp(alloc(101 * sizeof(JvnTimeKillPoint)));
+    var b = bench_new("bridge/iv_time_kill_100");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.25, 100, buf, 101);
+        var last: *JvnTimeKillPoint = buf + 100;
+        var x: f64 = last.survival;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# bridge/multi_dose_concentration_30: multi_dose_concentration(500, 50, 0.1, 8, 30, 36) (five doses given by t = 36),
+# as Rust's bench_multi_dose.
+fn bench_multi_dose(n) {
+    var b = bench_new("bridge/multi_dose_concentration_30");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 30, 36.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
 # The benchmarks' birth-death propensity: [b·x0, d·x0], the two rates at ctx.
 fn bn_prop_bd(ctx: *f64, state, n_species, props: *f64, n_reactions): i64 {
     var x: f64 = _jvn_u64_to_f64(load64(state));
@@ -815,6 +884,9 @@ fn main(): i64 {
     bench_kill_curve(1000000);
     bench_gillespie_ssa(100000);
     bench_tau_leaping(100000);
+    bench_biofilm_kill_curve(1000000);
+    bench_iv_time_kill(20000);
+    bench_multi_dose(1000000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

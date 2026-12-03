@@ -27,7 +27,10 @@ check = "--check" in sys.argv[2:]
 out_path = root / "docs/development/rust-test-ledger.md"
 
 PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology", "pharmacokinetics",
-          "resistance", "stochastic"]
+          "resistance", "stochastic", "bridge"]
+# A Rust feature whose tests port after the rest of their module, with its milestone: bridge.rs's six
+# `#[cfg(feature = "kimiya")]` tests port with src/bridge_kimiya.cyr ([lib.kimiya], P7).
+SCHEDULED_FEATURES = {"kimiya": "M7 part 2"}
 MILESTONE = {
     "error": "M1", "rng": "M1",
     "growth": "M2", "biofilm": "M2", "taxonomy": "M2",
@@ -42,7 +45,8 @@ MODULE_RE = re.compile(r"\b(" + "|".join(MILESTONE) + r")::")
 
 
 def rust_tests(rel):
-    """(name, body) of each #[test] in rust-old/<rel> (a `#[cfg(feature = …)]` between them is allowed)."""
+    """(name, body, feature) of each #[test] in rust-old/<rel> (a `#[cfg(feature = …)]` between them is allowed; feature
+    is the one a `#[cfg(feature = "…")]` right before the `#[test]` names, or None)."""
     src = (root / "rust-old" / rel).read_text()
     out = []
     for m in re.finditer(r"#\[test\]\s*\n(?:\s*#\[[^\]]*\]\s*\n)*\s*fn (\w+)\(\)[^{]*\{", src):
@@ -50,7 +54,9 @@ def rust_tests(rel):
         while depth and i < len(src):
             depth += {"{": 1, "}": -1}.get(src[i], 0)
             i += 1
-        out.append((m.group(1), src[m.end():i]))
+        before = src[:m.start()].rstrip().rsplit("\n", 1)[-1].strip()
+        fm = re.fullmatch(r'#\[cfg\(feature = "(\w+)"\)\]', before)
+        out.append((m.group(1), src[m.end():i], fm.group(1) if fm else None))
     return out
 
 
@@ -85,9 +91,11 @@ for rel in files:
         continue
     mod = rel[len("src/"):-3] if rel.startswith("src/") else None
     counts = {"ported": 0, "due": 0, "later": {}}
-    for name, body in tests:
+    for name, body, feature in tests:
         all_tests.add((rel, name))
-        if mod is not None:
+        if mod is not None and feature in SCHEDULED_FEATURES:
+            due, ms = False, SCHEDULED_FEATURES[feature]
+        elif mod is not None:
             due, ms = mod in PORTED, MILESTONE[mod]
         else:
             used = set(MODULE_RE.findall(body))

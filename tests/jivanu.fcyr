@@ -8,8 +8,8 @@
 # MetabolicNetwork's and metabolism's two enums; part 2b: FbaResult's. M4: the DNA and protein readers (gc_content,
 # reverse_complement, translate_orf, protein_molecular_weight, the codons, the offending character) and the three
 # genetics enums. M5 part 1: epidemiology's five states and parameters; part 2: pharmacokinetics' two; part 3:
-# resistance's two enums and CheckerboardResult. M6 part 1: StochasticReaction and StochasticState. Each type's codec
-# joins with its milestone.
+# resistance's two enums and CheckerboardResult. M6 part 1: StochasticReaction and StochasticState. M7 part 1:
+# TimeKillPoint and OralTimeKillParams. Each type's codec joins with its milestone.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -40,6 +40,8 @@ include "src/resistance_data.cyr"
 include "src/resistance.cyr"
 include "src/stochastic_data.cyr"
 include "src/stochastic.cyr"
+include "src/bridge_data.cyr"
+include "src/bridge.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -499,6 +501,31 @@ fn fuzz_pharmacokinetics(data, len) {
     return 0;
 }
 
+# bridge's two structs on one input: an accepted one holds only finite f64s, and written then read back it is the same
+# value, bit for bit.
+fn fuzz_bridge(data, len) {
+    reset_via(_fz_arena);
+    var w: f64[7];
+    var w2: f64[7];
+    var t1, v1 = jvn_time_kill_point_from_json_a(_fz_arena, data, len, &w);
+    if (is_ok(t1) == 1) {
+        _fz_structs = _fz_structs + 1;
+        var sb = str_builder_new_a(_fz_arena);
+        var tw, vw = jvn_time_kill_point_to_json_a(_fz_arena, sb, &w);
+        var tr, vr = jvn_time_kill_point_from_json_a(_fz_arena, load64(sb), load64(sb + 8), &w2);
+        if (fz_all_finite(&w, 3) == 0 || is_ok(tr) == 0 || memeq(&w, &w2, 24) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    var t2, v2 = jvn_oral_time_kill_params_from_json_a(_fz_arena, data, len, &w);
+    if (is_ok(t2) == 1) {
+        _fz_structs = _fz_structs + 1;
+        var sb2 = str_builder_new_a(_fz_arena);
+        var tw2, vw2 = jvn_oral_time_kill_params_to_json_a(_fz_arena, sb2, &w);
+        var tr2, vr2 = jvn_oral_time_kill_params_from_json_a(_fz_arena, load64(sb2), load64(sb2 + 8), &w2);
+        if (fz_all_finite(&w, 7) == 0 || is_ok(tr2) == 0 || memeq(&w, &w2, 56) == 0) { _fz_bad = _fz_bad + 1; }
+    }
+    return 0;
+}
+
 # resistance on one input: an accepted AntibioticClass or DrugInteraction is a variant and reads back as itself; an
 # accepted CheckerboardResult holds only finite f64s and a variant, and written then read back it is the same value,
 # bit for bit (a ragged grid never reads: ADR 005 row 16).
@@ -607,6 +634,7 @@ fn fuzz_main(data, len) {
     fuzz_pharmacokinetics(data, len);
     fuzz_resistance(data, len);
     fuzz_stochastic(data, len);
+    fuzz_bridge(data, len);
     return 0;
 }
 
@@ -657,7 +685,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 50;
+    var nseeds = 52;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -709,6 +737,8 @@ fn main() {
     store64(seeds + 376, "{\"id\":\"predation\",\"state_change\":[[0,-1],[1,1]]}");
     store64(seeds + 384, "[\"\\u00e9\",[[3,-9223372036854775808],[0,9223372036854775807]]]");
     store64(seeds + 392, "{\"time\":0.5,\"populations\":[100,0,9223372036854775807]}");
+    store64(seeds + 400, "{\"time\":1.0,\"concentration\":5.0,\"survival\":0.8}");
+    store64(seeds + 408, "[500.0,0.8,50.0,1.0,0.1,5.0,1e0]");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -742,7 +772,7 @@ fn main() {
     fmt_int(_fz_errors);
     print(", as a GrowthPhase, written and read back: ", 43);
     fmt_int(_fz_phases);
-    print(", as one of growth's, epidemiology's or pharmacokinetics' structs, written and read back: ", 90);
+    print(", as one of growth's, epidemiology's, pharmacokinetics' or bridge's structs, written and read back: ", 100);
     fmt_int(_fz_structs);
     print(", as a MicrobialProfile, written and read back: ", 48);
     fmt_int(_fz_taxa);

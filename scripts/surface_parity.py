@@ -19,7 +19,8 @@ the name the port's rules (P8, the written `jvn_` prefix) give:
 Where the rules give no single name, MAPPED lists the names that carry the item, and they are checked too: there are
 no exemptions (`stdlib <file> <decl>` names a declaration of the vendored stdlib, lib/<file>.cyr). Every file under
 rust-old/src is PORTED, SCHEDULED (its milestone not yet come; counted) or WIRING (module declarations, which Cyrius's
-flat namespace and the [lib] module lists replace). The crate-private modules (`rng`, `lp`) have no public item; their
+flat namespace and the [lib] module lists replace); a PORTED module's `pub fn` behind a `#[cfg(feature = …)]` in
+SCHEDULED_FEATURES is counted under that feature's milestone (bridge.rs's kimiya bridges, M7 part 2). The crate-private modules (`rng`, `lp`) have no public item; their
 functions are checked by the golden corpus and the Rust-test ledger. Exits 1 on a missing name, an unaccounted file or
 a MAPPED entry that names no Rust item.
 """
@@ -31,11 +32,12 @@ root = Path(sys.argv[1]).resolve()
 
 # The modules whose milestone has come.
 PORTED = ["error", "rng", "growth", "biofilm", "taxonomy", "lp", "metabolism", "genetics", "epidemiology", "pharmacokinetics",
-          "resistance", "stochastic"]
+          "resistance", "stochastic", "bridge"]
 # The rest, with their milestone (port plan §3.1).
-SCHEDULED = {
-    "bridge": "M7",
-}
+SCHEDULED = {}
+# A Rust feature whose items port after the rest of their module, with its milestone: bridge.rs's four
+# `#[cfg(feature = "kimiya")]` functions are src/bridge_kimiya.cyr, the [lib.kimiya] bundle's (P7). Counted, not missing.
+SCHEDULED_FEATURES = {"kimiya": "M7 part 2"}
 WIRING = {
     "lib": "module declarations, the `pub use` re-export and the features: the [lib] / [lib.kimiya] lists",
 }
@@ -73,6 +75,8 @@ TYPES = {
     "CheckerboardResult": ("JvnCheckerboardResult", "checkerboard_result"),
     "StochasticReaction": ("JvnStochasticReaction", "stochastic_reaction"),
     "StochasticState": ("JvnStochasticState", "stochastic_state"),
+    "TimeKillPoint": ("JvnTimeKillPoint", "time_kill_point"),
+    "OralTimeKillParams": ("JvnOralTimeKillParams", "oral_time_kill_params"),
 }
 # Rust item -> the Cyrius names that carry it, where the rules give none.
 MAPPED = {
@@ -156,6 +160,23 @@ def rust_items(module):
 cyr = "\n".join(p.read_text() for p in sorted((root / "src").glob("*.cyr")))
 
 
+def feature_gated(module):
+    """{fn name: feature} of the `pub fn`s right after a `#[cfg(feature = "<feature>")]` (attributes between allowed)."""
+    out, feature = {}, None
+    for line in rust_source(module).splitlines():
+        s = line.strip()
+        m = re.match(r'#\[cfg\(feature = "(\w+)"\)\]', s)
+        if m:
+            feature = m.group(1)
+            continue
+        fm = re.match(r"pub (?:const )?fn (\w+)", s)
+        if fm and feature:
+            out[fm.group(1)] = feature
+        if s and not s.startswith("#[") and not s.startswith("///"):
+            feature = None
+    return out
+
+
 def defined(spec):
     """`fn x`, `const X`, `struct X`, `enum X` defined at the start of a line of src/*.cyr, or `stdlib <file> <kind>
     <name>` in lib/<file>.cyr."""
@@ -208,11 +229,16 @@ def variant_defined(spec, enum="JvnError"):
 
 missing = 0
 seen_mapped = set()
+later = {}
 for module in PORTED:
     items = rust_items(module)
+    gated = feature_gated(module)
     found = 0
     for label, kind, ty, name in items:
         key = f"{module}::{label}"
+        if kind == "fn" and gated.get(name) in SCHEDULED_FEATURES:
+            later.setdefault((module, gated[name]), []).append(name)
+            continue
         names = MAPPED.get(key)
         if names is not None:
             seen_mapped.add(key)
@@ -228,7 +254,9 @@ for module in PORTED:
             print(f"MISSING  {key}: {', '.join(absent)}")
         else:
             found += 1
-    print(f"{module:<20} {found}/{len(items)} Rust public items have their Cyrius names")
+    n_later = sum(len(v) for (m, _), v in later.items() if m == module)
+    print(f"{module:<20} {found}/{len(items) - n_later} Rust public items have their Cyrius names"
+          + (f" (and {n_later} behind a feature, below)" if n_later else ""))
 for key in MAPPED:
     module, label = key.split("::", 1)
     if key in seen_mapped:
@@ -250,6 +278,9 @@ for module in SCHEDULED:
 print(f"{'constants':<20} {consts} public scalar constants of the scheduled modules have their Cyrius names")
 for module, ms in SCHEDULED.items():
     print(f"{module:<20} {len(rust_items(module))} Rust public items, scheduled for {ms}")
+for (module, feature), names in sorted(later.items()):
+    print(f"{module:<20} {len(names)} behind feature `{feature}`, scheduled for {SCHEDULED_FEATURES[feature]}: "
+          + ", ".join(names))
 known = set(PORTED) | set(SCHEDULED) | set(WIRING)
 for path in sorted((root / "rust-old/src").rglob("*.rs")):
     mod = str(path.relative_to(root / "rust-old/src"))[:-3]

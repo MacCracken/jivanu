@@ -46,7 +46,8 @@ chemistry = ["kimiya"]
 # (src/genetics.cyr, on the M0 data file). Since M5 part 1: epidemiology.rs's (src/epidemiology_data.cyr,
 # src/epidemiology.cyr); since part 2, pharmacokinetics.rs's (src/pharmacokinetics_data.cyr, src/pharmacokinetics.cyr);
 # since part 3, resistance.rs's (src/resistance_data.cyr, src/resistance.cyr); since M6 part 1, stochastic.rs's
-# (src/stochastic_data.cyr, src/stochastic.cyr).
+# (src/stochastic_data.cyr, src/stochastic.cyr); since M7 part 1, bridge.rs's base bridges (src/bridge_data.cyr,
+# src/bridge.cyr), which call the modules before them.
 [lib]
 modules = [
     "src/constants.cyr",
@@ -78,6 +79,8 @@ modules = [
     "src/resistance.cyr",
     "src/stochastic_data.cyr",
     "src/stochastic.cyr",
+    "src/bridge_data.cyr",
+    "src/bridge.cyr",
 ]
 
 # The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
@@ -114,6 +117,8 @@ modules = [
     "src/resistance.cyr",
     "src/stochastic_data.cyr",
     "src/stochastic.cyr",
+    "src/bridge_data.cyr",
+    "src/bridge.cyr",
 ]
 
 [test]

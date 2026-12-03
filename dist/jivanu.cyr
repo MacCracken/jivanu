@@ -10226,3 +10226,472 @@ fn jvn_stochastic_state_from_json_a(a, buf, n, out: *JvnStochasticState): Result
 fn jvn_stochastic_state_from_json(buf, n, out: *JvnStochasticState): Result {
     return jvn_stochastic_state_from_json_a(default_alloc(), buf, n, out);
 }
+
+# --- bridge_data.cyr ---
+
+# jivanu — bridge data: bridge.rs's stage tables, its structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/bridge.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_bridge.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/bridge.tsv).
+
+# bridge::biofilm_stage_growth_modifier: each BiofilmStage's match arm, indexed by its JVN_BIOFILM_STAGE_* value.
+var _JVN_BIOFILM_STAGE_GROWTH_MODIFIER: f64[4] = {
+    0.5,  # Attachment
+    0.9,  # Microcolony
+    0.6,  # Maturation
+    1.0,  # Dispersal
+};
+
+# bridge::biofilm_mic_multiplier: each BiofilmStage's match arm, indexed by its JVN_BIOFILM_STAGE_* value.
+var _JVN_BIOFILM_MIC_MULTIPLIER: f64[4] = {
+    2.0,  # Attachment
+    10.0,  # Microcolony
+    100.0,  # Maturation
+    1.0,  # Dispersal
+};
+
+# bridge::TimeKillPoint's field names, NUL-separated in declaration order: time, concentration, survival.
+var _JVN_TIME_KILL_POINT_FIELDS: u8[28] = {
+    116, 105, 109, 101, 0,  # time
+    99, 111, 110, 99, 101, 110, 116, 114, 97, 116, 105, 111, 110, 0,  # concentration
+    115, 117, 114, 118, 105, 118, 97, 108, 0,  # survival
+};
+
+# bridge::OralTimeKillParams's field names, NUL-separated in declaration order:
+# dose, bioavailability, v_d, k_a, k_e, mic, kill_rate.
+var _JVN_ORAL_TIME_KILL_PARAMS_FIELDS: u8[47] = {
+    100, 111, 115, 101, 0,  # dose
+    98, 105, 111, 97, 118, 97, 105, 108, 97, 98, 105, 108, 105, 116, 121, 0,  # bioavailability
+    118, 95, 100, 0,  # v_d
+    107, 95, 97, 0,  # k_a
+    107, 95, 101, 0,  # k_e
+    109, 105, 99, 0,  # mic
+    107, 105, 108, 108, 95, 114, 97, 116, 101, 0,  # kill_rate
+};
+
+# --- bridge.cyr ---
+
+# bridge.cyr — the cross-module bridges: PK-driven time-kill curves (IV and oral), the PK/PD indices (T>MIC, Cmax/MIC,
+# AUC/MIC, the regrowth time, the dose for a Cmax/MIC target), multi-dose superposition and the steady-state trough, the
+# biofilm bridges (diffusion-limited growth, the stage factors, the biofilm kill curve), the post-antibiotic effect and
+# the time-kill ODE step (port of rust-old/src/bridge.rs; M7 part 1). The four kimiya bridges are src/bridge_kimiya.cyr,
+# in the [lib.kimiya] bundle only (P7, M7 part 2).
+#
+# Each function is bridge.rs's in its operation order, one operation per typed local in Rust's grouping, exp and ln
+# correctly rounded (src/mathx.cyr; class C), `max` with Rust's NaN rule, validating in Rust's order (error.rs's
+# validators: JVN_ERR_COMPUTATION_ERROR) and calling the ported functions bridge.rs calls — so their errors are theirs.
+# The two time-kill curves share bridge.rs's integrator, the trapezoidal rule on the log-survival rate (P10), its
+# concentration a function pointer plus a context (ADR 005 row 3); their points fill the caller's buffer (row 4), and
+# regrowth_time's `Option<f64>` is a presence flag in Ok with the value in out[0] (row 5). tests/golden/bridge.tsv
+# holds every function against the accurate value (ADR 004); validate.py measures the trapezoid's order against the
+# exact integral (ADR 006). bridge_data.cyr (generated) holds the stage tables and the structs' field names.
+
+# ── the time-kill curves ──
+
+# bridge::TimeKillPoint: the time after the dose (hr), the plasma concentration (mg/L), the surviving fraction (0–1).
+struct JvnTimeKillPoint {
+    time: f64;
+    concentration: f64;
+    survival: f64;
+}
+
+# bridge::OralTimeKillParams: the dose (mg), the fraction absorbed (0–1), the volume of distribution (L), the absorption
+# and elimination rate constants (1/hr), the MIC (mg/L) and the kill rate constant.
+struct JvnOralTimeKillParams {
+    dose: f64;
+    bioavailability: f64;
+    v_d: f64;
+    k_a: f64;
+    k_e: f64;
+    mic: f64;
+    kill_rate: f64;
+}
+
+# The IV curve's concentration at t (ctx: dose, v_d, k_e): JVN_ERR_NONE with C(t) in *out, or the code
+# jvn_iv_bolus_concentration returns.
+fn _jvn_tk_iv_conc(ctx: *f64, t: f64, out: *f64): i64 {
+    var r, v = jvn_iv_bolus_concentration(ctx[0], ctx[1], ctx[2], t);
+    if (is_ok(r) == 0) { return v; }
+    var c: f64 = v;
+    out[0] = c;
+    return JVN_ERR_NONE;
+}
+
+# The oral curve's concentration at t (ctx: a JvnOralTimeKillParams): JVN_ERR_NONE with C(t) in *out, or the code
+# jvn_oral_concentration returns.
+fn _jvn_tk_oral_conc(ctx: *JvnOralTimeKillParams, t: f64, out: *f64): i64 {
+    var r, v = jvn_oral_concentration(ctx.dose, ctx.bioavailability, ctx.v_d, ctx.k_a, ctx.k_e, t);
+    if (is_ok(r) == 0) { return v; }
+    var c: f64 = v;
+    out[0] = c;
+    return JVN_ERR_NONE;
+}
+
+# bridge.rs's time_kill_trajectory: for step = 0 … steps, t = dt·step, C = conc(ctx, t, &C), the log-survival rate
+# ln kill_curve(C, mic, kill_rate) and, from the second point on, ln S += 0.5·dt·(the previous rate + this one), from
+# +0.0; each point (t, C, e^(ln S)) into out. Ok(steps + 1), or the first code a concentration or the kill curve returns
+# (the points before it stay in out; Rust drops them). The caller has checked steps and cap.
+fn _jvn_tk_run(dt: f64, steps, mic: f64, kill_rate: f64, conc, ctx, out: *JvnTimeKillPoint): Result {
+    var log_s: f64 = 0.0;
+    var prev: f64 = 0.0;
+    var c: f64 = 0.0;
+    var k = 0;
+    while (k <= steps) {
+        var kf: f64 = _jvn_u64_to_f64(k);
+        var t: f64 = dt * kf;
+        var e = callptr(conc, ctx, t, &c);
+        if (e != JVN_ERR_NONE) { return Err(e); }
+        var tk, vk = jvn_kill_curve(c, mic, kill_rate);
+        if (is_ok(tk) == 0) { return Err(vk); }
+        var rate: f64 = vk;
+        var log_rate: f64 = _jvn_km_cr_ln(rate);
+        if (k > 0) {
+            var half: f64 = 0.5 * dt;
+            var both: f64 = prev + log_rate;
+            var step: f64 = half * both;
+            log_s = log_s + step;
+        }
+        prev = log_rate;
+        var s: f64 = _jvn_km_cr_exp(log_s);
+        var p: *JvnTimeKillPoint = out + k;
+        p.time = t;
+        p.concentration = c;
+        p.survival = s;
+        k = k + 1;
+    }
+    return Ok(steps + 1);
+}
+
+# A time-kill curve's size checks, after its arguments': JVN_ERR_COMPUTATION_ERROR for a step count past error.rs's
+# limit (`trajectory_capacity`), then JVN_ERR_BUFFER_TOO_SMALL when cap < steps + 1, or JVN_ERR_NONE.
+fn _jvn_tk_size(steps, cap): i64 {
+    var t, n = _jvn_trajectory_capacity(steps);
+    if (is_ok(t) == 0) { return n; }
+    if (_jvn_u64_lt(cap, n) == 1) { return JVN_ERR_BUFFER_TOO_SMALL; }
+    return JVN_ERR_NONE;
+}
+
+# The IV bolus time-kill curve: steps + 1 points into `out` (cap points), C(t) from jvn_iv_bolus_concentration and the
+# survival S(t) = exp(∫₀ᵗ ln kill_curve(C(τ)) dτ) by the trapezoid over each step — exactly 1 at t = 0, never rising.
+# Ok(steps + 1); Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d, k_e, mic, kill_rate or dt not positive, a step count
+# past error.rs's limit, or a point whose time or concentration is not finite (an overflowing dt·step or dose / V_d);
+# Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < steps + 1, after the checks of the arguments and before the run. Mirrors
+# `bridge::iv_time_kill`.
+#must_use
+fn jvn_iv_time_kill(dose: f64, v_d: f64, k_e: f64, mic: f64, kill_rate: f64, dt: f64, steps, out: *JvnTimeKillPoint,
+    cap): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_positive(mic) | _jvn_validate_positive(kill_rate) | _jvn_validate_positive(dt);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    e = _jvn_tk_size(steps, cap);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var ctx: f64[3];
+    ctx[0] = dose;
+    ctx[1] = v_d;
+    ctx[2] = k_e;
+    return _jvn_tk_run(dt, steps, mic, kill_rate, &_jvn_tk_iv_conc, &ctx, out);
+}
+
+# The oral time-kill curve: as jvn_iv_time_kill on jvn_oral_concentration (C(0) = 0, so S rises from no point).
+# Ok(steps + 1); Err(JVN_ERR_COMPUTATION_ERROR) for a parameter or dt not positive, a step count past the limit, a
+# bioavailability above 1 (oral_concentration's refusal, which Rust meets at t = 0: checked here before the buffer), or
+# a point that is not finite; Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < steps + 1. Mirrors `bridge::oral_time_kill`.
+#must_use
+fn jvn_oral_time_kill(params: *JvnOralTimeKillParams, dt: f64, steps, out: *JvnTimeKillPoint, cap): Result {
+    var e = _jvn_validate_positive(params.dose) | _jvn_validate_positive(params.bioavailability);
+    e = e | _jvn_validate_positive(params.v_d) | _jvn_validate_positive(params.k_a);
+    e = e | _jvn_validate_positive(params.k_e) | _jvn_validate_positive(params.mic);
+    e = e | _jvn_validate_positive(params.kill_rate) | _jvn_validate_positive(dt);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t, n = _jvn_trajectory_capacity(steps);
+    if (is_ok(t) == 0) { return Err(n); }
+    var f: f64 = params.bioavailability;
+    if (f > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    if (_jvn_u64_lt(cap, n) == 1) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    return _jvn_tk_run(dt, steps, params.mic, params.kill_rate, &_jvn_tk_oral_conc, params, out);
+}
+
+# ── the PK/PD indices ──
+
+# T>MIC and the regrowth time: Ok(1) with ln(C₀ / MIC) / k_e in out[0] where C₀ = dose / V_d exceeds the MIC, Ok(0)
+# where it does not, or Err(JVN_ERR_COMPUTATION_ERROR) for an argument not positive.
+fn _jvn_above_mic(dose: f64, v_d: f64, k_e: f64, mic: f64, out: *f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_positive(mic);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var c0: f64 = dose / v_d;
+    if (c0 <= mic) { return Ok(0); }
+    var q: f64 = c0 / mic;
+    var l: f64 = _jvn_km_cr_ln(q);
+    var t: f64 = l / k_e;
+    out[0] = t;
+    return Ok(1);
+}
+
+# The time above the MIC after an IV bolus, ln(C₀ / MIC) / k_e with C₀ = dose / V_d, or 0 when C₀ ≤ MIC. Ok(T>MIC), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d, k_e or mic not positive. Mirrors `bridge::time_above_mic`.
+#must_use
+fn jvn_time_above_mic(dose: f64, v_d: f64, k_e: f64, mic: f64): Result {
+    var x: f64[1];
+    x[0] = 0.0;
+    var t, v = _jvn_above_mic(dose, v_d, k_e, mic, &x);
+    if (is_ok(t) == 0) { return Err(v); }
+    var r: f64 = x[0];
+    return Ok(r);
+}
+
+# The peak concentration to MIC ratio, dose / (V_d·MIC). Ok(ratio), or Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d or
+# mic not positive. Mirrors `bridge::cmax_mic_ratio`.
+#must_use
+fn jvn_cmax_mic_ratio(dose: f64, v_d: f64, mic: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(mic);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var vm: f64 = v_d * mic;
+    var r: f64 = dose / vm;
+    return Ok(r);
+}
+
+# The AUC to MIC ratio after an IV bolus, auc_iv_bolus(dose, v_d, k_e) / MIC. Ok(ratio), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for mic (checked first), dose, v_d or k_e not positive. Mirrors
+# `bridge::auc_mic_ratio`.
+#must_use
+fn jvn_auc_mic_ratio(dose: f64, v_d: f64, k_e: f64, mic: f64): Result {
+    var e = _jvn_validate_positive(mic);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var t, v = jvn_auc_iv_bolus(dose, v_d, k_e);
+    if (is_ok(t) == 0) { return Err(v); }
+    var auc: f64 = v;
+    var r: f64 = auc / mic;
+    return Ok(r);
+}
+
+# The time the IV concentration falls to the MIC (time_above_mic's value), after which survivors can regrow:
+# Option<f64> as Ok(1) with the time in out[0], or Ok(0) — None, out untouched — when C₀ = dose / V_d never exceeds
+# the MIC (ADR 005 row 5); Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d, k_e or mic not positive. Mirrors
+# `bridge::regrowth_time`.
+#must_use
+fn jvn_regrowth_time(dose: f64, v_d: f64, k_e: f64, mic: f64, out: *f64): Result {
+    return _jvn_above_mic(dose, v_d, k_e, mic, out);
+}
+
+# The smallest IV dose reaching a Cmax/MIC target, target_ratio·V_d·MIC. Ok(dose), or Err(JVN_ERR_COMPUTATION_ERROR)
+# for an argument not positive. Mirrors `bridge::dose_for_cmax_mic`.
+#must_use
+fn jvn_dose_for_cmax_mic(target_ratio: f64, v_d: f64, mic: f64): Result {
+    var e = _jvn_validate_positive(target_ratio) | _jvn_validate_positive(v_d) | _jvn_validate_positive(mic);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var tv: f64 = target_ratio * v_d;
+    var d: f64 = tv * mic;
+    return Ok(d);
+}
+
+# ── repeated dosing ──
+
+# The IV concentration at t after n_doses (a u64) given every tau hours from t = 0, by superposition:
+# Σ (dose / V_d)·e^(−k_e·(t − k·τ)) over k = 0, 1, … while k < n_doses and k·τ ≤ t (a later dose is not given yet),
+# from 0.0. Ok(C), or Err(JVN_ERR_COMPUTATION_ERROR) for dose, v_d, k_e or tau not positive, or a negative or
+# non-finite t. Mirrors `bridge::multi_dose_concentration`.
+#must_use
+fn jvn_multi_dose_concentration(dose: f64, v_d: f64, k_e: f64, tau: f64, n_doses, t: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_positive(tau) | _jvn_validate_non_negative(t);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var c0: f64 = dose / v_d;
+    var nk: f64 = -k_e;
+    var total: f64 = 0.0;
+    var k = 0;
+    while (_jvn_u64_lt(k, n_doses) == 1) {
+        var kf: f64 = _jvn_u64_to_f64(k);
+        var t_dose: f64 = tau * kf;
+        if (t < t_dose) { break; }
+        var since: f64 = t - t_dose;
+        var x: f64 = nk * since;
+        var decay: f64 = _jvn_km_cr_exp(x);
+        var term: f64 = c0 * decay;
+        total = total + term;
+        k = k + 1;
+    }
+    return Ok(total);
+}
+
+# The steady-state trough of repeated IV dosing, (dose / V_d)·e^(−k_e·τ) / (1 − e^(−k_e·τ)): the concentration just
+# before the next dose (∞ where e^(−k_e·τ) rounds to 1). Ok(C), or Err(JVN_ERR_COMPUTATION_ERROR) for an argument not
+# positive. Mirrors `bridge::steady_state_trough`.
+#must_use
+fn jvn_steady_state_trough(dose: f64, v_d: f64, k_e: f64, tau: f64): Result {
+    var e = _jvn_validate_positive(dose) | _jvn_validate_positive(v_d) | _jvn_validate_positive(k_e);
+    e = e | _jvn_validate_positive(tau);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var c0: f64 = dose / v_d;
+    var nk: f64 = -k_e;
+    var x: f64 = nk * tau;
+    var decay: f64 = _jvn_km_cr_exp(x);
+    var num: f64 = c0 * decay;
+    var den: f64 = 1.0 - decay;
+    var c: f64 = num / den;
+    return Ok(c);
+}
+
+# ── biofilm ──
+
+# The growth rate in a biofilm limited by diffusion: Monod on the flux diffusion_through_matrix(S_bulk, thickness,
+# diffusivity) = diffusivity·S_bulk / thickness. Ok(μ_eff), or Err(JVN_ERR_COMPUTATION_ERROR) for mu_max, k_s,
+# biofilm_thickness or diffusivity not positive, a negative or non-finite substrate_bulk, or a flux that overflows
+# (monod_kinetics refuses it). Mirrors `bridge::biofilm_limited_growth`.
+#must_use
+fn jvn_biofilm_limited_growth(mu_max: f64, k_s: f64, substrate_bulk: f64, biofilm_thickness: f64,
+    diffusivity: f64): Result {
+    var e = _jvn_validate_positive(mu_max) | _jvn_validate_positive(k_s);
+    e = e | _jvn_validate_non_negative(substrate_bulk) | _jvn_validate_positive(biofilm_thickness);
+    e = e | _jvn_validate_positive(diffusivity);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t, v = jvn_diffusion_through_matrix(substrate_bulk, biofilm_thickness, diffusivity);
+    if (is_ok(t) == 0) { return Err(v); }
+    var flux: f64 = v;
+    return jvn_monod_kinetics(flux, mu_max, k_s);
+}
+
+# The growth rate multiplier of BiofilmStage `stage` (Attachment 0.5, Microcolony 0.9, Maturation 0.6, Dispersal 1.0;
+# Stewart & Franklin 2008), or NaN for a value that is no variant (ADR 005 row 13). Mirrors
+# `bridge::biofilm_stage_growth_modifier`.
+#must_use
+#pure
+fn jvn_biofilm_stage_growth_modifier(stage): f64 {
+    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return _jvn_km_nan(); }
+    var m: f64 = _JVN_BIOFILM_STAGE_GROWTH_MODIFIER[stage];
+    return m;
+}
+
+# The MIC multiplier of BiofilmStage `stage` (Attachment 2, Microcolony 10, Maturation 100, Dispersal 1; Mah & O'Toole
+# 2001), or NaN for a value that is no variant (ADR 005 row 13). Mirrors `bridge::biofilm_mic_multiplier`.
+#must_use
+#pure
+fn jvn_biofilm_mic_multiplier(stage): f64 {
+    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return _jvn_km_nan(); }
+    var m: f64 = _JVN_BIOFILM_MIC_MULTIPLIER[stage];
+    return m;
+}
+
+# The kill curve inside a biofilm: kill_curve at the effective MIC planktonic_mic·biofilm_mic_multiplier(stage).
+# Ok(survival), or kill_curve's Err(JVN_ERR_COMPUTATION_ERROR) (a stage that is no variant gives a NaN MIC, refused).
+# Mirrors `bridge::biofilm_kill_curve`.
+#must_use
+fn jvn_biofilm_kill_curve(concentration: f64, planktonic_mic: f64, kill_rate: f64, stage): Result {
+    var m: f64 = jvn_biofilm_mic_multiplier(stage);
+    var effective_mic: f64 = planktonic_mic * m;
+    return jvn_kill_curve(concentration, effective_mic, kill_rate);
+}
+
+# ── after the drug ──
+
+# The post-antibiotic effect, pae_constant·ln(Cmax / MIC) hours, or 0 when Cmax ≤ MIC (Craig 1993). Ok(PAE), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative or non-finite cmax or pae_constant, or a mic not positive. Mirrors
+# `bridge::post_antibiotic_effect`.
+#must_use
+fn jvn_post_antibiotic_effect(cmax: f64, mic: f64, pae_constant: f64): Result {
+    var e = _jvn_validate_non_negative(cmax) | _jvn_validate_positive(mic);
+    e = e | _jvn_validate_non_negative(pae_constant);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var zero: f64 = 0.0;
+    if (cmax <= mic) { return Ok(zero); }
+    var q: f64 = cmax / mic;
+    var l: f64 = _jvn_km_cr_ln(q);
+    var pae: f64 = pae_constant * l;
+    return Ok(pae);
+}
+
+# One forward-Euler step of dN/dt = r·N·(1 − N/K) − Emax(C)·N, logistic growth less Hill/Emax killing, then at least
+# 0. Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for a negative or non-finite population, growth_rate, concentration or
+# e_max, a capacity, ec50, hill_n or dt not positive, or an e_max of 0 (emax_model refuses it). Mirrors
+# `bridge::time_kill_ode_step`.
+#must_use
+fn jvn_time_kill_ode_step(population: f64, capacity: f64, growth_rate: f64, concentration: f64, e_max: f64, ec50: f64,
+    hill_n: f64, dt: f64): Result {
+    var e = _jvn_validate_non_negative(population) | _jvn_validate_positive(capacity);
+    e = e | _jvn_validate_non_negative(growth_rate) | _jvn_validate_non_negative(concentration);
+    e = e | _jvn_validate_non_negative(e_max) | _jvn_validate_positive(ec50) | _jvn_validate_positive(hill_n);
+    e = e | _jvn_validate_positive(dt);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var t, v = jvn_emax_model(concentration, e_max, ec50, hill_n);
+    if (is_ok(t) == 0) { return Err(v); }
+    var kill_effect: f64 = v;
+    var rn: f64 = growth_rate * population;
+    var frac: f64 = population / capacity;
+    var room: f64 = 1.0 - frac;
+    var growth: f64 = rn * room;
+    var killing: f64 = kill_effect * population;
+    var dn: f64 = growth - killing;
+    var step: f64 = dn * dt;
+    var n1: f64 = population + step;
+    var n: f64 = _jvn_max(n1, 0.0);
+    return Ok(n);
+}
+
+# ── the JSON (ADR 007) ──
+
+# Appends TimeKillPoint `x`, `{"time":…,"concentration":…,"survival":…}`, on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_time_kill_point_to_json_a(a, sb, x: *JvnTimeKillPoint): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 3, &_JVN_TIME_KILL_POINT_FIELDS) != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_time_kill_point_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_time_kill_point_to_json(sb, x: *JvnTimeKillPoint): Result {
+    return jvn_time_kill_point_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads a TimeKillPoint by serde's rules (the tree on allocator `a`, which the caller resets): Ok(0) with *out filled,
+# or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_time_kill_point_from_json_a(a, buf, n, out: *JvnTimeKillPoint): Result {
+    var w: f64[3];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 3, &_JVN_TIME_KILL_POINT_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 24);
+    return Ok(0);
+}
+
+# jvn_time_kill_point_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_time_kill_point_from_json(buf, n, out: *JvnTimeKillPoint): Result {
+    return jvn_time_kill_point_from_json_a(default_alloc(), buf, n, out);
+}
+
+# Appends OralTimeKillParams `x` (its seven fields in declaration order) on allocator `a`: Ok(0), or
+# Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_oral_time_kill_params_to_json_a(a, sb, x: *JvnOralTimeKillParams): Result {
+    if (_jvn_jw_f64_fields(a, sb, x, 7, &_JVN_ORAL_TIME_KILL_PARAMS_FIELDS) != 0) {
+        return Err(JVN_ERR_OUT_OF_MEMORY);
+    }
+    return Ok(0);
+}
+
+# jvn_oral_time_kill_params_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_oral_time_kill_params_to_json(sb, x: *JvnOralTimeKillParams): Result {
+    return jvn_oral_time_kill_params_to_json_a(default_alloc(), sb, x);
+}
+
+# Reads an OralTimeKillParams by serde's rules (the tree on allocator `a`): Ok(0) with *out filled, or
+# Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_oral_time_kill_params_from_json_a(a, buf, n, out: *JvnOralTimeKillParams): Result {
+    var w: f64[7];
+    if (_jvn_jr_f64_fields(_jvn_jr_parse(a, buf, n), &w, 7, &_JVN_ORAL_TIME_KILL_PARAMS_FIELDS) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    memcpy(out, &w, 56);
+    return Ok(0);
+}
+
+# jvn_oral_time_kill_params_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_oral_time_kill_params_from_json(buf, n, out: *JvnOralTimeKillParams): Result {
+    return jvn_oral_time_kill_params_from_json_a(default_alloc(), buf, n, out);
+}

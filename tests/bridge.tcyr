@@ -1,0 +1,547 @@
+# bridge.tcyr — bridge.rs's tests, ported (M7 part 1; scripts/rust_test_ledger.py tracks each).
+#
+# bridge.rs's 31 tests of the base bridges and validation.rs's PK/PD test, with the same inputs and tolerances (the six
+# kimiya tests port with src/bridge_kimiya.cyr at M7 part 2). Then the port's contracts (ADR 005 rows 3–5 and 13: the
+# caller's buffer and its size checks, the Option as a flag and out[0], a stage that is no variant).
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/rng.cyr"
+include "src/numerics.cyr"
+include "src/lp.cyr"
+include "src/growth_data.cyr"
+include "src/growth.cyr"
+include "src/biofilm_data.cyr"
+include "src/biofilm.cyr"
+include "src/metabolism_data.cyr"
+include "src/metabolism.cyr"
+include "src/pharmacokinetics_data.cyr"
+include "src/pharmacokinetics.cyr"
+include "src/resistance_data.cyr"
+include "src/resistance.cyr"
+include "src/bridge_data.cyr"
+include "src/bridge.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# core::f64::consts::LN_2.
+fn ln2(): f64 {
+    var x: f64 = 0x3FE62E42FEFA39EF;
+    return x;
+}
+
+# The point k of a time-kill buffer.
+fn pt(buf: *JvnTimeKillPoint, k): *JvnTimeKillPoint {
+    var p: *JvnTimeKillPoint = buf + k;
+    return p;
+}
+
+# A time-kill buffer of n points.
+fn curve_buf(n): *JvnTimeKillPoint {
+    return alloc(n * 24 + 8);
+}
+
+# 1e308 (no exponent literals at the pin: its bits).
+fn big(): f64 {
+    var x: f64 = 0x7FE1CCF385EBC8A0;
+    return x;
+}
+
+# Sets the OralTimeKillParams of Rust's tests (dose 500, F 0.8, V_d 50, k_a 1, k_e 0.1, MIC 5, kill rate 1).
+fn set_oral(p: *JvnOralTimeKillParams) {
+    p.dose = 500.0;
+    p.bioavailability = 0.8;
+    p.v_d = 50.0;
+    p.k_a = 1.0;
+    p.k_e = 0.1;
+    p.mic = 5.0;
+    p.kill_rate = 1.0;
+}
+
+# ── bridge.rs ──
+
+# rust src/bridge.rs: test_iv_time_kill_trajectory
+fn test_iv_time_kill_trajectory() {
+    test_group("bridge: the IV time-kill curve");
+    var buf = curve_buf(11);
+    var t, n = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 10, buf, 11);
+    assert(is_ok(t) == 1 && n == 11, "11 points");
+    assert_eq(near(pt(buf, 0).concentration, 10.0, 0.000001), 1, "C(0) = 10");
+    assert_eq(near(pt(buf, 0).time, 0.0, 0.0000000001), 1, "t(0) = 0");
+    var s5: f64 = pt(buf, 5).survival;
+    assert(s5 < 1.0, "survival falls while C > MIC");
+    return 0;
+}
+
+# rust src/bridge.rs: test_iv_time_kill_below_mic
+fn test_iv_time_kill_below_mic() {
+    test_group("bridge: no killing when C0 < MIC");
+    var buf = curve_buf(6);
+    var t, n = jvn_iv_time_kill(100.0, 50.0, 0.1, 5.0, 1.0, 0.5, 5, buf, 6);
+    var all = is_ok(t);
+    var k = 0;
+    while (k < 6) {
+        if (near(pt(buf, k).survival, 1.0, 0.000001) == 0) { all = 0; }
+        k = k + 1;
+    }
+    assert_eq(all, 1, "survival stays 1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_oral_time_kill_trajectory
+fn test_oral_time_kill_trajectory() {
+    test_group("bridge: the oral time-kill curve");
+    var p: JvnOralTimeKillParams;
+    set_oral(&p);
+    var buf = curve_buf(21);
+    var t, n = jvn_oral_time_kill(&p, 0.5, 20, buf, 21);
+    assert(is_ok(t) == 1 && n == 21, "21 points");
+    assert_eq(near(pt(buf, 0).concentration, 0.0, 0.0000000001), 1, "C(0) = 0");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_above_mic
+fn test_time_above_mic() {
+    test_group("bridge: T>MIC = ln(C0 / MIC) / k_e");
+    var t, v = jvn_time_above_mic(500.0, 50.0, 0.1, 5.0);
+    var want: f64 = ln2() / 0.1;
+    assert_eq(ok_near(t, v, want, 0.000001), 1, "ln 2 / 0.1");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_above_mic_below_threshold
+fn test_time_above_mic_below_threshold() {
+    test_group("bridge: T>MIC is 0 when C0 < MIC");
+    var t, v = jvn_time_above_mic(100.0, 50.0, 0.1, 5.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/bridge.rs: test_cmax_mic_ratio
+fn test_cmax_mic_ratio() {
+    test_group("bridge: Cmax/MIC");
+    var t, v = jvn_cmax_mic_ratio(500.0, 50.0, 2.0);
+    assert_eq(ok_near(t, v, 5.0, 0.0000000001), 1, "5");
+    return 0;
+}
+
+# rust src/bridge.rs: test_auc_mic_ratio
+fn test_auc_mic_ratio() {
+    test_group("bridge: AUC/MIC");
+    var t, v = jvn_auc_mic_ratio(500.0, 50.0, 0.1, 2.0);
+    assert_eq(ok_near(t, v, 50.0, 0.0000000001), 1, "50");
+    return 0;
+}
+
+# rust src/bridge.rs: test_regrowth_time
+fn test_regrowth_time() {
+    test_group("bridge: the regrowth time is T>MIC");
+    var x: f64[1];
+    var t, some = jvn_regrowth_time(500.0, 50.0, 0.1, 5.0, &x);
+    assert(is_ok(t) == 1 && some == 1, "Some");
+    var ta, va = jvn_time_above_mic(500.0, 50.0, 0.1, 5.0);
+    assert_eq(near(x[0], okf(ta, va), 0.0000000001), 1, "the same value");
+    return 0;
+}
+
+# rust src/bridge.rs: test_regrowth_time_never_exceeds
+fn test_regrowth_time_never_exceeds() {
+    test_group("bridge: no regrowth time when C0 < MIC");
+    var x: f64[1];
+    var t, some = jvn_regrowth_time(100.0, 50.0, 0.1, 5.0, &x);
+    assert(is_ok(t) == 1 && some == 0, "None");
+    return 0;
+}
+
+# rust src/bridge.rs: test_dose_for_cmax_mic
+fn test_dose_for_cmax_mic() {
+    test_group("bridge: the dose for a Cmax/MIC target");
+    var t, v = jvn_dose_for_cmax_mic(10.0, 50.0, 2.0);
+    assert_eq(ok_near(t, v, 1000.0, 0.0000000001), 1, "1000");
+    return 0;
+}
+
+# rust src/bridge.rs: test_multi_dose_first_dose
+fn test_multi_dose_first_dose() {
+    test_group("bridge: one dose at t = 0");
+    var t, v = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 1, 0.0);
+    assert_eq(ok_near(t, v, 10.0, 0.0000000001), 1, "10");
+    return 0;
+}
+
+# rust src/bridge.rs: test_multi_dose_accumulation
+fn test_multi_dose_accumulation() {
+    test_group("bridge: a second dose adds C0");
+    var t1, c1 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 1, 8.0);
+    var t2, c2 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 2, 8.0);
+    var a: f64 = okf(t1, c1);
+    var b: f64 = okf(t2, c2);
+    assert(b > a, "more with two doses");
+    var d: f64 = b - a;
+    assert_eq(near(d, 10.0, 0.000001), 1, "by C0");
+    return 0;
+}
+
+# rust src/bridge.rs: test_multi_dose_before_dose
+fn test_multi_dose_before_dose() {
+    test_group("bridge: a dose not given yet adds nothing");
+    var t2, c2 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 2, 4.0);
+    var t1, c1 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 1, 4.0);
+    assert_eq(near(okf(t2, c2), okf(t1, c1), 0.0000000001), 1, "the same");
+    return 0;
+}
+
+# rust src/bridge.rs: test_steady_state_trough
+fn test_steady_state_trough() {
+    test_group("bridge: the steady-state trough");
+    var t, v = jvn_steady_state_trough(500.0, 50.0, 0.1, 8.0);
+    var c: f64 = okf(t, v);
+    assert(c > 0.0 && c < 10.0, "0 < trough < C0");
+    return 0;
+}
+
+# rust src/bridge.rs: test_steady_state_trough_short_interval
+fn test_steady_state_trough_short_interval() {
+    test_group("bridge: a shorter interval, a higher trough");
+    var ts, vs = jvn_steady_state_trough(500.0, 50.0, 0.1, 4.0);
+    var tl, vl = jvn_steady_state_trough(500.0, 50.0, 0.1, 12.0);
+    var short: f64 = okf(ts, vs);
+    var long: f64 = okf(tl, vl);
+    assert(short > long, "τ 4 above τ 12");
+    return 0;
+}
+
+# rust src/bridge.rs: test_biofilm_limited_growth
+fn test_biofilm_limited_growth() {
+    test_group("bridge: a thicker biofilm limits growth more");
+    var t1, thin = jvn_biofilm_limited_growth(1.0, 1.0, 10.0, 0.1, 0.5);
+    var t2, thick = jvn_biofilm_limited_growth(1.0, 1.0, 10.0, 1.0, 0.5);
+    var a: f64 = okf(t1, thin);
+    var b: f64 = okf(t2, thick);
+    assert(b < a, "thick < thin");
+    return 0;
+}
+
+# rust src/bridge.rs: test_biofilm_stage_growth_modifier
+fn test_biofilm_stage_growth_modifier() {
+    test_group("bridge: the stage growth modifiers");
+    var d: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_DISPERSAL);
+    var m: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_MATURATION);
+    var a: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_ATTACHMENT);
+    var c: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_MICROCOLONY);
+    assert_eq(near(d, 1.0, 0.0000000001), 1, "Dispersal 1");
+    assert(m < 1.0, "Maturation below 1");
+    assert(a < c, "Attachment below Microcolony");
+    return 0;
+}
+
+# rust src/bridge.rs: test_biofilm_mic_multiplier
+fn test_biofilm_mic_multiplier() {
+    test_group("bridge: the stage MIC multipliers");
+    var d: f64 = jvn_biofilm_mic_multiplier(JVN_BIOFILM_STAGE_DISPERSAL);
+    var m: f64 = jvn_biofilm_mic_multiplier(JVN_BIOFILM_STAGE_MATURATION);
+    var c: f64 = jvn_biofilm_mic_multiplier(JVN_BIOFILM_STAGE_MICROCOLONY);
+    assert_eq(near(d, 1.0, 0.0000000001), 1, "Dispersal 1");
+    assert(m > c, "Maturation above Microcolony");
+    return 0;
+}
+
+# rust src/bridge.rs: test_biofilm_kill_curve_protection
+fn test_biofilm_kill_curve_protection() {
+    test_group("bridge: a mature biofilm protects");
+    var tp, vp = jvn_kill_curve(5.0, 1.0, 1.0);
+    var tb, vb = jvn_biofilm_kill_curve(5.0, 1.0, 1.0, JVN_BIOFILM_STAGE_MATURATION);
+    var planktonic: f64 = okf(tp, vp);
+    var in_biofilm: f64 = okf(tb, vb);
+    assert(in_biofilm > planktonic, "more survive in the biofilm");
+    return 0;
+}
+
+# rust src/bridge.rs: test_biofilm_kill_curve_dispersal_equals_planktonic
+fn test_biofilm_kill_curve_dispersal_equals_planktonic() {
+    test_group("bridge: a dispersal-stage biofilm is planktonic");
+    var tp, vp = jvn_kill_curve(5.0, 1.0, 1.0);
+    var tb, vb = jvn_biofilm_kill_curve(5.0, 1.0, 1.0, JVN_BIOFILM_STAGE_DISPERSAL);
+    assert_eq(near(okf(tp, vp), okf(tb, vb), 0.0000000001), 1, "the same survival");
+    return 0;
+}
+
+# rust src/bridge.rs: test_pae_above_mic
+fn test_pae_above_mic() {
+    test_group("bridge: the PAE above the MIC");
+    var t, v = jvn_post_antibiotic_effect(10.0, 2.0, 1.0);
+    var want: f64 = _jvn_km_cr_ln(5.0);
+    assert_eq(ok_near(t, v, want, 0.0000000001), 1, "ln 5");
+    return 0;
+}
+
+# rust src/bridge.rs: test_pae_below_mic
+fn test_pae_below_mic() {
+    test_group("bridge: no PAE below the MIC");
+    var t, v = jvn_post_antibiotic_effect(1.0, 2.0, 1.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_ode_growth_no_drug
+fn test_time_kill_ode_growth_no_drug() {
+    test_group("bridge: the ODE step grows without the drug");
+    var t, v = jvn_time_kill_ode_step(100.0, 1000.0, 0.5, 0.0, 1.0, 5.0, 1.0, 0.1);
+    var n: f64 = okf(t, v);
+    assert(n > 100.0, "grows");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_ode_high_drug
+fn test_time_kill_ode_high_drug() {
+    test_group("bridge: the ODE step declines under heavy drug");
+    var t, v = jvn_time_kill_ode_step(1000.0, 10000.0, 0.5, 100.0, 5.0, 5.0, 2.0, 0.1);
+    var n: f64 = okf(t, v);
+    assert(n < 1000.0, "declines");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_ode_no_growth
+fn test_time_kill_ode_no_growth() {
+    test_group("bridge: no growth and no drug, no change");
+    var t, v = jvn_time_kill_ode_step(100.0, 1000.0, 0.0, 0.0, 1.0, 5.0, 1.0, 0.1);
+    assert_eq(ok_near(t, v, 100.0, 0.0000000001), 1, "100");
+    return 0;
+}
+
+# rust src/bridge.rs: test_oral_time_kill_params_serde_roundtrip
+fn test_oral_time_kill_params_serde_roundtrip() {
+    test_group("bridge: OralTimeKillParams through JSON");
+    var p: JvnOralTimeKillParams;
+    set_oral(&p);
+    var sb = str_builder_new();
+    var tw, vw = jvn_oral_time_kill_params_to_json(sb, &p);
+    var back: JvnOralTimeKillParams;
+    var tr, vr = jvn_oral_time_kill_params_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1, "written and read");
+    assert_eq(near(back.dose, 500.0, 0.0000000001), 1, "dose");
+    assert_eq(near(back.bioavailability, 0.8, 0.0000000001), 1, "bioavailability");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_point_serde_roundtrip
+fn test_time_kill_point_serde_roundtrip() {
+    test_group("bridge: TimeKillPoint through JSON");
+    var p: JvnTimeKillPoint;
+    p.time = 1.0;
+    p.concentration = 5.0;
+    p.survival = 0.8;
+    var sb = str_builder_new();
+    var tw, vw = jvn_time_kill_point_to_json(sb, &p);
+    var back: JvnTimeKillPoint;
+    var tr, vr = jvn_time_kill_point_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && near(back.survival, 0.8, 0.0000000001) == 1, "round trip");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_survival_starts_at_one_and_never_increases
+fn test_time_kill_survival_starts_at_one_and_never_increases() {
+    test_group("bridge: survival starts at 1 and never rises");
+    var buf = curve_buf(41);
+    var t, n = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 40, buf, 41);
+    assert(is_ok(t) == 1 && near(pt(buf, 0).survival, 1.0, 0.000000000000001) == 1, "S(0) = 1");
+    var mono = 1;
+    var k = 1;
+    while (k < 41) {
+        var a: f64 = pt(buf, k).survival;
+        var b: f64 = pt(buf, k - 1).survival;
+        if (a > b) { mono = 0; }
+        k = k + 1;
+    }
+    assert_eq(mono, 1, "non-increasing");
+    return 0;
+}
+
+# rust src/bridge.rs: test_iv_time_kill_matches_analytic_integral
+fn test_iv_time_kill_matches_analytic_integral() {
+    test_group("bridge: the IV curve matches the analytic log-survival");
+    var buf = curve_buf(501);
+    var dt: f64 = 5.0 / 500.0;
+    var t, n = jvn_iv_time_kill(1000.0, 50.0, 0.1, 5.0, 0.5, dt, 500, buf, 501);
+    var s: f64 = pt(buf, 500).survival;
+    var ln_s: f64 = _jvn_km_cr_ln(s);
+    var c0: f64 = 1000.0 / 50.0;
+    var decay: f64 = _jvn_km_cr_exp(-0.5);
+    var one_minus: f64 = 1.0 - decay;
+    var mk: f64 = 5.0 * 0.1;
+    var ratio: f64 = c0 / mk;
+    var area: f64 = ratio * one_minus;
+    var inner: f64 = area - 5.0;
+    var want: f64 = -0.5 * inner;
+    assert(is_ok(t) == 1 && near(ln_s, want, 0.00001) == 1, "within 1e-5");
+    return 0;
+}
+
+# rust src/bridge.rs: test_multi_dose_matches_superposition
+fn test_multi_dose_matches_superposition() {
+    test_group("bridge: multi-dosing is superposition");
+    var ts: f64[5];
+    ts[0] = 0.0;
+    ts[1] = 5.9;
+    ts[2] = 6.0;
+    ts[3] = 13.0;
+    ts[4] = 100.0;
+    var all = 1;
+    var i = 0;
+    while (i < 5) {
+        var t: f64 = ts[i];
+        var r, c = jvn_multi_dose_concentration(100.0, 10.0, 0.2, 6.0, 4, t);
+        var want: f64 = -0.0;
+        var k = 0;
+        while (k < 4) {
+            var kf: f64 = f64_from(k);
+            var td: f64 = 6.0 * kf;
+            if (t >= td) {
+                var since: f64 = t - td;
+                var x: f64 = -0.2 * since;
+                var e: f64 = _jvn_km_cr_exp(x);
+                var term: f64 = 10.0 * e;
+                want = want + term;
+            }
+            k = k + 1;
+        }
+        if (ok_near(r, c, want, 0.000000000001) == 0) { all = 0; }
+        i = i + 1;
+    }
+    assert_eq(all, 1, "every t within 1e-12");
+    return 0;
+}
+
+# rust src/bridge.rs: test_time_kill_absurd_steps_is_error
+fn test_time_kill_absurd_steps_is_error() {
+    test_group("bridge: an absurd step count is refused");
+    var buf = curve_buf(1);
+    var t, v = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 0 - 1, buf, 1);
+    assert(is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR, "usize::MAX: Err, before any buffer check");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_aminoglycoside_pk_pd_target
+fn test_validate_aminoglycoside_pk_pd_target() {
+    test_group("validation: gentamicin's Cmax/MIC reaches 8 (Moore, Lietman & Smith 1987)");
+    var t, v = jvn_cmax_mic_ratio(350.0, 17.5, 2.0);
+    var r: f64 = okf(t, v);
+    assert(r >= 8.0, "Cmax/MIC ≥ 8");
+    return 0;
+}
+
+# ── the port's contracts ──
+
+# ADR 005 rows 3–5 and 13: the buffer and its size checks, a run's error leaving its points, the Option, the stages.
+fn test_port_contracts() {
+    test_group("bridge: the port's contracts");
+    var buf = curve_buf(11);
+    var t1, v1 = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 10, buf, 10);
+    assert(is_err_result(t1) == 1 && v1 == JVN_ERR_BUFFER_TOO_SMALL, "cap 10 for 11 points: BufferTooSmall");
+    var t2, v2 = jvn_iv_time_kill(0.0, 50.0, 0.1, 5.0, 1.0, 0.5, 10, buf, 0);
+    assert(v2 == JVN_ERR_COMPUTATION_ERROR, "an argument's refusal comes before the buffer's");
+    var p: JvnOralTimeKillParams;
+    set_oral(&p);
+    p.bioavailability = 1.0000000000000002;
+    var t3, v3 = jvn_oral_time_kill(&p, 0.5, 20, buf, 0);
+    assert(is_err_result(t3) == 1 && v3 == JVN_ERR_COMPUTATION_ERROR, "F above 1 is refused before the buffer");
+    var t4, v4 = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, big(), 3, buf, 4);
+    assert(is_err_result(t4) == 1 && v4 == JVN_ERR_COMPUTATION_ERROR, "a time that overflows mid-run");
+    var t_1: f64 = pt(buf, 1).time;
+    assert(t_1 == big(), "the points before it stay");
+    var t5, v5 = jvn_iv_time_kill(500.0, 50.0, 0.1, 5.0, 1.0, 0.5, 0, buf, 1);
+    var s0: f64 = pt(buf, 0).survival;
+    assert(is_ok(t5) == 1 && v5 == 1 && s0 == 1.0, "0 steps: one point, S = 1");
+    var x: f64[1];
+    x[0] = 7.0;
+    var t6, v6 = jvn_regrowth_time(100.0, 50.0, 0.1, 5.0, &x);
+    var kept: f64 = x[0];
+    assert(is_ok(t6) == 1 && v6 == 0 && kept == 7.0, "None leaves out untouched");
+    var t7, v7 = jvn_regrowth_time(500.0, 50.0, -0.1, 5.0, &x);
+    assert(is_err_result(t7) == 1 && v7 == JVN_ERR_COMPUTATION_ERROR, "a negative k_e: Err");
+    var g: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_COUNT);
+    var m: f64 = jvn_biofilm_mic_multiplier(0 - 1);
+    assert(_jvn_is_nan(g) == 1 && _jvn_is_nan(m) == 1, "a stage that is no variant: NaN");
+    var t8, v8 = jvn_biofilm_kill_curve(5.0, 1.0, 1.0, 9);
+    assert(is_err_result(t8) == 1 && v8 == JVN_ERR_COMPUTATION_ERROR, "and the kill curve refuses its NaN MIC");
+    var t9, v9 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 0 - 1, 36.0);
+    var t10, v10 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 5, 36.0);
+    var all_doses: f64 = okf(t9, v9);
+    var five: f64 = okf(t10, v10);
+    assert(all_doses == five, "u64::MAX doses: the loop stops at the first not given");
+    var t11, v11 = jvn_time_kill_ode_step(100.0, 1000.0, 0.5, 5.0, 0.0, 5.0, 1.0, 0.1);
+    assert(is_err_result(t11) == 1, "e_max 0 passes bridge.rs's check, emax_model refuses it");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_iv_time_kill_trajectory();
+    test_iv_time_kill_below_mic();
+    test_oral_time_kill_trajectory();
+    test_time_above_mic();
+    test_time_above_mic_below_threshold();
+    test_cmax_mic_ratio();
+    test_auc_mic_ratio();
+    test_regrowth_time();
+    test_regrowth_time_never_exceeds();
+    test_dose_for_cmax_mic();
+    test_multi_dose_first_dose();
+    test_multi_dose_accumulation();
+    test_multi_dose_before_dose();
+    test_steady_state_trough();
+    test_steady_state_trough_short_interval();
+    test_biofilm_limited_growth();
+    test_biofilm_stage_growth_modifier();
+    test_biofilm_mic_multiplier();
+    test_biofilm_kill_curve_protection();
+    test_biofilm_kill_curve_dispersal_equals_planktonic();
+    test_pae_above_mic();
+    test_pae_below_mic();
+    test_time_kill_ode_growth_no_drug();
+    test_time_kill_ode_high_drug();
+    test_time_kill_ode_no_growth();
+    test_oral_time_kill_params_serde_roundtrip();
+    test_time_kill_point_serde_roundtrip();
+    test_time_kill_survival_starts_at_one_and_never_increases();
+    test_iv_time_kill_matches_analytic_integral();
+    test_multi_dose_matches_superposition();
+    test_time_kill_absurd_steps_is_error();
+    test_validate_aminoglycoside_pk_pd_target();
+    test_port_contracts();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

@@ -125,6 +125,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   0.5 to 10⁹) and of the SSA's and growth's Gillespie's final populations (2,000 runs each), reproduced by both models
   and replayed by the port, are set against their exact laws (Poisson, binomial, the Yule law, Kendall's birth–death
   law): every row's χ² p ≥ 10⁻³ and its moments' z-scores within ±4.
+- M7 part 1: bridge.rs's 15 base bridges (`src/bridge.cyr`) — the IV and oral time-kill curves (the trapezoidal
+  log-survival sum, points into a caller buffer), T>MIC, Cmax/MIC, AUC/MIC, the regrowth time, the dose for a Cmax/MIC
+  target, multi-dose superposition, the steady-state trough, diffusion-limited biofilm growth, the biofilm stage
+  factors and kill curve, the post-antibiotic effect and the time-kill ODE step — with TimeKillPoint's and
+  OralTimeKillParams' JSON codecs (`src/bridge_data.cyr`, generated, holds the stage tables from the source's `match`
+  arms). A golden `bridge.tsv` of 3,357 rows, every value at 0 ulp on three targets; bridge.rs's 31 base tests and
+  validation.rs's PK/PD test. The buffer, the Option and the stage values are
+  [ADR 005](docs/adr/005-port-api-divergences.md) row 18. ADR 006 adds bridge's 11 closed forms (every value within
+  its bound) and the time-kill trapezoid's observed order (2.000), and records that `steady_state_trough` cancels for
+  small k_e·τ. The four kimiya bridges follow in part 2.
 
 ### Fixed
 

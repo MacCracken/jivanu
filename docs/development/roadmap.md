@@ -18,7 +18,7 @@ with no Rust in the tooling (ADR 004).
 | M4 | Genetics | done 2026-12-02 |
 | M5 | Epidemiology, pharmacokinetics, resistance | done 2026-12-02 (parts 1–4: epidemiology, pharmacokinetics, resistance, ADR 006's closed-form accuracy reference) |
 | M6 | Stochastic simulation | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
-| M7 | Bridges, with `[lib.kimiya]` | |
+| M7 | Bridges, with `[lib.kimiya]` | part 1 done 2026-12-02 (bridge.rs's base bridges); part 2 (the kimiya bridges) next |
 | M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | |
 
 ## After 2.0.0
@@ -35,6 +35,8 @@ with no Rust in the tooling (ADR 004).
 **Accuracy** (found by ADR 006's references; each changes values, so an ADR 005 row and a migration note)
 - logistic_growth and baranyi_roberts as K·n₀ / (n₀ + (K − n₀)·e^(−rt)): the 1.x form cancels when n₀ > K (1.4·10⁵
   ulp at n₀/K = 6·10⁵, t = 0; ADR 006's M5 part 4 amendment)
+- steady_state_trough as (dose / V_d) / expm1(k_e·τ): the 1.x form's 1 − e^(−k_e·τ) cancels for small k_e·τ (365 ulp at
+  1.2·10⁻³, ∞ below 2⁻⁵³ where the trough is finite; ADR 006's M7 part 1 amendment)
 
 **High-value extensions**
 - Genome-scale FBA (1000+ reactions, sparse matrices / revised simplex)

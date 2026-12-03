@@ -1,0 +1,40 @@
+# jivanu — bridge data: bridge.rs's stage tables, its structs' field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/bridge.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_bridge.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/bridge.tsv).
+
+# bridge::biofilm_stage_growth_modifier: each BiofilmStage's match arm, indexed by its JVN_BIOFILM_STAGE_* value.
+var _JVN_BIOFILM_STAGE_GROWTH_MODIFIER: f64[4] = {
+    0.5,  # Attachment
+    0.9,  # Microcolony
+    0.6,  # Maturation
+    1.0,  # Dispersal
+};
+
+# bridge::biofilm_mic_multiplier: each BiofilmStage's match arm, indexed by its JVN_BIOFILM_STAGE_* value.
+var _JVN_BIOFILM_MIC_MULTIPLIER: f64[4] = {
+    2.0,  # Attachment
+    10.0,  # Microcolony
+    100.0,  # Maturation
+    1.0,  # Dispersal
+};
+
+# bridge::TimeKillPoint's field names, NUL-separated in declaration order: time, concentration, survival.
+var _JVN_TIME_KILL_POINT_FIELDS: u8[28] = {
+    116, 105, 109, 101, 0,  # time
+    99, 111, 110, 99, 101, 110, 116, 114, 97, 116, 105, 111, 110, 0,  # concentration
+    115, 117, 114, 118, 105, 118, 97, 108, 0,  # survival
+};
+
+# bridge::OralTimeKillParams's field names, NUL-separated in declaration order:
+# dose, bioavailability, v_d, k_a, k_e, mic, kill_rate.
+var _JVN_ORAL_TIME_KILL_PARAMS_FIELDS: u8[47] = {
+    100, 111, 115, 101, 0,  # dose
+    98, 105, 111, 97, 118, 97, 105, 108, 97, 98, 105, 108, 105, 116, 121, 0,  # bioavailability
+    118, 95, 100, 0,  # v_d
+    107, 95, 97, 0,  # k_a
+    107, 95, 101, 0,  # k_e
+    109, 105, 99, 0,  # mic
+    107, 105, 108, 108, 95, 114, 97, 116, 101, 0,  # kill_rate
+};

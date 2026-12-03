@@ -41,9 +41,10 @@ bound the algorithm itself.
 | FBA objective | exact rational optimum z*; the float solution's objective evaluated exactly | relative error ≤ 10⁻¹¹ | M0 probe 3: worst 7.1·10⁻¹³ (the degenerate family) |
 | FBA feasibility | every row's residual and the extra constraint's shortfall, evaluated exactly | ≤ 10⁻¹⁰ (absolute, at the data's unit scale) | M0 probe 3: worst 1.6·10⁻¹¹ |
 | FVA endpoints | exact rational min and max of each flux under the threshold FVA computes (Z − (1 − fraction)·|Z| − 10⁻⁹·(1 + |Z|), a binary64 value taken exactly), each LP's exact status agreeing with the float one or inside lp.rs's tolerances | relative error ≤ 10⁻¹¹ (|e − e*| / max(1, |e*|)); ±inf exactly where that LP is unbounded | M3 part 2b, 2026-12-02: worst 9.7·10⁻¹⁴ over 135 FVA problems (1,594 exact LPs with the FBA rows), 0 status differences; the FBA rows' worst objective error 8.7·10⁻¹⁵, residual 2.9·10⁻¹⁴ |
-| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves: every closed form of M2–M5) | the exact formula at the row's inputs (`closed_forms.py`): fractions for a rational one; `decimal` from 60 digits for exp, ln and real powers, the precision doubled until two evaluations agree to 40 digits (mpmath is not in the stdlib-only tooling) | per function, on c = e / (1 + κ + A), with e the golden value's error in ulp, κ the formula's componentwise condition number and A the source form's own amplification: 0.5, 1, 2 or 5 (amendment below); ≤ 0.5 ulp for the four single divisions | M5 part 4, 2026-12-02: 47 functions, 13,348 values, 79.0 % correctly rounded, every one within its bound; worst c 2.70 (cardinal_temperature); 374 outside the reference's domain (subnormal inputs or values, overflows, an intermediate out of range at an edge input) |
+| Closed forms (growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves: every closed form of M2–M5; bridge.rs's PK/PD indices, multi-dosing, the trough, the biofilm bridges and the ODE step since M7 part 1) | the exact formula at the row's inputs (`closed_forms.py`): fractions for a rational one; `decimal` from 60 digits for exp, ln and real powers, the precision doubled until two evaluations agree to 40 digits (mpmath is not in the stdlib-only tooling) | per function, on c = e / (1 + κ + A), with e the golden value's error in ulp, κ the formula's componentwise condition number and A the source form's own amplification: 0.5, 1, 2 or 5 (amendment below); ≤ 0.5 ulp for the four single divisions | M5 part 4, 2026-12-02: 47 functions, 13,348 values, 79.0 % correctly rounded, every one within its bound; worst c 2.70 (cardinal_temperature); 374 outside the reference's domain (subnormal inputs or values, overflows, an intermediate out of range at an edge input); M7 part 1: bridge's 11 more, 2,459 values, 72.3 % correctly rounded, every one within its bound, worst c 0.746 (biofilm_limited_growth; amendment below) |
 | Euler / RK4 trajectories | a reference solution: classical RK4 in Python's `decimal` at 50 digits with 8,192 steps (and 4,096, whose difference bounds its own error; mpmath is not in the stdlib-only tooling), against the golden trajectories of one SIR and one SEIR problem at 8, 16, 32, 64 and 128 steps over the same span; and the Kermack–McKendrick final size (a unit test on both twins) | observed order of each halving past the first: Euler in [0.9, 1.1], RK4 in [3.8, 4.2]; the finest error at least 1,000× the reference's | M5 part 1, 2026-12-02: SIR Euler 0.93, 0.96, 0.98 (error 2.3·10⁻³ at 128 steps), RK4 3.92, 3.96, 3.98 (1.8·10⁻¹⁰); SEIR Euler 0.97, 0.99, 0.99 (4.0·10⁻⁴), RK4 3.88, 3.91, 3.94 (1.7·10⁻¹²); final-size residual below 5·10⁻³. At 256 steps SEIR's RK4 error (7·10⁻¹⁴) is rounding, not truncation, so the family stops at 128. M5 part 2, the two-compartment model, which has a step and no trajectory: one step at dt = 1/2 … 1/32 against the exact biexponential solution (Sylvester's formula, decimal at 50 digits) gives the local order — bounds Euler [1.8, 2.2], RK4 [4.6, 5.4] — measured Euler 1.95, 1.97, 1.99 and RK4 4.97, 4.99, 4.99 (one-step error 1.8·10⁻¹ and 7.5·10⁻⁸ at 1/32). Growth's competition has no trajectory function either; its RK4 step is hisab's, which the numerics rows pin |
 | Poisson samplers, SSA | the exact law (`stats.py`): Poisson(λ) for the samplers; for the SSA's and growth's Gillespie's final population, binomial (pure death, so the analytic mean n₀e^(−dt) too), negative binomial (pure birth) and Kendall's birth–death law | per histogram row, at its fixed seed (deterministic: a pass stays a pass), Pearson's χ² p ≥ 10⁻³ and the mean's and variance's z-scores within ±4 | M6 part 2, 2026-12-02: 12 Poisson histograms of 20,000 draws (λ = 0.5 to 10⁹, both sides of PTRS_THRESHOLD) p 0.033–0.979, |z| ≤ 1.92; 5 final-population histograms of 2,000 runs p 0.39–0.95, |z| ≤ 1.16 (amendment below) |
+| Time-kill survival | the exact log-survival integral of an IV run above the MIC throughout, ln S(T) = −k·[C₀/(MIC·k_e)·(1 − e^(−k_e·T)) − T] (decimal, 50 digits), against the golden curve's last point at 8, 16, 32, 64 and 128 steps over T = 5 h | the trapezoid's observed order of each halving past the first in [1.9, 2.1] | M7 part 1, 2026-12-02: 2.000, 2.000, 2.000, 2.000 (log-survival error 2.6·10⁻³ at 8 steps, 1.0·10⁻⁵ at 128, far above the golden value's own rounding); Rust's own test (500 steps within 10⁻⁵) passes on the port |
 | Literature values | `tests/validation.rs` | as the Rust tests | every milestone |
 
 ## Amendment (M1 part 1, 2026-12-02): the primitives as built
@@ -127,6 +128,51 @@ bound the algorithm itself.
   0.8, pure birth at 1.1 times its rate, and the reference's own Yule law read from n₀ − 1. One plausible misreading is
   *not* a distribution change: PTRS's +0.43 read as +0.93 moves the fast path's mean by the shift and the slow path's
   the other way, and 10⁶ draws in unit cells still fit Poisson(100) (p 0.25); the transformed rejection absorbs it.
+
+## Amendment (M7 part 1, 2026-12-02): bridge.rs's closed forms and the time-kill reference
+
+- **The closed forms.** `closed_forms.py` adds bridge.rs's 11: time_above_mic and regrowth_time (ln(C₀/MIC)/k_e),
+  cmax_mic_ratio, auc_mic_ratio and dose_for_cmax_mic (rational), multi_dose_concentration (the superposition),
+  steady_state_trough (its form (C₀/V)/(e^(k_e·τ) − 1), which does not cancel), biofilm_limited_growth (Monod on the
+  diffusion flux), biofilm_kill_curve, post_antibiotic_effect and time_kill_ode_step (one Euler step of the logistic
+  and Emax ODE, at least 0). The stage tables are constants (class A rows, each against the source's `match` arm).
+- **Guards on rounded values.** time_above_mic and regrowth_time compare the rounded C₀ = dose / V_d with the MIC,
+  multi_dose_concentration the rounded k·τ with t, biofilm_kill_curve the concentration with the rounded effective MIC.
+  The reference takes each such branch as the source does and measures the value on it: at C₀ = 1/3 rounding onto a MIC
+  of 1/3, T>MIC is 0 by the source's definition, and the exact ratio's ln(1 + 2⁻⁵⁴) is no error of its value.
+- **Fixed inputs and two amplifications.** A count and a table factor (the doses, the stage's multiplier) are held
+  fixed in κ. steady_state_trough's 1 − e^(−k_e·τ) cancels when k_e·τ is small, A = 1/(e^(k_e·τ) − 1);
+  multi_dose_concentration sums its doses left to right, A = doses summed − 1 (the recursive sum's bound). Where A
+  reaches 2⁵³ the source form has no digit left; such a value is counted outside the domain (1 row: the trough at
+  k_e·τ = 10⁻²⁰ is ∞).
+- **Measured** (each bound the first of 0.5, 1, 2, 5 at or above 1.5 × the worst c):
+
+| Function | Values | Correctly rounded | Worst c | Bound |
+|---|---|---|---|---|
+| time_above_mic | 223 | 173 | 0.541 | 1 |
+| regrowth_time | 155 | 111 | 0.444 | 1 |
+| cmax_mic_ratio | 211 | 171 | 0.241 | 0.5 |
+| auc_mic_ratio | 213 | 137 | 0.311 | 0.5 |
+| dose_for_cmax_mic | 210 | 170 | 0.286 | 0.5 |
+| multi_dose_concentration | 268 | 185 | 0.487 | 1 |
+| steady_state_trough | 217 | 50 | 0.451 | 1 |
+| biofilm_limited_growth | 221 | 139 | 0.746 | 2 |
+| biofilm_kill_curve | 272 | 209 | 0.325 | 0.5 |
+| post_antibiotic_effect | 222 | 198 | 0.551 | 1 |
+| time_kill_ode_step | 247 | 236 | 0.277 | 0.5 |
+
+- **Finding** (the source's behaviour, transcribed by P10): steady_state_trough is not backward stable for small
+  k_e·τ. Its (C₀·e^(−k_e·τ)) / (1 − e^(−k_e·τ)) loses about log₁₀(1/(k_e·τ)) digits — 365 ulp at k_e·τ = 1.2·10⁻³,
+  inside the seeded range, 5.4·10⁸ ulp at 10⁻¹⁰ — and is ∞ below k_e·τ = 2⁻⁵³ where the trough is finite.
+  C₀ / expm1(k_e·τ) does not cancel; changing it changes values, so it is a post-port change with an ADR 005 row (the
+  roadmap's 2.1.x candidates, beside the logistic form).
+- **The time-kill reference.** The trapezoid on a smooth integrand has global error O(dt²): one IV problem above the
+  MIC to T = 5 h (dose 1000, V_d 50, k_e 0.1, MIC 5, k 0.5) at 8 … 128 steps gives orders 2.000 on every halving
+  against the exact integral. A curve that crosses the MIC has a kink in its integrand; its order is not measured (the
+  golden rows pin every such point).
+- **Checked.** Six shared misreadings each fail it alone: T>MIC's ln off by 10⁻⁴, the trough without its e^(−k_e·τ)
+  factor, a superposition's first dose dropped, the PAE on log₁₀, the ODE step's growth sign, and the trapezoid read as
+  the left rectangle rule (observed order 1).
 
 ## Consequences
 
