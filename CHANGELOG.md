@@ -68,6 +68,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   writers refuse what no Rust value holds ([ADR 005](docs/adr/005-port-api-divergences.md) row 14). 6,775 golden
   rows checked by two models, replayed on three targets; 38 of metabolism.rs's 52 tests (FBA and FVA come with part
   2b), integration.rs's 4 and validation.rs's 4; three more benchmarks against the Rust record.
+- M3 part 2b (M3 done): flux balance and flux variability analysis (`jvn_flux_balance_analysis`,
+  `jvn_flux_variability_analysis`, each with an `_a` form taking the scratch allocator) on the transcribed simplex,
+  and FbaResult with its JSON codec. FBA's fluxes and FVA's (min, max) pairs go into caller buffers; FVA's 2n + 1
+  solves share one scratch block of a solve's worst case, so a call allocates twice, not once per solve
+  ([ADR 005](docs/adr/005-port-api-divergences.md) row 14). 368 FBA and 135 FVA golden problems replayed bit for bit
+  on three targets and checked against exact rational arithmetic: FVA's endpoints within 9.7·10⁻¹⁴, now
+  [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s fixed bound (10⁻¹¹). metabolism.rs's 52 tests
+  all ported; the FBA and FVA benchmarks against the Rust record.
 
 ### Fixed
 
@@ -77,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- The simplex's pivot (`src/lp.cyr`) updates each tableau row through a walking row pointer, one expression per
+  element, with the same operations in the same order (all 1,103 lp and every FBA/FVA golden row unchanged):
+  metabolism/fba_core_17rxn 98 → 71 µs and fva_core_17rxn 4.1 → 2.7 ms (Rust 1.1.0: 5.15 µs and 195 µs).
 - The error validators are branch-free, so the compiler inlines them: growth/monod_kinetics 40 → 17 ns and
   growth/exponential_growth 95 → 67 ns (Rust 1.1.0: 4.16 ns and 7.11 ns), every result unchanged.
 

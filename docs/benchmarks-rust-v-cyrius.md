@@ -22,11 +22,12 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | metabolism/michaelis_menten | 4.13 ns | 16 ns | 3.9× | M3 part 2a |
 | metabolism/hill_equation | 18.57 ns | 170 ns | 9.2× | M3 part 2a |
 | metabolism/net_production | 19.34 ns | 59 ns | 3.1× | M3 part 2a |
+| metabolism/fba_core_17rxn | 5.15 µs | 70.7 µs | 13.7× | M3 part 2b |
+| metabolism/fva_core_17rxn | 195.2 µs | 2.73 ms | 14.0× | M3 part 2b |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 19 join with their modules: FBA and FVA at M3
-part 2b; genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. The other 17 join with their modules: genetics at M4; epidemiology, pharmacokinetics and resistance at M5; stochastic at M6; bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -66,3 +67,20 @@ Five runs each (the gates', the audit's and three alone), within 2 ns for michae
 - **net_production** (4 metabolites × 2 reactions) writes into a reused caller buffer where Rust allocates its
   `Vec<f64>` per call. Writing the per-row `dot` out in the loop instead of calling the shared helper measured 55 ns
   against 59, three runs each: too small a win to duplicate a loop three functions share, so the helper stays.
+
+## M3 part 2b (2026-12-02): FBA and FVA
+
+Three runs alone (the table gives the median; 66.6–72.5 µs and 2.60–2.94 ms): the machine was busier than at part 2a
+(michaelis_menten read 18–19 ns in the same runs).
+- **The core FBA** is a 29-row standard form of 34 columns (12 metabolites, 17 upper-bound rows), about 50 tableau
+  columns with the artificials, and 16 pivots. A probe timed one pivot on a dense 29 × 52 tableau at 6.4 µs, about
+  4.2 ns an element update: the pivots are most of the time, the rest the zeroed scratch (1.6 ns a word) and the
+  setup. Rust's loop (`*x -= factor * pv` over a slice) is vectorised; the Cyrius one costs a typed load, multiply,
+  subtract and store per element, with the loop's locals in memory.
+- **What helped:** the pivot's inner loops written with the row as a walking `*f64` and one expression per update
+  (`row[j] = row[j] - factor * pr[j]`, the same operation in the same order, every lp and metabolism golden row still
+  bit for bit): FBA 98 → 71 µs, FVA 4.1 → 2.7 ms. **What didn't:** a 4-way unrolled update (6.4 → 6.0 µs a pivot:
+  dropped as not worth the code) and pointer-walking both operands (7.0 µs: slower).
+- **FVA** is 35 solves (FBA, then a min and a max per reaction), 38 FBAs' time, as in Rust (195 / 5.15 = 38): the
+  shared scratch region costs nothing measurable, and the arena holds two blocks per call where Rust allocates a
+  tableau per solve.

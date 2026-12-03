@@ -1,9 +1,9 @@
 # metabolism.tcyr — metabolism.rs's tests, ported (M3 part 2a; scripts/rust_test_ledger.py tracks each).
 #
-# 38 of metabolism.rs's 52 tests (the other 14, FBA and FVA, come with part 2b), integration.rs's 4 and validation.rs's
-# 4 metabolism tests, with the same inputs and tolerances; then the port's own contracts (ADR 005 rows 12–14: caller
-# buffers, the allocator, out-of-shape and out-of-range values). The golden rows (tests/golden/metabolism.tsv) check
-# every function on its grid besides.
+# All 52 of metabolism.rs's tests (38 at part 2a, the 14 FBA and FVA ones at part 2b), integration.rs's 4 and
+# validation.rs's 4 metabolism tests, with the same inputs and tolerances; then the port's own contracts (ADR 005
+# rows 12–14: caller buffers, the allocator and FVA's scratch region, out-of-shape and out-of-range values). The golden
+# rows (tests/golden/metabolism.tsv) check every function on its grid besides.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -583,6 +583,319 @@ fn test_metabolic_network_serde_roundtrip() {
     return 0;
 }
 
+# ── FBA and FVA (part 2b) ──
+
+# An n-vector of fresh f64s set from the first n of a..f.
+fn vec6(n, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): *f64 {
+    var v: *f64 = _jvn_lp_f64p(alloc(6 * 8));
+    v[0] = a;
+    v[1] = b;
+    v[2] = c;
+    v[3] = d;
+    v[4] = e;
+    v[5] = f;
+    return v;
+}
+
+# EX_A, A → B (+1 ATP), A → C (+2 ATP), EX_B, EX_C, ATPM (metabolism.rs's branch-choice network). 1 if built.
+fn branch_network(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(11);
+    set_st(p, "A", 1.0);
+    set_st(p + 1, "A", -1.0);
+    set_st(p + 2, "B", 1.0);
+    set_st(p + 3, "ATP", 1.0);
+    set_st(p + 4, "A", -1.0);
+    set_st(p + 5, "C", 1.0);
+    set_st(p + 6, "ATP", 2.0);
+    set_st(p + 7, "B", -1.0);
+    set_st(p + 8, "C", -1.0);
+    set_st(p + 9, "ATP", -1.0);
+    var r: *JvnReaction = new_rxns(6);
+    set_rxn(r, "EX_A", p, 1, 0);
+    set_rxn(r + 1, "to_B", p + 1, 3, 0);
+    set_rxn(r + 2, "to_C", p + 4, 3, 0);
+    set_rxn(r + 3, "EX_B", p + 7, 1, 0);
+    set_rxn(r + 4, "EX_C", p + 8, 1, 0);
+    set_rxn(r + 5, "ATPM", p + 9, 1, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 6, net);
+    return is_ok(t);
+}
+
+# EX_A (A −1: secretion forward, uptake backward), A → B, EX_B (the reversible-reaction test's network). 1 if built.
+fn reversible_network(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(4);
+    set_st(p, "A", -1.0);
+    set_st(p + 1, "A", -1.0);
+    set_st(p + 2, "B", 1.0);
+    set_st(p + 3, "B", -1.0);
+    var r: *JvnReaction = new_rxns(3);
+    set_rxn(r, "EX_A", p, 1, 0);
+    set_rxn(r + 1, "r1", p + 1, 2, 0);
+    set_rxn(r + 2, "EX_B", p + 3, 1, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 3, net);
+    return is_ok(t);
+}
+
+# Uptake A, two parallel isozymes A → B, secretion of B (metabolism.rs's parallel_pathway). 1 if built.
+fn parallel_pathway(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(6);
+    set_st(p, "A", 1.0);
+    set_st(p + 1, "A", -1.0);
+    set_st(p + 2, "B", 1.0);
+    set_st(p + 3, "A", -1.0);
+    set_st(p + 4, "B", 1.0);
+    set_st(p + 5, "B", -1.0);
+    var r: *JvnReaction = new_rxns(4);
+    set_rxn(r, "EX_A", p, 1, 0);
+    set_rxn(r + 1, "iso1", p + 1, 2, 0);
+    set_rxn(r + 2, "iso2", p + 3, 2, 0);
+    set_rxn(r + 3, "EX_B", p + 5, 1, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 4, net);
+    return is_ok(t);
+}
+
+# FBA on the default allocator into a fresh buffer: Ok(n) with *res filled, or the Err.
+fn fba(net: *JvnMetabolicNetwork, c: *f64, lb: *f64, ub: *f64, res: *JvnFbaResult): Result {
+    var n = net.n_reactions;
+    return jvn_flux_balance_analysis(net, c, n, lb, n, ub, n, res, alloc(n * 8 + 8), n);
+}
+
+# rust src/metabolism.rs: test_fba_simple_linear
+fn test_fba_simple_linear() {
+    test_group("metabolism: FBA on a linear pathway carries the uptake cap through");
+    var net: JvnMetabolicNetwork;
+    linear_pathway(&net);
+    var res: JvnFbaResult;
+    var t, n = fba(&net, vec6(4, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0), vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(4, 10.0, 1000.0, 1000.0, 1000.0, 0.0, 0.0), &res);
+    assert(is_ok(t) == 1 && res.feasible == 1, "feasible");
+    assert_eq(near(res.objective_value, 10.0, 0.000000001), 1, "objective 10");
+    var j = 0;
+    while (j < 4) {
+        assert_eq(near(res.fluxes[j], 10.0, 0.000000001), 1, "every flux 10");
+        j = j + 1;
+    }
+    var ts, s = jvn_metabolic_network_is_steady_state(&net, res.fluxes, 4, 0.000000001);
+    assert(is_ok(ts) == 1 && s == 1, "at steady state");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_closed_network_has_zero_flux
+fn test_fba_closed_network_has_zero_flux() {
+    test_group("metabolism: FBA on a closed network has zero flux");
+    var net: JvnMetabolicNetwork;
+    chain_network(&net);
+    var res: JvnFbaResult;
+    var t, n = fba(&net, vec6(2, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0), vec6(2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(2, 10.0, 10.0, 0.0, 0.0, 0.0, 0.0), &res);
+    assert(is_ok(t) == 1 && res.feasible == 1, "feasible");
+    assert_eq(near(res.objective_value, 0.0, 0.000000000001), 1, "objective 0");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_branch_choice
+fn test_fba_branch_choice() {
+    test_group("metabolism: FBA routes all flux through the higher-ATP branch");
+    var net: JvnMetabolicNetwork;
+    branch_network(&net);
+    var res: JvnFbaResult;
+    var t, n = fba(&net, vec6(6, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0), vec6(6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(6, 5.0, 100.0, 100.0, 100.0, 100.0, 100.0), &res);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(near(res.objective_value, 10.0, 0.000000001), 1, "10 ATP");
+    assert_eq(near(res.fluxes[2], 5.0, 0.000000001), 1, "all flux via to_C");
+    assert_eq(near(res.fluxes[1], 0.0, 0.000000001), 1, "none via to_B");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_infeasible
+fn test_fba_infeasible() {
+    test_group("metabolism: FBA reports an infeasible problem as Ok, not feasible");
+    var net: JvnMetabolicNetwork;
+    linear_pathway(&net);
+    var res: JvnFbaResult;
+    var t, n = fba(&net, vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0), vec6(4, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0),
+        vec6(4, 1.0, 10.0, 10.0, 10.0, 0.0, 0.0), &res);
+    assert(is_ok(t) == 1 && res.feasible == 0, "infeasible");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_unbounded_is_error
+fn test_fba_unbounded_is_error() {
+    test_group("metabolism: FBA refuses an unbounded objective");
+    var net: JvnMetabolicNetwork;
+    linear_pathway(&net);
+    var inf: f64 = 0x7FF0000000000000;
+    var res: JvnFbaResult;
+    var t, e = fba(&net, vec6(4, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0), vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(4, inf, inf, inf, inf, 0.0, 0.0), &res);
+    assert(is_err_result(t) == 1 && e == JVN_ERR_SIMULATION_FAILED, "SimulationFailed");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_rejects_inverted_or_nan_bounds
+fn test_fba_rejects_inverted_or_nan_bounds() {
+    test_group("metabolism: FBA refuses inverted and NaN bounds");
+    var net: JvnMetabolicNetwork;
+    linear_pathway(&net);
+    var res: JvnFbaResult;
+    var ones = vec6(4, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0);
+    var t1, e1 = fba(&net, ones, vec6(4, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "lower 5 above upper 1");
+    var t2, e2 = fba(&net, ones, vec6(4, _jvn_km_nan(), 0.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "a NaN lower bound");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_reversible_reaction
+fn test_fba_reversible_reaction() {
+    test_group("metabolism: FBA runs a reversible exchange backwards");
+    var net: JvnMetabolicNetwork;
+    reversible_network(&net);
+    var res: JvnFbaResult;
+    var t, n = fba(&net, vec6(3, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0), vec6(3, -8.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(3, 1000.0, 1000.0, 1000.0, 0.0, 0.0, 0.0), &res);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(near(res.objective_value, 8.0, 0.000000001), 1, "objective 8");
+    assert_eq(near(res.fluxes[0], -8.0, 0.000000001), 1, "uptake at −8");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_inconsistent_s_matrix_is_error_not_panic
+fn test_inconsistent_s_matrix_is_error_not_panic() {
+    test_group("metabolism: a matrix edited out of shape is an error, not a crash");
+    var net: JvnMetabolicNetwork;
+    linear_pathway(&net);
+    net.s_cols = 3;
+    var ones = vec6(4, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0);
+    var sv: f64[3];
+    var t1, e1 = jvn_metabolic_network_net_production(&net, ones, 4, &sv, 3);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "net_production refuses it");
+    var res: JvnFbaResult;
+    var t2, e2 = fba(&net, ones, vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "FBA refuses it");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_dimension_mismatch
+fn test_fba_dimension_mismatch() {
+    test_group("metabolism: FBA refuses an objective of the wrong length");
+    var p: *JvnStoich = new_st(1);
+    set_st(p, "A", -1.0);
+    var r: *JvnReaction = new_rxns(1);
+    set_rxn(r, "r1", p, 1, 0);
+    var net: JvnMetabolicNetwork;
+    var tn, vn = jvn_metabolic_network_from_reactions(r, 1, &net);
+    var res: JvnFbaResult;
+    var t, e = jvn_flux_balance_analysis(&net, vec6(2, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0), 2,
+        vec6(1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), 1, vec6(1, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0), 1, &res, alloc(16), 1);
+    assert(is_err_result(t) == 1 && e == JVN_ERR_COMPUTATION_ERROR, "2 objective entries for 1 reaction");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fba_result_serde_roundtrip
+fn test_fba_result_serde_roundtrip() {
+    test_group("metabolism: an FbaResult through JSON");
+    var r: JvnFbaResult;
+    r.fluxes = vec6(2, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0);
+    r.n_fluxes = 2;
+    r.objective_value = 5.0;
+    r.feasible = 1;
+    var sb = str_builder_new();
+    var tw, vw = jvn_fba_result_to_json(sb, &r);
+    var want = "{\"fluxes\":[1.0,2.0],\"objective_value\":5.0,\"feasible\":true}";
+    assert(is_ok(tw) == 1 && load64(sb + 8) == strlen(want) && memeq(load64(sb), want, strlen(want)) == 1,
+        "serde_json's text");
+    var back: JvnFbaResult;
+    var tr, vr = jvn_fba_result_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(tr) == 1, "read back");
+    assert_eq(near(back.objective_value, 5.0, 0.0000000001), 1, "objective");
+    assert_eq(back.feasible, 1, "feasible");
+    assert(back.n_fluxes == 2 && memeq(back.fluxes, r.fluxes, 16) == 1, "fluxes");
+    return 0;
+}
+
+# FVA on the default allocator into fresh pairs: Ok(n), or the Err.
+fn fva(net: *JvnMetabolicNetwork, c: *f64, lb: *f64, ub: *f64, fraction: f64, out): Result {
+    var n = net.n_reactions;
+    return jvn_flux_variability_analysis(net, c, n, lb, n, ub, n, fraction, out, n);
+}
+
+# rust src/metabolism.rs: test_fva_returns_ranges
+fn test_fva_returns_ranges() {
+    test_group("metabolism: FVA returns one ordered range per reaction");
+    var net: JvnMetabolicNetwork;
+    chain_network(&net);
+    var out: f64[4];
+    var t, n = fva(&net, vec6(2, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0), vec6(2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(2, 10.0, 10.0, 0.0, 0.0, 0.0, 0.0), 1.0, &out);
+    assert(is_ok(t) == 1 && n == 2, "2 ranges");
+    assert(out[0] <= out[1] && out[2] <= out[3], "lo <= hi");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fva_parallel_isozymes
+fn test_fva_parallel_isozymes() {
+    test_group("metabolism: FVA spreads flux over parallel isozymes");
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var out: f64[8];
+    var t, n = fva(&net, vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0), vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        vec6(4, 10.0, 100.0, 100.0, 100.0, 0.0, 0.0), 1.0, &out);
+    assert(is_ok(t) == 1, "ok");
+    var want: f64[8];
+    want[0] = 10.0;
+    want[1] = 10.0;
+    want[2] = 0.0;
+    want[3] = 10.0;
+    want[4] = 0.0;
+    want[5] = 10.0;
+    want[6] = 10.0;
+    want[7] = 10.0;
+    var k = 0;
+    while (k < 8) {
+        assert_eq(near(out[k], want[k], 0.0000001), 1, "each endpoint within 1e-7");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fva_fraction_relaxes_ranges
+fn test_fva_fraction_relaxes_ranges() {
+    test_group("metabolism: a lower FVA fraction widens the ranges");
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var c = vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    var lb = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var ub = vec6(4, 10.0, 100.0, 100.0, 100.0, 0.0, 0.0);
+    var half: f64[8];
+    var t1, n1 = fva(&net, c, lb, ub, 0.5, &half);
+    assert(is_ok(t1) == 1, "ok");
+    assert_eq(near(half[6], 5.0, 0.0000001), 1, "at 50 %, secretion may drop to 5");
+    assert_eq(near(half[7], 10.0, 0.0000001), 1, "and still reach 10");
+    var free: f64[8];
+    var t2, n2 = fva(&net, c, lb, ub, 0.0, &free);
+    assert(is_ok(t2) == 1, "ok");
+    assert_eq(near(free[0], 0.0, 0.0000001), 1, "at 0 %, uptake may stop");
+    return 0;
+}
+
+# rust src/metabolism.rs: test_fva_invalid_fraction
+fn test_fva_invalid_fraction() {
+    test_group("metabolism: FVA refuses a fraction outside [0, 1]");
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var c = vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    var lb = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var ub = vec6(4, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0);
+    var out: f64[8];
+    var t1, e1 = fva(&net, c, lb, ub, 1.5, &out);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "1.5");
+    var t2, e2 = fva(&net, c, lb, ub, _jvn_km_nan(), &out);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "NaN");
+    return 0;
+}
+
 # ── integration.rs ──
 
 # rust tests/integration.rs: test_michaelis_menten_at_km
@@ -795,6 +1108,152 @@ fn test_port_json_refusals() {
     return 0;
 }
 
+# Uptake A (≤ 10), A → B and B → A with no upper bound, secretion of B: FVA's cycle directions are unbounded.
+fn cycle_network(net: *JvnMetabolicNetwork): i64 {
+    var p: *JvnStoich = new_st(6);
+    set_st(p, "A", 1.0);
+    set_st(p + 1, "A", -1.0);
+    set_st(p + 2, "B", 1.0);
+    set_st(p + 3, "B", -1.0);
+    set_st(p + 4, "A", 1.0);
+    set_st(p + 5, "B", -1.0);
+    var r: *JvnReaction = new_rxns(4);
+    set_rxn(r, "EX_A", p, 1, 0);
+    set_rxn(r + 1, "r_ab", p + 1, 2, 0);
+    set_rxn(r + 2, "r_ba", p + 3, 2, 0);
+    set_rxn(r + 3, "EX_B", p + 5, 1, 0);
+    var t, v = jvn_metabolic_network_from_reactions(r, 4, net);
+    return is_ok(t);
+}
+
+# ADR 005 row 14: FBA's and FVA's caller buffers; FVA's ±inf endpoints through a futile cycle; a threshold that is not
+# finite (an objective that overflowed).
+fn test_port_fba_buffers_and_infinities() {
+    test_group("port: FBA/FVA buffers, unbounded FVA directions, an overflowed objective");
+    var net: JvnMetabolicNetwork;
+    cycle_network(&net);
+    var inf: f64 = 0x7FF0000000000000;
+    var c = vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    var lb = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var ub = vec6(4, 10.0, inf, inf, inf, 0.0, 0.0);
+    var res: JvnFbaResult;
+    var t1, e1 = jvn_flux_balance_analysis(&net, c, 4, lb, 4, ub, 4, &res, alloc(32), 3);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_BUFFER_TOO_SMALL, "FBA: 3 < 4 fluxes");
+    var out: f64[8];
+    var t2, e2 = jvn_flux_variability_analysis(&net, c, 4, lb, 4, ub, 4, 1.0, &out, 3);
+    assert(is_err_result(t2) == 1 && e2 == JVN_ERR_BUFFER_TOO_SMALL, "FVA: 3 < 4 pairs");
+    var t3, n3 = fva(&net, c, lb, ub, 1.0, &out);
+    assert(is_ok(t3) == 1, "ok");
+    assert(out[3] == inf && out[5] == inf, "r_ab and r_ba unbounded above");
+    assert_eq(near(out[4], 0.0, 0.0000001), 1, "r_ba may stop");
+    var big: *f64 = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var cb: f64 = 0x7FE1CCF385EBC8A0;
+    big[3] = cb;
+    var ub10 = vec6(4, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0);
+    var t4, n4 = fba(&net, big, lb, ub10, &res);
+    var ov: f64 = res.objective_value;
+    assert(is_ok(t4) == 1 && ov == inf, "1e308 × 10 overflows: objective inf, as Rust's");
+    var t5, e5 = fva(&net, big, lb, ub10, 1.0, &out);
+    assert(is_err_result(t5) == 1 && e5 == JVN_ERR_COMPUTATION_ERROR, "then FVA's threshold is NaN: refused");
+    return 0;
+}
+
+# The scratch: FVA's 2n + 1 solves share one block, so the arena settles at its high-water mark; a refused allocation
+# is JVN_ERR_OUT_OF_MEMORY; one solve's worst case fits _jvn_lp_scratch_bytes.
+fn test_port_fva_scratch() {
+    test_group("port: FVA's solves share one block; OOM; the scratch bound");
+    var net: JvnMetabolicNetwork;
+    parallel_pathway(&net);
+    var c = vec6(4, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    var lb = vec6(4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var ub = vec6(4, 10.0, 100.0, 100.0, 100.0, 0.0, 0.0);
+    var out: f64[8];
+    var al = arena_allocator_growable(4096);
+    var arena = allocator_state(al);
+    var t, n = jvn_flux_variability_analysis_a(al, &net, c, 4, lb, 4, ub, 4, 0.9, &out, 4);
+    assert(is_ok(t) == 1, "ok");
+    var cap = arena_capacity_total(arena);
+    var k = 0;
+    while (k < 100) {
+        reset_via(al);
+        var tk, nk = jvn_flux_variability_analysis_a(al, &net, c, 4, lb, 4, ub, 4, 0.9, &out, 4);
+        k = k + 1;
+    }
+    assert_eq(arena_capacity_total(arena), cap, "100 more calls, reset between: no growth");
+    var bound = _jvn_lp_scratch_bytes(net.s_rows, 4, 1);
+    var fixed = arena_allocator(bound + 4096);
+    var tf, nf = jvn_flux_variability_analysis_a(fixed, &net, c, 4, lb, 4, ub, 4, 0.9, &out, 4);
+    assert(is_ok(tf) == 1, "9 solves in one solve's worst case and the work vectors");
+    var f = 0;
+    while (f < 3) {
+        var ta = test_allocator();
+        test_allocator_fail_after(ta, f);
+        var te, ve = jvn_flux_variability_analysis_a(ta, &net, c, 4, lb, 4, ub, 4, 0.9, &out, 4);
+        if (f < 2) {
+            assert(is_err_result(te) == 1 && ve == JVN_ERR_OUT_OF_MEMORY, "FVA: OutOfMemory");
+        } else {
+            assert(is_ok(te) == 1, "FVA asks its allocator for two blocks only (the region and the work vectors)");
+        }
+        f = f + 1;
+    }
+    f = 0;
+    while (f < 6) {
+        var tb = test_allocator();
+        test_allocator_fail_after(tb, f);
+        var res: JvnFbaResult;
+        var tg, vg = jvn_flux_balance_analysis_a(tb, &net, c, 4, lb, 4, ub, 4, &res, alloc(32), 4);
+        if (f < 5) {
+            assert(is_err_result(tg) == 1 && vg == JVN_ERR_OUT_OF_MEMORY, "FBA: OutOfMemory");
+        } else {
+            assert(is_ok(tg) == 1, "FBA asks for five (the zero right-hand side and the solve's four)");
+        }
+        f = f + 1;
+    }
+    assert_eq(_jvn_lp_scratch_bytes(0 - 1, 4, 1), 0 - 1, "a negative count has no bound");
+    var region = _jvn_lp_region_a(default_alloc(), _jvn_lp_scratch_bytes(net.s_rows, 4, 0));
+    var zeros = vec6(2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var sol: f64[4];
+    var tr, vr = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, 2, lb, 4, ub10_all(), 4, c,
+        4, c, 0, 0.0, 0, &sol);
+    assert(is_ok(tr) == 1 && vr == _JVN_LP_OPTIMAL, "every bound finite (the widest form): fits the bound");
+    reset_via(region);
+    var tr2, vr2 = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, 2, lb, 4, ub10_all(), 4, c,
+        4, c, 0, 0.0, 0, &sol);
+    assert(is_ok(tr2) == 1, "and again after a reset");
+    return 0;
+}
+
+# Upper bounds of 10 on all four reactions.
+fn ub10_all(): *f64 {
+    return vec6(4, 10.0, 10.0, 10.0, 10.0, 0.0, 0.0);
+}
+
+# ADR 005 row 14: FbaResult's writer refuses what no Rust value holds; a −0 objective and empty fluxes round-trip.
+fn test_port_fba_result_json() {
+    test_group("port: FbaResult's JSON edges");
+    var r: JvnFbaResult;
+    r.fluxes = vec6(1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    r.n_fluxes = 0;
+    var z: f64 = 0.0;
+    r.objective_value = -z;
+    r.feasible = 2;
+    var sb = str_builder_new();
+    var t1, e1 = jvn_fba_result_to_json(sb, &r);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0, "feasible 2: refused");
+    r.feasible = 0;
+    var t2, e2 = jvn_fba_result_to_json(sb, &r);
+    var want = "{\"fluxes\":[],\"objective_value\":-0.0,\"feasible\":false}";
+    assert(is_ok(t2) == 1 && memeq(load64(sb), want, strlen(want)) == 1, "−0.0 written as serde_json writes it");
+    var back: JvnFbaResult;
+    var t3, e3 = jvn_fba_result_from_json(load64(sb), load64(sb + 8), &back);
+    var ob: f64 = back.objective_value;
+    assert(is_ok(t3) == 1 && back.n_fluxes == 0 && load64(&ob) == 0x8000000000000000, "and read back as −0.0");
+    var doc = "{\"fluxes\":[1.0],\"objective_value\":null,\"feasible\":true}";
+    var t4, e4 = jvn_fba_result_from_json(doc, strlen(doc), &back);
+    assert(is_err_result(t4) == 1 && e4 == JVN_ERR_DESERIALIZE, "a null objective (an infinite one written): refused");
+    return 0;
+}
+
 # Runs every test and reports.
 fn main() {
     alloc_init();
@@ -836,6 +1295,20 @@ fn main() {
     test_lineweaver_burk_line();
     test_hill_extreme_inputs_finite();
     test_metabolic_network_serde_roundtrip();
+    test_fba_simple_linear();
+    test_fba_closed_network_has_zero_flux();
+    test_fba_branch_choice();
+    test_fba_infeasible();
+    test_fba_unbounded_is_error();
+    test_fba_rejects_inverted_or_nan_bounds();
+    test_fba_reversible_reaction();
+    test_inconsistent_s_matrix_is_error_not_panic();
+    test_fba_dimension_mismatch();
+    test_fba_result_serde_roundtrip();
+    test_fva_returns_ranges();
+    test_fva_parallel_isozymes();
+    test_fva_fraction_relaxes_ranges();
+    test_fva_invalid_fraction();
     test_integration_michaelis_menten_at_km();
     test_integration_glycolysis_2_atp();
     test_integration_inhibition_reduces_rate();
@@ -848,6 +1321,9 @@ fn main() {
     test_port_signed_zero_and_steady_tolerance();
     test_port_allocator();
     test_port_json_refusals();
+    test_port_fba_buffers_and_infinities();
+    test_port_fva_scratch();
+    test_port_fba_result_json();
     return assert_summary();
 }
 

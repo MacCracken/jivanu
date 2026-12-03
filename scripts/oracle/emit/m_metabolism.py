@@ -17,13 +17,22 @@ Rows (model written here: Rust's expressions in its grouping on Python's binary6
   MetabolicNetwork above written, and documents read in serde's forms and refusals. A ragged `s_matrix` reads in serde;
   the port refuses it (ADR 005 row 14: the matrix is one row-major buffer), as the row's note records.
 Tokens: a Reaction is `s:id v:k` then `s:name f:coeff` per entry, then `i:reversible`; a MetabolicNetwork `v:n s:…`
-(metabolites), `v:n` then each Reaction, `v:rows` then `v:len f:…` per row. FBA and FVA come with part 2b.
+(metabolites), `v:n` then each Reaction, `v:rows` then `v:len f:…` per row.
+Part 2b: `flux_balance_analysis` (in the network, then the objective, lower and upper bounds as `v:n f:…`; out the
+FbaResult `v:n f:… f:objective i:feasible`) and `flux_variability_analysis` (the same and `f:fraction`; out `v:n` then
+`f:min f:max` per reaction), class B, on model_lp.py's transcription of lp.rs, over the Rust tests' and benches'
+problems, networks built from probe 3's FBA-shaped family D and its infinite-bound family B (lp_grids.py), futile
+cycles whose FVA directions are unbounded (±inf endpoints), and every refusal (lengths, shape, bounds, the objective, an
+unbounded or infeasible FBA, the fraction, a threshold that is not finite); FbaResult's JSON. validate.py checks each
+with a second wrapper on its own transcription of lp.rs and against exact rationals (ADR 006's FBA and FVA bounds).
 The data file holds the two enums, the ATP yields and the structs' field names (datafile.py)."""
 import math
 
 import datafile as D
 import golden as g
+import lp_grids as L
 import model_json as J
+import model_lp
 import mpfr
 import rustsrc
 from m_growth import SPECIAL, Ranges, hash_seed, nxt
@@ -32,12 +41,22 @@ INF = math.inf
 NAN = math.nan
 ENUMS = [("InhibitionType", "JVN_INHIBITION_TYPE", "JvnInhibitionType"),
          ("FermentationType", "JVN_FERMENTATION_TYPE", "JvnFermentationType")]
-STRUCTS = [("Reaction", "_JVN_REACTION_FIELDS"), ("MetabolicNetwork", "_JVN_METABOLIC_NETWORK_FIELDS")]
+STRUCTS = [("Reaction", "_JVN_REACTION_FIELDS"), ("MetabolicNetwork", "_JVN_METABOLIC_NETWORK_FIELDS"),
+           ("FbaResult", "_JVN_FBA_RESULT_FIELDS")]
 ATP = ["glycolysis_atp", "oxidative_phosphorylation_atp", "total_aerobic_atp"]
 
 
 class Err(Exception):
-    pass
+    """error.rs's ComputationError."""
+
+
+class Fail(Exception):
+    """Another JivanuError variant (SimulationFailed: an unbounded FBA, an infeasible one under FVA, lp.rs's iteration
+    limit)."""
+
+    def __init__(self, variant):
+        super().__init__(variant)
+        self.variant = variant
 
 
 # ── error.rs's validators ──
@@ -510,6 +529,7 @@ def emit():
             m.row(f"serde_json::from_slice<{e}>", "A", [g.sb(raw)],
                   [g.Tok(t, t) for t in J.read_unit(e, enums[e], raw)])
     json_rows(m)
+    fba_rows(m)
     data = D.header("metabolism", "metabolism.rs's enums with their serde names, its ATP yields, its structs' field names",
                     "m_metabolism.py")
     for e, prefix, cyr in ENUMS:
@@ -535,11 +555,13 @@ SHAPES = ["the first row one short", "the first row one long", "the last row mis
 
 
 def _call(f):
-    """f()'s output tokens, or E:ComputationError."""
+    """f()'s output tokens, or the error's E: token."""
     try:
         return f()
     except Err:
         return [g.err("ComputationError")]
+    except Fail as e:
+        return [g.err(e.variant)]
 
 
 def network_rows(m):
@@ -613,3 +635,230 @@ def struct_reads(m, name, kind, docs):
             extra = f"{tag}: the port reads " + " ".join(port)
         brief = None if len(raw) <= 120 else f"<{len(raw)}-byte document>"
         m.row(f"serde_json::from_slice<{name}>", "A", [g.sb(raw)], [g.Tok(t, t) for t in want], extra, brief)
+
+
+# ── FBA and FVA (part 2b) ──
+
+def rust_min(a, b):
+    if b != b:
+        return a
+    if a != a:
+        return b
+    return a if a < b else b
+
+
+def _lp(net, c, lb, ub, extra=None):
+    res = model_lp.maximize(net[2], [0.0] * len(net[0]), lb, ub, c, extra)
+    if res[0] == "Err":
+        if res[1] == "ComputationError":
+            raise Err()
+        raise Fail(res[1])
+    return res
+
+
+def fba_problem(net, c, lb, ub):
+    n = len(net[1])
+    if len(c) != n or len(lb) != n or len(ub) != n:
+        raise Err()
+    validate_shape(net)
+
+
+def fba(net, c, lb, ub):
+    """flux_balance_analysis: (fluxes, objective_value, feasible), or raises."""
+    fba_problem(net, c, lb, ub)
+    res = _lp(net, c, lb, ub)
+    if res[0] == "Optimal":
+        return (res[1], dot(res[1], c), True)
+    if res[0] == "Infeasible":
+        v = [model_lp.rust_clamp(0.0, lo, hi) for lo, hi in zip(lb, ub)]
+        return (v, dot(v, c), False)
+    raise Fail("SimulationFailed")
+
+
+def fva(net, c, lb, ub, fraction):
+    """flux_variability_analysis: [(min, max)] per reaction, or raises."""
+    _finite(fraction)
+    if not (0.0 <= fraction <= 1.0):
+        raise Err()
+    fl, z, feasible = fba(net, c, lb, ub)
+    if not feasible:
+        raise Fail("SimulationFailed")
+    threshold = z - (1.0 - fraction) * abs(z) - 1e-9 * (1.0 + abs(z))
+    fba_problem(net, c, lb, ub)
+    n = len(net[1])
+    out = []
+    for j in range(n):
+        unit = [0.0] * n
+        unit[j] = 1.0
+        r = _lp(net, unit, lb, ub, (c, threshold))
+        max_v = r[1][j] if r[0] == "Optimal" else (INF if r[0] == "Unbounded" else fl[j])
+        unit[j] = -1.0
+        r = _lp(net, unit, lb, ub, (c, threshold))
+        min_v = r[1][j] if r[0] == "Optimal" else (-INF if r[0] == "Unbounded" else fl[j])
+        out.append((rust_min(min_v, max_v), model_lp.rust_max(max_v, min_v)))
+    return out
+
+
+def network_of(rows):
+    """A network whose matrix is `rows` (metabolites × reactions): each column a reaction over the metabolites it
+    touches, rebuilt by from_reactions (a metabolite no reaction touches drops out, as it would in Rust)."""
+    n = len(rows[0]) if rows else 0
+    rxns = [rxn(f"r{j}", [(f"m{i}", row[j]) for i, row in enumerate(rows) if row[j] != 0.0]) for j in range(n)]
+    return from_reactions(rxns)
+
+
+def fba_inputs(net):
+    """benches/benchmarks.rs's fba_inputs on the core network."""
+    n = len(net[1])
+    c, lb, ub = [0.0] * n, [0.0] * n, [1000.0] * n
+    ub[0] = 10.0
+    lb[n - 1] = 1.0
+    c[n - 2] = 1.0
+    return c, lb, ub
+
+
+def cycle_network():
+    """Uptake A (≤ 10), A ⇌ B through two irreversible reactions with no upper bound, secretion of B: a futile cycle,
+    so FVA's directions through it are unbounded."""
+    return from_reactions([rxn("EX_A", [("A", 1.0)]), rxn("r_ab", [("A", -1.0), ("B", 1.0)]),
+                           rxn("r_ba", [("B", -1.0), ("A", 1.0)]), rxn("EX_B", [("B", -1.0)])])
+
+
+def fba_problems():
+    """(label, network, c, lb, ub) for FBA, and (label, network, c, lb, ub, fraction) for FVA."""
+    named = {name: from_reactions(rx) for name, rx in named_networks()}
+    lin, par, core = named["linear"], named["parallel"], named["core"]
+    closed, branch, rev = named["closed"], named["branch"], named["reversible"]
+    cyc = cycle_network()
+    two = from_reactions([rxn("r1", [("A", -1.0), ("B", 1.0)]), rxn("r2", [("B", -1.0), ("C", 1.0)])])
+    single = from_reactions([rxn("r1", [("A", -1.0)])])
+    ce, lb_c, ub_c = fba_inputs(core)
+    fbas = [
+        ("linear", lin, [0.0, 0.0, 1.0, 0.0], [0.0] * 4, [10.0, 1000.0, 1000.0, 1000.0]),
+        ("closed", closed, [0.0, 1.0], [0.0, 0.0], [10.0, 10.0]),
+        ("branch", branch, [0.0] * 5 + [1.0], [0.0] * 6, [5.0] + [100.0] * 5),
+        ("infeasible", lin, [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 5.0], [1.0, 10.0, 10.0, 10.0]),
+        ("unbounded", lin, [0.0, 0.0, 1.0, 0.0], [0.0] * 4, [INF] * 4),
+        ("inverted bounds", lin, [1.0] * 4, [0.0, 5.0, 0.0, 0.0], [1.0] * 4),
+        ("NaN bound", lin, [1.0] * 4, [NAN, 0.0, 0.0, 0.0], [1.0] * 4),
+        ("NaN upper", lin, [1.0] * 4, [0.0] * 4, [1.0, NAN, 1.0, 1.0]),
+        ("+inf lower", lin, [1.0] * 4, [0.0, INF, 0.0, 0.0], [INF] * 4),
+        ("-inf upper", lin, [1.0] * 4, [-INF, 0.0, 0.0, 0.0], [-INF, 1.0, 1.0, 1.0]),
+        ("NaN objective", lin, [1.0, NAN, 0.0, 0.0], [0.0] * 4, [1.0] * 4),
+        ("inf objective", lin, [1.0, INF, 0.0, 0.0], [0.0] * 4, [1.0] * 4),
+        ("reversible", rev, [0.0, 1.0, 0.0], [-8.0, 0.0, 0.0], [1000.0] * 3),
+        ("dimension mismatch", single, [1.0, 2.0], [0.0], [10.0]),
+        ("short lower", lin, [1.0] * 4, [0.0] * 3, [1.0] * 4),
+        ("short upper", lin, [1.0] * 4, [0.0] * 4, [1.0] * 5),
+        ("core", core, ce, lb_c, ub_c),
+        ("core, maintenance unmet", core, ce, lb_c[:-1] + [100.0], ub_c),
+        ("parallel", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, 100.0, 100.0, 100.0]),
+        ("cycle", cyc, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, INF, INF, INF]),
+        ("cycle, maximised", cyc, [0.0, 1.0, 0.0, 0.0], [0.0] * 4, [10.0, INF, INF, INF]),
+        ("negative optimum", lin, [-1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [10.0] * 4),
+        ("free, minimised", rev, [1.0, 0.0, 0.0], [-INF, 0.0, 0.0], [5.0, 10.0, 10.0]),
+        ("−0 bounds", lin, [-0.0, 0.0, 1.0, -0.0], [-0.0] * 4, [3.0] * 4),
+        ("no reactions", from_reactions([]), [], [], []),
+        ("no metabolites", from_reactions([rxn("r0", []), rxn("r1", [])]), [1.0, -1.0], [-2.0, -3.0], [4.0, 5.0]),
+        ("an infinite coefficient", from_reactions([rxn("r0", [("A", INF)]), rxn("r1", [("A", -1.0)])]),
+         [1.0, 0.0], [0.0, 0.0], [1.0, 1.0]),
+        ("an overflowing objective", lin, [0.0, 0.0, 1e308, 0.0], [0.0] * 4, [10.0] * 4),
+        ("tenths", lin, [0.1, 0.2, 0.3, 0.0], [0.0] * 4, [0.7, 1000.0, 1000.0, 1000.0]),
+    ]
+    for e, why in zip(edited(lin), SHAPES):
+        fbas.append((f"linear, {why}", e, [1.0] * 4, [0.0] * 4, [1.0] * 4))
+    r = L.Lcg(3000 + ord("M"))
+    for k in range(200):
+        rows, _, lb, ub, c, _ = L.fam_d(r)
+        fbas.append((f"family D {k}", network_of(rows), c, lb, ub))
+    for k in range(150):
+        rows, _, lb, ub, c, _ = L.fam_b(r)
+        if rows:
+            fbas.append((f"family B {k}", network_of(rows), c, lb, ub))
+    fvas = [
+        ("two reactions", two, [0.0, 1.0], [0.0, 0.0], [10.0, 10.0], 1.0),
+        ("parallel", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, 100.0, 100.0, 100.0], 1.0),
+        ("parallel, half", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, 100.0, 100.0, 100.0], 0.5),
+        ("parallel, free", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, 100.0, 100.0, 100.0], 0.0),
+        ("parallel, 1.5", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, 1.5),
+        ("parallel, NaN", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, NAN),
+        ("parallel, −0", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, -0.0),
+        ("parallel, past 1", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, nxt(1.0)),
+        ("parallel, below 0", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, -5e-324),
+        ("parallel, inf", par, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0] * 4, INF),
+        ("core 0.9", core, ce, lb_c, ub_c, 0.9),
+        ("core 1", core, ce, lb_c, ub_c, 1.0),
+        ("core 0.5", core, ce, lb_c, ub_c, 0.5),
+        ("core 0", core, ce, lb_c, ub_c, 0.0),
+        ("cycle", cyc, [0.0, 0.0, 0.0, 1.0], [0.0] * 4, [10.0, INF, INF, INF], 1.0),
+        ("cycle, reversible", cyc, [0.0, 0.0, 0.0, 1.0], [0.0, -INF, 0.0, 0.0], [10.0, INF, 5.0, INF], 0.5),
+        ("linear", lin, [0.0, 0.0, 1.0, 0.0], [0.0] * 4, [10.0, 1000.0, 1000.0, 1000.0], 1.0),
+        ("negative optimum", lin, [-1.0, 0.0, 0.0, 0.0], [2.0, 0.0, 0.0, 0.0], [10.0] * 4, 0.5),
+        ("zero optimum", closed, [0.0, 1.0], [0.0, 0.0], [10.0, 10.0], 0.25),
+        ("infeasible", lin, [0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 5.0], [1.0, 10.0, 10.0, 10.0], 1.0),
+        ("unbounded", lin, [0.0, 0.0, 1.0, 0.0], [0.0] * 4, [INF] * 4, 1.0),
+        ("dimension mismatch", single, [1.0, 2.0], [0.0], [10.0], 1.0),
+        ("an overflowing objective", lin, [0.0, 0.0, 1e308, 0.0], [0.0] * 4, [10.0] * 4, 1.0),
+        ("an overflowing objective, half", lin, [0.0, 0.0, 1e308, 0.0], [0.0] * 4, [10.0] * 4, 0.5),
+        ("branch", branch, [0.0] * 5 + [1.0], [0.0] * 6, [5.0] + [100.0] * 5, 0.75),
+        ("reversible", rev, [0.0, 1.0, 0.0], [-8.0, 0.0, 0.0], [1000.0] * 3, 0.9),
+        ("no reactions", from_reactions([]), [], [], [], 1.0),
+        ("linear, a row short", edited(lin)[0], [1.0] * 4, [0.0] * 4, [1.0] * 4, 1.0),
+    ]
+    fractions = [0.0, 0.25, 0.5, 0.9, 1.0]
+    r = L.Lcg(3000 + ord("V"))
+    for k in range(80):
+        rows, _, lb, ub, c, _ = L.fam_d(r)
+        fvas.append((f"family D {k}", network_of(rows), c, lb, ub, fractions[k % 5]))
+    for k in range(30):
+        rows, _, lb, ub, c, _ = L.fam_b(r)
+        if rows:
+            fvas.append((f"family B {k}", network_of(rows), c, lb, ub, fractions[k % 5]))
+    return fbas, fvas
+
+
+def fba_rows(m):
+    nk = rust_kind("MetabolicNetwork")
+    rk = rust_kind("FbaResult")
+    vk = rust_kind("Vec<(f64, f64)>")
+    fk = ("vec", "f64")
+    fbas, fvas = fba_problems()
+    results = []
+    for label, net, c, lb, ub in fbas:
+        ins = toks(nk, net) + toks(fk, c) + toks(fk, lb) + toks(fk, ub)
+
+        def run():
+            res = fba(net, c, lb, ub)
+            results.append(res)
+            return toks(rk, res)
+        m.row("metabolism::flux_balance_analysis", "B", ins, _call(run), brief=f"<{label}>")
+    for label, net, c, lb, ub, frac in fvas:
+        ins = toks(nk, net) + toks(fk, c) + toks(fk, lb) + toks(fk, ub) + [g.f(frac)]
+        m.row("metabolism::flux_variability_analysis", "B", ins, _call(lambda: toks(vk, fva(net, c, lb, ub, frac))),
+              brief=f"<{label}>, {g.rust_debug_f64(frac)}")
+    seen = set()
+    for res in results + [([], -0.0, False), ([1.0, 2.0], 5.0, True), ([NAN, -INF], INF, True),
+                          ([0.1, -0.0, 1e300], NAN, False)]:
+        key = repr(res)
+        if key not in seen:
+            seen.add(key)
+            m.row("serde_json::to_string<FbaResult>", "A", toks(rk, res), [g.s(J.json_value(rk, res))],
+                  brief="<an FbaResult>" if len(res[0]) > 6 else None)
+    docs = []
+    for res in [results[0], results[3], ([], -0.0, False), ([1.0, 2.0], 5.0, True)]:
+        fl, obj, feas = J.json_value(rk[2][0][1], res[0]), J.json_f64(res[1]), J.json_bool(res[2])
+        docs += [J.json_value(rk, res), f"[{fl},{obj},{feas}]", f'{{"feasible":{feas},"objective_value":{obj},'
+                 f'"fluxes":{fl}}}', f'{{"fluxes":{fl},"objective_value":{obj}}}', f'{{"fluxes":{fl},'
+                 f'"objective_value":{obj},"feasible":{feas},"fluxes":{fl}}}', f'{{"fluxes":{fl},'
+                 f'"objective_value":{obj},"feasible":{feas},"x":[{{}}]}}', f'{{"fluxes":{fl},"objective_value":null,'
+                 f'"feasible":{feas}}}', f'{{"fluxes":{fl},"objective_value":{obj},"feasible":1}}',
+                 f'[{fl},{obj}]', f'[{fl},{obj},{feas},null]']
+    docs += ['{"fluxes":[1,-2,3e0],"objective_value":7,"feasible":true}',
+             '{"fluxes":[-0],"objective_value":-0,"feasible":true}',
+             '{"fluxes":[1e400],"objective_value":1.0,"feasible":true}',
+             '{"fluxes":[null],"objective_value":1.0,"feasible":true}',
+             '{"fluxes":[],"objective_value":1e-400,"feasible":false}',
+             '{"fluxes":[18446744073709551616],"objective_value":1.0,"feasible":true}',
+             '{"fluxes":{},"objective_value":1.0,"feasible":true}', '{"fluxes":[],"objective_value":"1","feasible":true}',
+             '{"fluxes":[],"objective_value":1.0,"feasible":true,"y":1,"y":2}', '[[],1.0,false]', '[]', '{}', 'null']
+    struct_reads(m, "FbaResult", rk, docs)

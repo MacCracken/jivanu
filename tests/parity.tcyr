@@ -1265,8 +1265,97 @@ fn _par_met_json(fp, fl): i64 {
     return 0;
 }
 
-# The metabolism rows (M3 part 2a).
+# Appends an FbaResult's tokens (`v:n f:…`, `f:objective`, `i:feasible`).
+fn _par_met_got_fba(r: *JvnFbaResult) {
+    _par_got_seq(r.n_fluxes);
+    var j = 0;
+    while (j < r.n_fluxes) {
+        var x: f64 = r.fluxes[j];
+        _par_got_f(x);
+        j = j + 1;
+    }
+    var o: f64 = r.objective_value;
+    _par_got_f(o);
+    _par_got_i(r.feasible);
+}
+
+# Reads `v:n f:…` at input k into a fresh buffer: its pointer, the count in _par_bytes_n, the next index in
+# _par_met_next.
+var _par_met_next = 0;
+fn _par_met_vec(k): i64 {
+    var n = _par_in(k);
+    var buf = alloc(n * 8 + 8);
+    _par_in_f64s(k, buf);
+    _par_bytes_n = n;
+    _par_met_next = k + 1 + n;
+    return buf;
+}
+
+# The FBA, FVA and FbaResult JSON rows (M3 part 2b), each solve on an arena reset per row. 1 when fn is one, else 0.
+fn _par_met_flux(fp, fl): i64 {
+    if (_par_met_arena == 0) { _par_met_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_met_arena);
+    if (_par_eq(fp, fl, "serde_json::to_string<FbaResult>") == 1) {
+        var fv = _par_met_vec(0);
+        var r: JvnFbaResult;
+        r.fluxes = _jvn_lp_f64p(fv);
+        r.n_fluxes = _par_bytes_n;
+        var o: f64 = _par_in(_par_met_next);
+        r.objective_value = o;
+        r.feasible = _par_in(_par_met_next + 1);
+        var sb = str_builder_new();
+        var tw, vw = jvn_fba_result_to_json(sb, &r);
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<FbaResult>") == 1) {
+        var dp = _par_in_bytes(0);
+        if (dp == 0) { return 0 - 1; }
+        var rr: JvnFbaResult;
+        var tr, vr = jvn_fba_result_from_json_a(_par_met_arena, dp, _par_bytes_n, &rr);
+        if (is_ok(tr) == 1) { _par_met_got_fba(&rr); } else { _par_got_err(vr); }
+        return 1;
+    }
+    var fba = _par_eq(fp, fl, "metabolism::flux_balance_analysis");
+    var fva = _par_eq(fp, fl, "metabolism::flux_variability_analysis");
+    if (fba == 0 && fva == 0) { return 0; }
+    var net: JvnMetabolicNetwork;
+    var k = _par_met_network(0, &net);
+    var c = _par_met_vec(k);
+    var nc = _par_bytes_n;
+    var lo = _par_met_vec(_par_met_next);
+    var nl = _par_bytes_n;
+    var hi = _par_met_vec(_par_met_next);
+    var nh = _par_bytes_n;
+    var n = net.n_reactions;
+    if (fba == 1) {
+        var res: JvnFbaResult;
+        var buf = alloc(n * 8 + 8);
+        var tb, vb = jvn_flux_balance_analysis_a(_par_met_arena, &net, c, nc, lo, nl, hi, nh, &res, buf, n);
+        if (is_ok(tb) == 1) { _par_met_got_fba(&res); } else { _par_got_err(vb); }
+        return 1;
+    }
+    var frac: f64 = _par_in(_par_met_next);
+    var pairs = alloc(n * 16 + 8);
+    var tv, vv = jvn_flux_variability_analysis_a(_par_met_arena, &net, c, nc, lo, nl, hi, nh, frac, pairs, n);
+    if (is_ok(tv) == 0) {
+        _par_got_err(vv);
+        return 1;
+    }
+    _par_got_seq(vv);
+    var i = 0;
+    while (i < 2 * vv) {
+        _par_got_f(load64(pairs + i * 8));
+        i = i + 1;
+    }
+    return 1;
+}
+
+# The metabolism rows (M3 parts 2a and 2b).
 fn _par_metabolism(fp, fl): i64 {
+    var hf = _par_met_flux(fp, fl);
+    if (hf != 0) { return hf; }
     if (_par_starts(fp, fl, "metabolism::MetabolicNetwork::") == 1) { return _par_met_network_rows(fp, fl); }
     if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_met_json(fp, fl); }
     if (_par_eq(fp, fl, "enum InhibitionType") == 1) {

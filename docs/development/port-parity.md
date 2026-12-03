@@ -385,3 +385,32 @@ CLAUDE.md's f64 rules stand as written.
 - **Review:** two values no Rust one holds slipped past the first draft and are now refused — a negative name length
   in `from_reactions`, a `reversible` other than 0 or 1 in the writers (ADR 005 row 14), each with a test. Writing the
   per-row `dot` out in `net_production` instead of calling the shared helper measured 55 ns against 59: kept shared.
+
+### 6c. Part 2b: FBA and FVA (2026-12-02; M3 done)
+
+- `src/metabolism.cyr`: `flux_balance_analysis` and `flux_variability_analysis` on `src/lp.cyr`, as metabolism.rs:
+  the length and shape checks, lp.rs's own refusals, an infeasible problem's clamped zero fluxes, an unbounded one as
+  SimulationFailed, FVA's threshold Z − (1 − fraction)·|Z| − 10⁻⁹·(1 + |Z|) and its (min, max) swap; FbaResult with
+  its codec. FBA's fluxes and FVA's pairs go to caller buffers; FVA's 2n + 1 solves share one block of a solve's worst
+  case (`_jvn_lp_scratch_bytes`, `_jvn_lp_region_a` in `src/lp.cyr`), so a call asks its allocator for two blocks
+  (a test asserts the count: FBA five, FVA two) and a reset arena settles at its high-water mark (a test runs 100
+  calls with no growth).
+- **Golden rows** (847 more, `metabolism.tsv` now 7,622): FBA on 368 problems — the Rust tests' and bench's, every
+  refusal (lengths, shape, NaN, inverted, +inf lower and −inf upper bounds, a non-finite objective or coefficient), an
+  empty network (objective −0.0, Rust's empty sum), no metabolites, an overflowing objective, and networks built from
+  probe 3's family D (200) and family B (infinite bounds: unbounded and free problems) — and FVA on 135: the Rust
+  tests', the core at four fractions, every invalid fraction (NaN, ±inf, 1 + ulp, −denormal; −0.0 is valid), futile
+  cycles with ±inf endpoints, an infeasible and an unbounded FBA, an overflowed objective whose threshold is NaN,
+  and 110 family-D and B networks across five fractions. FbaResult's JSON: 291 written, 53 read.
+- **Model 2:** a second FBA/FVA wrapper on `validate.py`'s own transcription of lp.rs; 8 of 8 planted mutations
+  caught. **Accuracy (ADR 006):** 1,594 exact rational LPs — every status agrees (0 within lp.rs's tolerances), FBA's
+  worst objective error 8.7·10⁻¹⁵ and residual 2.9·10⁻¹⁴, and FVA's worst endpoint error 9.7·10⁻¹⁴ against each
+  endpoint's exact LP under the algorithm's own threshold; ADR 006's FVA bound is now fixed at 10⁻¹¹.
+- **Replay: every FBA and FVA row bit for bit on the first run** (2,137 and 1,242 values at 0 ulp); 3 FbaResult reader
+  rows accepted under ADR 007 (an integer `-0`, integers past i64).
+- **Tests:** metabolism.rs's 14 FBA/FVA tests (52 of 52), and the contracts — buffers, ±inf endpoints, the NaN
+  threshold refused, FbaResult's JSON edges, the allocation counts and the bounded arena; 190 assertions. The ledger:
+  176 of 393; metabolism is PORTED in the ledger and surface parity (40 of 40). The fuzz harness reads FbaResult.
+- **The pivot, faster and the same:** `_jvn_lp_pivot`'s loops rewritten (a walking row pointer, one expression per
+  update): FBA 98 → 71 µs, FVA 4.1 → 2.7 ms, all 1,103 lp rows and every metabolism row unchanged
+  (`docs/benchmarks-rust-v-cyrius.md`).

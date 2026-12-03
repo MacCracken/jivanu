@@ -81,7 +81,8 @@ CLASS.update({"metabolism::hill_equation": "C", "metabolism::emax_model": "C", "
               "metabolism::oxidative_phosphorylation_atp": "A", "metabolism::total_aerobic_atp": "A",
               "FermentationType::atp_yield": "A", "enum InhibitionType": "A", "enum FermentationType": "A"})
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
-              for ty in ("InhibitionType", "FermentationType", "Reaction", "MetabolicNetwork")})
+              for ty in ("InhibitionType", "FermentationType", "Reaction", "MetabolicNetwork", "FbaResult")})
+CLASS.update({"metabolism::flux_balance_analysis": "B", "metabolism::flux_variability_analysis": "B"})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -1904,7 +1905,162 @@ def _mb_network_row(fn, net, rest, outs):
         return outs == [f"E:{e.variant}"]
 
 
+# ── FBA and FVA (M3 part 2b): a second wrapper on this file's own transcription of lp.rs (_lp2_maximize), then each
+# answer against exact rationals (exact_lp.py; ADR 006): an FBA optimum's objective and residuals, an infeasible or
+# unbounded verdict's exact status, and every FVA endpoint as the exact optimum of its LP under the threshold the
+# algorithm computed (a binary64 value, taken exactly) — ±inf exactly where that LP is unbounded.
+
+def _mb_lp(s, n_met, c, lb, ub, ex=None):
+    try:
+        return _lp2_maximize(s, [0.0] * n_met, lb, ub, c, ex)
+    except _LpFail as e:
+        raise _Refused(e.variant)
+
+
+def _mb_fba(net, c, lb, ub):
+    """(fluxes, objective_value, feasible, the LP's raw outcome) as floats, or raises _Refused."""
+    mets, rxns, sb = net
+    n = len(rxns)
+    if len(c) != n or len(lb) != n or len(ub) != n:
+        raise _Refused("ComputationError")
+    if len(sb) != len(mets) or any(len(r) != n for r in sb):
+        raise _Refused("ComputationError")
+    s = [[fbits(x) for x in r] for r in sb]
+    res = _mb_lp(s, len(mets), c, lb, ub)
+    if res[0] == "Optimal":
+        v = res[1]
+    elif res[0] == "Infeasible":
+        v = [fbits(clamp_rust(0, tobits(lo), tobits(hi))) for lo, hi in zip(lb, ub)]
+    else:
+        raise _Refused("SimulationFailed")
+    return v, _mb_dot([tobits(x) for x in v], [tobits(x) for x in c]), res[0] == "Optimal", res
+
+
+def _mb_fva(net, c, lb, ub, frac):
+    """([(min, max)], threshold, [(max outcome, min outcome)]) as floats, or raises _Refused."""
+    _fin(frac)
+    if not (frac >= 0.0 and frac <= 1.0):
+        raise _Refused("ComputationError")
+    v, z, feasible, _ = _mb_fba(net, c, lb, ub)
+    if not feasible:
+        raise _Refused("SimulationFailed")
+    az = fbits(tobits(z) & ~SIGN & M64)
+    threshold = x_sub(x_sub(z, x_mul(x_sub(1.0, frac), az)), x_mul(1e-9, x_add(1.0, az)))
+    s = [[fbits(x) for x in r] for r in net[2]]
+    n = len(net[1])
+    out, raw = [], []
+    for j in range(n):
+        hi_res = _mb_lp(s, len(net[0]), [1.0 if k == j else 0.0 for k in range(n)], lb, ub, (c, threshold))
+        lo_res = _mb_lp(s, len(net[0]), [-1.0 if k == j else 0.0 for k in range(n)], lb, ub, (c, threshold))
+        hi = hi_res[1][j] if hi_res[0] == "Optimal" else (math.inf if hi_res[0] == "Unbounded" else v[j])
+        lo = lo_res[1][j] if lo_res[0] == "Optimal" else (-math.inf if lo_res[0] == "Unbounded" else v[j])
+        out.append((fbits(min_rust(tobits(lo), tobits(hi))), fbits(max_rust(tobits(hi), tobits(lo)))))
+        raw.append((hi_res, lo_res))
+    return out, threshold, raw
+
+
+class _FluxExact:
+    """The exact-rational side of the FBA and FVA rows, with the worst errors seen (ADR 006)."""
+
+    def __init__(self):
+        import exact_lp
+        import lp_grids
+        self.exact, self.grids = exact_lp, lp_grids
+        self.obj, self.res, self.end, self.tol, self.lps, self.bad = (Fraction(0),) * 3 + (0, 0, 0)
+
+    def status(self, s, c, lb, ub, ex, f):
+        """The exact LP's outcome, with float outcome f's status agreeing or inside lp.rs's tolerances."""
+        e = self.exact.exact_maximize(s, [0.0] * len(s), lb, ub, c, ex)
+        self.lps += 1
+        if e[0] != f[0]:
+            if self.grids.tolerance_case(s, [0.0] * len(s), ex, f, e):
+                self.tol += 1
+            else:
+                self.bad += 1
+                print(f"  metabolism: an LP's status {f[0]}, exactly {e[0]}, outside lp.rs's tolerances")
+        return e
+
+    def fba(self, s, c, lb, ub, raw, v):
+        e = self.status(s, c, lb, ub, None, raw)
+        if raw[0] == "Optimal" and e[0] == "Optimal":
+            self.obj = max(self.obj, self.grids.exact_obj_err(c, v, e[1]))
+            self.res = max(self.res, self.grids.residual(s, [0.0] * len(s), v, None))
+
+    def endpoint(self, got, e, sign):
+        """FVA endpoint `got` against exact outcome e of maximising sign·v_j."""
+        if e[0] == "Unbounded":
+            if got != sign * math.inf:
+                self.bad += 1
+                print(f"  metabolism: an FVA endpoint {got}, exactly unbounded")
+            return
+        if e[0] != "Optimal":
+            return
+        want = sign * e[1]
+        if math.isinf(got):
+            self.bad += 1
+            print(f"  metabolism: an FVA endpoint {got}, exactly {float(want)}")
+            return
+        self.end = max(self.end, abs(Fraction(got) - want) / max(Fraction(1), abs(want)))
+
+    def fva(self, s, c, lb, ub, threshold, raw, ranges):
+        n = len(lb)
+        for j, ((hi_res, lo_res), (lo, hi)) in enumerate(zip(raw, ranges)):
+            unit = [1.0 if k == j else 0.0 for k in range(n)]
+            neg = [-1.0 if k == j else 0.0 for k in range(n)]
+            e_hi = self.status(s, unit, lb, ub, (c, threshold), hi_res)
+            e_lo = self.status(s, neg, lb, ub, (c, threshold), lo_res)
+            self.endpoint(hi, e_hi, 1)
+            self.endpoint(lo, e_lo, -1)
+
+    def report(self):
+        over = self.obj > Fraction(1, 10 ** 11) or self.res > Fraction(1, 10 ** 10) or self.end > Fraction(1, 10 ** 11)
+        if over:
+            print("  metabolism: past ADR 006's FBA/FVA bounds")
+        print(f"  metabolism: FBA and FVA against exact rationals ({self.lps} exact LPs): worst objective error "
+              f"{float(self.obj):.2e} (relative; bound 1e-11), worst residual {float(self.res):.2e} (bound 1e-10), "
+              f"worst FVA endpoint error {float(self.end):.2e} (relative; bound 1e-11); {self.tol} status differences "
+              "within lp.rs's own tolerances")
+        return self.bad + (1 if over else 0)
+
+
+def _mb_flux_row(fn, structs, ins, outs, fx):
+    net, i = _mb_take("MetabolicNetwork", structs, ins, 0)
+    vecs = []
+    for _ in range(3):
+        vb, i = _mb_take("Vec<f64>", structs, ins, i)
+        vecs.append([fbits(b) for b in vb])
+    c, lb, ub = vecs
+    s = [[fbits(x) for x in r] for r in net[2]]
+    try:
+        if fn.endswith("flux_balance_analysis"):
+            if i != len(ins):
+                return False
+            v, z, feasible, raw = _mb_fba(net, c, lb, ub)
+            ok = outs[0] == f"v:{len(v)}" and len(outs) == len(v) + 3 and all(
+                same_f(o, x) for o, x in zip(outs[1:], v + [z])) and outs[-1] == f"i:{1 if feasible else 0}"
+            if ok:
+                fx.fba(s, c, lb, ub, raw, v)
+            return ok
+        frac = fbits(tok_f(ins[i]))
+        if i + 1 != len(ins):
+            return False
+        ranges, threshold, raw = _mb_fva(net, c, lb, ub, frac)
+        flat = [x for pair in ranges for x in pair]
+        ok = outs[0] == f"v:{len(ranges)}" and len(outs) == len(flat) + 1 and all(
+            same_f(o, x) for o, x in zip(outs[1:], flat))
+        if ok:
+            fx.fva(s, c, lb, ub, threshold, raw, ranges)
+        return ok
+    except _Refused as e:
+        if outs == [f"E:{e.variant}"]:
+            if e.variant == "SimulationFailed" and fn.endswith("flux_balance_analysis"):
+                fx.status(s, c, lb, ub, None, ("Unbounded",))
+            return True
+        return False
+
+
 def check_metabolism(root, rows):
+    fx = _FluxExact()
     structs = metabolism_structs(root)
     consts = metabolism_const_fns(root)
     enums = module_enums(root, "metabolism")
@@ -1942,6 +2098,8 @@ def check_metabolism(root, rows):
                     why = "ADR 005 row 14" if check_json.read_type(ty, structs, doc, "bayan") == serde else \
                         "ADR 007 reader limit"
                     ok = outs == serde and m is not None and m.group(1) == why and m.group(2).split(" ") == port
+        elif fn in ("metabolism::flux_balance_analysis", "metabolism::flux_variability_analysis"):
+            ok = _mb_flux_row(fn, structs, ins, outs, fx)
         elif fn.startswith("metabolism::MetabolicNetwork::"):
             if fn.endswith("from_reactions"):
                 rxns, end = _mb_take("Vec<Reaction>", structs, ins, 0)
@@ -1979,12 +2137,13 @@ def check_metabolism(root, rows):
         if int(d.get(var, -1)) != consts[fn]:
             bad += 1
             print(f"  metabolism_data.cyr: {var}")
-    for struct, var in (("Reaction", "_JVN_REACTION_FIELDS"), ("MetabolicNetwork", "_JVN_METABOLIC_NETWORK_FIELDS")):
+    for struct, var in (("Reaction", "_JVN_REACTION_FIELDS"), ("MetabolicNetwork", "_JVN_METABOLIC_NETWORK_FIELDS"),
+                        ("FbaResult", "_JVN_FBA_RESULT_FIELDS")):
         names = bytes(int(b) for b in d.get(var, [])).split(b"\0")[:-1]
         if [n.decode() for n in names] != [f for f, _ in structs[struct]]:
             bad += 1
             print(f"  metabolism_data.cyr: {var}")
-    return bad
+    return bad + fx.report()
 
 
 def main(argv):

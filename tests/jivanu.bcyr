@@ -13,7 +13,7 @@
 # growth/n_strain_step_5 and growth/gillespie_birth_death_100. Rust's record ran `cargo bench --all-features`, so its
 # competition_step and n_strain_step_5 are the `hisab` build's RK4: the `_rk4` twins are their counterparts, and the
 # Euler functions (Rust's default build) run beside them. M3 part 2a: metabolism/michaelis_menten,
-# metabolism/hill_equation and metabolism/net_production (FBA's and FVA's at part 2b).
+# metabolism/hill_equation and metabolism/net_production; part 2b: metabolism/fba_core_17rxn and fva_core_17rxn.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -269,6 +269,139 @@ fn bench_net_production(n) {
     return 0;
 }
 
+# Entry k of a core-network reaction: metabolite `name` (a C string), coefficient c.
+fn bn_st(st: *JvnStoich, k, name, c: f64) {
+    var e: *JvnStoich = st + k;
+    e.name = name;
+    e.name_len = strlen(name);
+    e.coeff = c;
+}
+
+# Reaction j of the core network: id, its n entries from entry k.
+fn bn_rxn(rx: *JvnReaction, j, id, st: *JvnStoich, k, n) {
+    var r: *JvnReaction = rx + j;
+    r.id = id;
+    r.id_len = strlen(id);
+    r.stoich = st + k;
+    r.n_stoich = n;
+    r.reversible = 0;
+}
+
+# benches/benchmarks.rs's synthetic 17-reaction core network into *net: glucose uptake, a 10-step chain with ATP every
+# third step (a 0.0 entry otherwise, as Rust's), two bypasses, two secretions, biomass and maintenance. 1 if built.
+fn bn_core_network(net: *JvnMetabolicNetwork): i64 {
+    var st: *JvnStoich = _jvn_met_stoichp(alloc(48 * sizeof(JvnStoich)));
+    var rx: *JvnReaction = _jvn_met_rxnp(alloc(17 * sizeof(JvnReaction)));
+    var names = "glc\0m0\0m1\0m2\0m3\0m4\0m5\0m6\0m7\0m8\0m9\0";
+    var ids = "r0\0r1\0r2\0r3\0r4\0r5\0r6\0r7\0r8\0r9\0";
+    bn_st(st, 0, "glc", 1.0);
+    bn_rxn(rx, 0, "EX_glc", st, 0, 1);
+    var k = 1;
+    var i = 0;
+    while (i < 10) {
+        var prev = names;
+        if (i > 0) { prev = names + 4 + (i - 1) * 3; }
+        bn_st(st, k, prev, -1.0);
+        bn_st(st, k + 1, names + 4 + i * 3, 1.0);
+        var atp: f64 = 0.0;
+        if (i % 3 == 0) { atp = 2.0; }
+        bn_st(st, k + 2, "atp", atp);
+        bn_rxn(rx, 1 + i, ids + i * 3, st, k, 3);
+        k = k + 3;
+        i = i + 1;
+    }
+    bn_st(st, k, "m2", -1.0);
+    bn_st(st, k + 1, "m5", 1.0);
+    bn_rxn(rx, 11, "bypass_2_5", st, k, 2);
+    bn_st(st, k + 2, "m4", -1.0);
+    bn_st(st, k + 3, "m8", 1.0);
+    bn_st(st, k + 4, "atp", 1.0);
+    bn_rxn(rx, 12, "bypass_4_8", st, k + 2, 3);
+    bn_st(st, k + 5, "m3", -1.0);
+    bn_rxn(rx, 13, "EX_m3", st, k + 5, 1);
+    bn_st(st, k + 6, "m6", -1.0);
+    bn_rxn(rx, 14, "EX_m6", st, k + 6, 1);
+    bn_st(st, k + 7, "m9", -1.0);
+    bn_st(st, k + 8, "atp", -3.0);
+    bn_rxn(rx, 15, "biomass", st, k + 7, 2);
+    bn_st(st, k + 9, "atp", -1.0);
+    bn_rxn(rx, 16, "ATPM", st, k + 9, 1);
+    var t, v = jvn_metabolic_network_from_reactions(rx, 17, net);
+    return is_ok(t);
+}
+
+# The core network's FBA inputs (benches/benchmarks.rs's fba_inputs): the objective (biomass), lower bounds (ATP
+# maintenance ≥ 1) and upper bounds (glucose uptake ≤ 10, the rest 1000), into the 17 f64 each at c, lb, ub.
+fn bn_fba_inputs(c: *f64, lb: *f64, ub: *f64) {
+    var j = 0;
+    while (j < 17) {
+        c[j] = 0.0;
+        lb[j] = 0.0;
+        ub[j] = 1000.0;
+        j = j + 1;
+    }
+    ub[0] = 10.0;
+    lb[16] = 1.0;
+    c[15] = 1.0;
+}
+
+# metabolism/fba_core_17rxn: FBA on the core network, as Rust's bench_fba; the scratch on an arena reset per call (Rust
+# allocates its tableau per call), the fluxes into one reused buffer.
+fn bench_fba(n) {
+    var net: JvnMetabolicNetwork;
+    bn_core_network(&net);
+    var c: f64[17];
+    var lb: f64[17];
+    var ub: f64[17];
+    bn_fba_inputs(&c, &lb, &ub);
+    var fl: f64[17];
+    var res: JvnFbaResult;
+    var al = arena_allocator_growable(65536);
+    var b = bench_new("metabolism/fba_core_17rxn");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        reset_via(al);
+        var t, v = jvn_flux_balance_analysis_a(al, &net, &c, 17, &lb, 17, &ub, 17, &res, &fl, 17);
+        var x: f64 = res.objective_value;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# metabolism/fva_core_17rxn: FVA at fraction 0.9 on the core network, as Rust's bench_fva (35 solves); the arena
+# reset per call, the ranges into one reused buffer.
+fn bench_fva(n) {
+    var net: JvnMetabolicNetwork;
+    bn_core_network(&net);
+    var c: f64[17];
+    var lb: f64[17];
+    var ub: f64[17];
+    bn_fba_inputs(&c, &lb, &ub);
+    var out: f64[34];
+    var al = arena_allocator_growable(65536);
+    var b = bench_new("metabolism/fva_core_17rxn");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        reset_via(al);
+        var t, v = jvn_flux_variability_analysis_a(al, &net, &c, 17, &lb, 17, &ub, 17, 0.9, &out, 17);
+        var x: f64 = out[31];
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -291,6 +424,8 @@ fn main(): i64 {
     bench_michaelis_menten(1000000);
     bench_hill(1000000);
     bench_net_production(1000000);
+    bench_fba(20000);
+    bench_fva(1000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

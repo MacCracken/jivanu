@@ -10,9 +10,10 @@
 # validate.py checks each against exact rationals (ADR 006's FBA bounds).
 #
 # Rust's `&[Vec<f64>]` rows are one row-major buffer of `n_rows` × `row_len` (ADR 005 row 12: a ragged Rust matrix,
-# which lp.rs refuses, has a row length that is not n). The scratch — the standard form and the tableau — comes from
-# the caller's allocator `a` (an arena reset per solve keeps FVA's 2n + 1 solves from growing the heap), in two
-# allocations; a refused one is JVN_ERR_OUT_OF_MEMORY.
+# which lp.rs refuses, has a row length that is not n). The scratch — the variable maps, the standard form, the basis
+# and the tableau — comes from the caller's allocator `a` in four allocations; a refused one is JVN_ERR_OUT_OF_MEMORY.
+# `_jvn_lp_scratch_bytes` bounds one solve's four, and `_jvn_lp_region_a` makes an allocator over one block of that
+# size, rewound before each solve: FVA's 2n + 1 solves (src/metabolism.cyr) reuse it instead of growing `a`.
 
 # The outcomes, Ok's payload (Rust's LpOutcome).
 const _JVN_LP_OPTIMAL = 0;
@@ -76,43 +77,39 @@ fn _jvn_lp_form(am: *f64, n_cols, row, coeffs: *f64, offset: *f64, col: *i64, si
 fn _jvn_lp_pivot(t: *f64, z: *f64, basis: *i64, m, w, r, k) {
     var eps: f64 = _JVN_LP_EPS;
     var neps: f64 = -eps;
-    var base = r * w;
-    var p: f64 = t[base + k];
+    var pr: *f64 = t + r * w;
+    var p: f64 = pr[k];
     var inv: f64 = 1.0 / p;
     var j = 0;
     while (j < w) {
-        var sv: f64 = t[base + j] * inv;
-        t[base + j] = sv;
+        pr[j] = pr[j] * inv;
         j = j + 1;
     }
-    t[base + k] = 1.0;
+    pr[k] = 1.0;
+    var row: *f64 = t;
     var rr = 0;
     while (rr < m) {
         if (rr != r) {
-            var o = rr * w;
-            var factor: f64 = t[o + k];
+            var factor: f64 = row[k];
             if (factor != 0.0) {
                 j = 0;
                 while (j < w) {
-                    var fp: f64 = factor * t[base + j];
-                    var x: f64 = t[o + j] - fp;
-                    t[o + j] = x;
+                    row[j] = row[j] - factor * pr[j];
                     j = j + 1;
                 }
-                t[o + k] = 0.0;
-                var last: f64 = t[o + w - 1];
-                if (last < 0.0 && last > neps) { t[o + w - 1] = 0.0; }
+                row[k] = 0.0;
+                var last: f64 = row[w - 1];
+                if (last < 0.0 && last > neps) { row[w - 1] = 0.0; }
             }
         }
+        row = row + w;
         rr = rr + 1;
     }
     var zf: f64 = z[k];
     if (zf != 0.0) {
         j = 0;
         while (j < w) {
-            var zp: f64 = zf * t[base + j];
-            var zx: f64 = z[j] - zp;
-            z[j] = zx;
+            z[j] = z[j] - zf * pr[j];
             j = j + 1;
         }
         z[k] = 0.0;
@@ -494,4 +491,65 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
         j = j + 1;
     }
     return Ok(_JVN_LP_OPTIMAL);
+}
+
+# ── one solve's scratch, as a region (M3 part 2b: FVA's 2n + 1 solves) ──
+
+# The most bytes one _jvn_lp_maximize_a call asks its allocator for, for `n_rows` rows over `n` variables with
+# (`has_extra` 1) or without FVA's extra constraint: its four allocations — the variable maps (6n words), the standard
+# form (R·C + R + 2C), the basis (2R), the tableau (R·W + 2W) — at their widest, C = 2n + e columns (a split free
+# variable has no bound row, a bounded one adds one: at most 2n between them), R = n_rows + n + e rows and
+# W = C + R + 1, each allocation 8 bytes over its words. -1 for a negative count or one past 2^24.
+#must_use
+fn _jvn_lp_scratch_bytes(n_rows, n, has_extra): i64 {
+    if (n_rows < 0 || n < 0 || n_rows > 16777216 || n > 16777216) { return 0 - 1; }
+    var c = 2 * n + has_extra;
+    var r = n_rows + n + has_extra;
+    var w = c + r + 1;
+    var words = 6 * n + (r * c + r + 2 * c) + 2 * r + (r * w + 2 * w);
+    return words * 8 + 4 * 8;
+}
+
+# A region's alloc (lib/alloc.cyr's vtable slot 0): the next `size` bytes, rounded up to 8, of the block at state
+# {base, end, next}, or 0 past its end.
+fn _jvn_lp_region_alloc(state, size): i64 {
+    if (size <= 0) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    var p = load64(state + 16);
+    if (n > load64(state + 8) - p) { return 0; }
+    store64(state + 16, p + n);
+    return p;
+}
+
+# A region's realloc: a fresh slice with the old bytes copied (the old slice comes back at reset).
+fn _jvn_lp_region_realloc(state, old_ptr, old_size, new_size): i64 {
+    var p = _jvn_lp_region_alloc(state, new_size);
+    if (p == 0) { return 0; }
+    _alloc_copy_min(p, old_ptr, old_size, new_size);
+    return p;
+}
+
+# A region's reset: the whole block free again.
+fn _jvn_lp_region_reset(state): i64 {
+    store64(state + 16, load64(state));
+    return 0;
+}
+
+# An Allocator (lib/alloc.cyr's vtable) over one block of `bytes` taken from allocator `a`: alloc_via serves slices of
+# it, reset_via rewinds it, so repeated solves reuse the block instead of asking `a` again each time. The vtable, its
+# state and the block are one allocation from `a`. 0 when `a` refused it.
+#must_use
+fn _jvn_lp_region_a(a, bytes): i64 {
+    if (bytes < 0) { return 0; }
+    var h = alloc_via(a, 64 + bytes);
+    if (h == 0) { return 0; }
+    store64(h, &_jvn_lp_region_alloc);
+    store64(h + 8, &_jvn_lp_region_realloc);
+    store64(h + 16, &_alloc_free_noop);
+    store64(h + 24, &_jvn_lp_region_reset);
+    store64(h + 32, h + 40);
+    store64(h + 40, h + 64);
+    store64(h + 48, h + 64 + bytes);
+    store64(h + 56, h + 64);
+    return h;
 }

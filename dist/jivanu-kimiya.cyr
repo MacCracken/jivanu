@@ -5,11 +5,11 @@
 # Do not edit -- rebuild with: cyrius distlib
 
 # Requires (compile-verified; the leaves of dist/jivanu-kimiya.deps):
+include "lib/alloc.cyr"
 include "lib/str.cyr"
 include "lib/string.cyr"
 include "lib/bayan.cyr"
 include "lib/result.cyr"
-include "lib/alloc.cyr"
 
 # --- constants.cyr ---
 
@@ -4191,9 +4191,10 @@ fn _jvn_rk4_trajectory(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f6
 # validate.py checks each against exact rationals (ADR 006's FBA bounds).
 #
 # Rust's `&[Vec<f64>]` rows are one row-major buffer of `n_rows` × `row_len` (ADR 005 row 12: a ragged Rust matrix,
-# which lp.rs refuses, has a row length that is not n). The scratch — the standard form and the tableau — comes from
-# the caller's allocator `a` (an arena reset per solve keeps FVA's 2n + 1 solves from growing the heap), in two
-# allocations; a refused one is JVN_ERR_OUT_OF_MEMORY.
+# which lp.rs refuses, has a row length that is not n). The scratch — the variable maps, the standard form, the basis
+# and the tableau — comes from the caller's allocator `a` in four allocations; a refused one is JVN_ERR_OUT_OF_MEMORY.
+# `_jvn_lp_scratch_bytes` bounds one solve's four, and `_jvn_lp_region_a` makes an allocator over one block of that
+# size, rewound before each solve: FVA's 2n + 1 solves (src/metabolism.cyr) reuse it instead of growing `a`.
 
 # The outcomes, Ok's payload (Rust's LpOutcome).
 const _JVN_LP_OPTIMAL = 0;
@@ -4257,43 +4258,39 @@ fn _jvn_lp_form(am: *f64, n_cols, row, coeffs: *f64, offset: *f64, col: *i64, si
 fn _jvn_lp_pivot(t: *f64, z: *f64, basis: *i64, m, w, r, k) {
     var eps: f64 = _JVN_LP_EPS;
     var neps: f64 = -eps;
-    var base = r * w;
-    var p: f64 = t[base + k];
+    var pr: *f64 = t + r * w;
+    var p: f64 = pr[k];
     var inv: f64 = 1.0 / p;
     var j = 0;
     while (j < w) {
-        var sv: f64 = t[base + j] * inv;
-        t[base + j] = sv;
+        pr[j] = pr[j] * inv;
         j = j + 1;
     }
-    t[base + k] = 1.0;
+    pr[k] = 1.0;
+    var row: *f64 = t;
     var rr = 0;
     while (rr < m) {
         if (rr != r) {
-            var o = rr * w;
-            var factor: f64 = t[o + k];
+            var factor: f64 = row[k];
             if (factor != 0.0) {
                 j = 0;
                 while (j < w) {
-                    var fp: f64 = factor * t[base + j];
-                    var x: f64 = t[o + j] - fp;
-                    t[o + j] = x;
+                    row[j] = row[j] - factor * pr[j];
                     j = j + 1;
                 }
-                t[o + k] = 0.0;
-                var last: f64 = t[o + w - 1];
-                if (last < 0.0 && last > neps) { t[o + w - 1] = 0.0; }
+                row[k] = 0.0;
+                var last: f64 = row[w - 1];
+                if (last < 0.0 && last > neps) { row[w - 1] = 0.0; }
             }
         }
+        row = row + w;
         rr = rr + 1;
     }
     var zf: f64 = z[k];
     if (zf != 0.0) {
         j = 0;
         while (j < w) {
-            var zp: f64 = zf * t[base + j];
-            var zx: f64 = z[j] - zp;
-            z[j] = zx;
+            z[j] = z[j] - zf * pr[j];
             j = j + 1;
         }
         z[k] = 0.0;
@@ -4675,6 +4672,67 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
         j = j + 1;
     }
     return Ok(_JVN_LP_OPTIMAL);
+}
+
+# ── one solve's scratch, as a region (M3 part 2b: FVA's 2n + 1 solves) ──
+
+# The most bytes one _jvn_lp_maximize_a call asks its allocator for, for `n_rows` rows over `n` variables with
+# (`has_extra` 1) or without FVA's extra constraint: its four allocations — the variable maps (6n words), the standard
+# form (R·C + R + 2C), the basis (2R), the tableau (R·W + 2W) — at their widest, C = 2n + e columns (a split free
+# variable has no bound row, a bounded one adds one: at most 2n between them), R = n_rows + n + e rows and
+# W = C + R + 1, each allocation 8 bytes over its words. -1 for a negative count or one past 2^24.
+#must_use
+fn _jvn_lp_scratch_bytes(n_rows, n, has_extra): i64 {
+    if (n_rows < 0 || n < 0 || n_rows > 16777216 || n > 16777216) { return 0 - 1; }
+    var c = 2 * n + has_extra;
+    var r = n_rows + n + has_extra;
+    var w = c + r + 1;
+    var words = 6 * n + (r * c + r + 2 * c) + 2 * r + (r * w + 2 * w);
+    return words * 8 + 4 * 8;
+}
+
+# A region's alloc (lib/alloc.cyr's vtable slot 0): the next `size` bytes, rounded up to 8, of the block at state
+# {base, end, next}, or 0 past its end.
+fn _jvn_lp_region_alloc(state, size): i64 {
+    if (size <= 0) { return 0; }
+    var n = (size + 7) & (0 - 8);
+    var p = load64(state + 16);
+    if (n > load64(state + 8) - p) { return 0; }
+    store64(state + 16, p + n);
+    return p;
+}
+
+# A region's realloc: a fresh slice with the old bytes copied (the old slice comes back at reset).
+fn _jvn_lp_region_realloc(state, old_ptr, old_size, new_size): i64 {
+    var p = _jvn_lp_region_alloc(state, new_size);
+    if (p == 0) { return 0; }
+    _alloc_copy_min(p, old_ptr, old_size, new_size);
+    return p;
+}
+
+# A region's reset: the whole block free again.
+fn _jvn_lp_region_reset(state): i64 {
+    store64(state + 16, load64(state));
+    return 0;
+}
+
+# An Allocator (lib/alloc.cyr's vtable) over one block of `bytes` taken from allocator `a`: alloc_via serves slices of
+# it, reset_via rewinds it, so repeated solves reuse the block instead of asking `a` again each time. The vtable, its
+# state and the block are one allocation from `a`. 0 when `a` refused it.
+#must_use
+fn _jvn_lp_region_a(a, bytes): i64 {
+    if (bytes < 0) { return 0; }
+    var h = alloc_via(a, 64 + bytes);
+    if (h == 0) { return 0; }
+    store64(h, &_jvn_lp_region_alloc);
+    store64(h + 8, &_jvn_lp_region_realloc);
+    store64(h + 16, &_alloc_free_noop);
+    store64(h + 24, &_jvn_lp_region_reset);
+    store64(h + 32, h + 40);
+    store64(h + 40, h + 64);
+    store64(h + 48, h + 64 + bytes);
+    store64(h + 56, h + 64);
+    return h;
 }
 
 # --- genetics_data.cyr ---
@@ -6740,6 +6798,13 @@ var _JVN_METABOLIC_NETWORK_FIELDS: u8[31] = {
     115, 95, 109, 97, 116, 114, 105, 120, 0,  # s_matrix
 };
 
+# metabolism::FbaResult's field names, NUL-separated in declaration order: fluxes, objective_value, feasible.
+var _JVN_FBA_RESULT_FIELDS: u8[32] = {
+    102, 108, 117, 120, 101, 115, 0,  # fluxes
+    111, 98, 106, 101, 99, 116, 105, 118, 101, 95, 118, 97, 108, 117, 101, 0,  # objective_value
+    102, 101, 97, 115, 105, 98, 108, 101, 0,  # feasible
+};
+
 # --- metabolism.cyr ---
 
 # metabolism.cyr — enzyme kinetics, ATP yields and metabolic networks (port of rust-old/src/metabolism.rs; M3 part 2a).
@@ -6760,7 +6825,12 @@ var _JVN_METABOLIC_NETWORK_FIELDS: u8[31] = {
 # that differs from the reaction count (the same error). from_reactions finds each metabolite by a linear scan of those
 # seen so far (Rust's HashMap serves lookups only; port plan §2.11) and takes its arrays from the caller's allocator.
 # `dot` folds from −0.0, as Rust's f64 Sum does. metabolism_data.cyr (generated) holds the enums, the ATP yields and
-# the structs' field names. FBA and FVA come with part 2b.
+# the structs' field names.
+#
+# FBA and FVA (part 2b) solve lp.rs's bounded LP over S on src/lp.cyr, as metabolism.rs does, with their scratch from
+# the caller's allocator: FBA's one solve directly, FVA's 2n + 1 solves in one region of a solve's worst case
+# (`_jvn_lp_region_a`), rewound before each, so a large network costs one block, not 2n + 1 of them. FbaResult's
+# fluxes and FVA's (min, max) pairs go into caller buffers (ADR 005 row 14).
 
 # ── the kinetics ──
 
@@ -7544,4 +7614,222 @@ fn jvn_metabolic_network_from_json_a(a, buf, n, out: *JvnMetabolicNetwork): Resu
 #must_use
 fn jvn_metabolic_network_from_json(buf, n, out: *JvnMetabolicNetwork): Result {
     return jvn_metabolic_network_from_json_a(default_alloc(), buf, n, out);
+}
+
+# ── flux balance and flux variability analysis (part 2b) ──
+
+# metabolism::FbaResult: the optimal flux of each reaction (`n_fluxes` f64 at `fluxes`), the objective there, and
+# whether a feasible solution was found (1 or 0).
+struct JvnFbaResult {
+    fluxes: *f64;
+    n_fluxes;
+    objective_value: f64;
+    feasible;
+}
+
+# metabolism.rs's `fba_problem` checks: an objective and both bound vectors of one entry per reaction, then S's shape.
+# JVN_ERR_NONE or JVN_ERR_COMPUTATION_ERROR.
+fn _jvn_fba_check(net: *JvnMetabolicNetwork, n_obj, n_lower, n_upper): i64 {
+    var n = net.n_reactions;
+    if (n_obj != n || n_lower != n || n_upper != n) { return JVN_ERR_COMPUTATION_ERROR; }
+    return _jvn_met_shape(net);
+}
+
+# flux_balance_analysis after its checks: maximize c·v subject to S·v = 0 (`zeros`, one per metabolite) and the
+# bounds, on allocator `al`. The fluxes into `fluxes` (n) — the optimum, or each 0 clamped to its bounds when the
+# problem is infeasible — and c·v into out_obj[0]. Ok(1) feasible, Ok(0) infeasible; Err(JVN_ERR_SIMULATION_FAILED)
+# for an unbounded objective or lp.rs's iteration limit, Err(JVN_ERR_COMPUTATION_ERROR) for a bound or coefficient
+# lp.rs refuses, Err(JVN_ERR_OUT_OF_MEMORY).
+fn _jvn_fba_core(al, net: *JvnMetabolicNetwork, zeros: *f64, objective: *f64, lower: *f64, upper: *f64, fluxes: *f64,
+    out_obj: *f64): Result {
+    var n = net.n_reactions;
+    var t, v = _jvn_lp_maximize_a(al, net.s_matrix, net.s_rows, net.s_cols, zeros, net.n_metabolites, lower, n, upper,
+        n, objective, n, objective, 0, 0.0, 0, fluxes);
+    if (is_ok(t) == 0) { return Err(v); }
+    if (v == _JVN_LP_UNBOUNDED) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var feasible = 1;
+    if (v == _JVN_LP_INFEASIBLE) {
+        feasible = 0;
+        var j = 0;
+        while (j < n) {
+            fluxes[j] = _jvn_clamp(0.0, lower[j], upper[j]);
+            j = j + 1;
+        }
+    }
+    out_obj[0] = _jvn_met_dot(fluxes, objective, n);
+    return Ok(feasible);
+}
+
+# Flux balance analysis: maximize objective·v subject to steady state S·v = 0 and lower <= v <= upper, exactly, on
+# lp.rs's dense two-phase simplex (src/lp.cyr), every metabolite internal (uptake and secretion are exchange
+# reactions); bounds may be infinite. The fluxes go into `fluxes` (cap f64) and *out is filled (out.fluxes = fluxes):
+# Ok(n_reactions), feasible or not (an infeasible problem gives each flux 0 clamped to its bounds, feasible 0, as
+# Rust). Err(JVN_ERR_COMPUTATION_ERROR) for a vector whose length is not the reaction count, S out of shape, a NaN
+# bound, a lower bound above its upper one, +inf lower or −inf upper, or a coefficient or objective entry that is not
+# finite; Err(JVN_ERR_SIMULATION_FAILED) for an unbounded objective (or lp.rs's iteration limit);
+# Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_reactions; Err(JVN_ERR_OUT_OF_MEMORY) when `a`, which gives the solve its
+# scratch (reset it after the call), refused. Mirrors `metabolism::flux_balance_analysis`.
+#must_use
+fn jvn_flux_balance_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower,
+    upper: *f64, n_upper, out: *JvnFbaResult, fluxes: *f64, cap): Result {
+    var e = _jvn_fba_check(net, n_obj, n_lower, n_upper);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var n = net.n_reactions;
+    if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var zp = _jvn_lp_zeroed(a, net.n_metabolites);
+    if (zp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var obj: f64[1];
+    var t, feasible = _jvn_fba_core(a, net, _jvn_lp_f64p(zp), objective, lower, upper, fluxes, &obj);
+    if (is_ok(t) == 0) { return Err(feasible); }
+    out.fluxes = fluxes;
+    out.n_fluxes = n;
+    out.objective_value = obj[0];
+    out.feasible = feasible;
+    return Ok(n);
+}
+
+# jvn_flux_balance_analysis_a on the default allocator (the scratch is never freed: for a one-off call; repeated
+# calls take the `_a` form with an arena reset after each).
+#must_use
+fn jvn_flux_balance_analysis(net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower, upper: *f64,
+    n_upper, out: *JvnFbaResult, fluxes: *f64, cap): Result {
+    return jvn_flux_balance_analysis_a(default_alloc(), net, objective, n_obj, lower, n_lower, upper, n_upper, out,
+        fluxes, cap);
+}
+
+# Flux variability analysis: the minimum and maximum of each flux at a (near-)optimal objective. Solves FBA for its
+# optimum Z, then for each reaction j minimizes and maximizes v_j subject to S·v = 0, the bounds and objective·v >=
+# Z − (1 − fraction)·|Z| − 1e-9·(1 + |Z|) (a small slack keeps the optimal face feasible despite rounding): fraction 1
+# gives the ranges at the optimum, 0 the whole feasible flux space. A direction that is unbounded gives ±inf; one whose
+# LP is infeasible takes FBA's flux. Pair j goes to out[2j] (min) and out[2j + 1] (max), `cap` pairs: Ok(n_reactions).
+# Err(JVN_ERR_COMPUTATION_ERROR) for a fraction that is not finite or outside [0, 1] and for every FBA refusal (and a
+# threshold that is not finite: an objective that overflowed); Err(JVN_ERR_SIMULATION_FAILED) for an unbounded or
+# infeasible FBA problem; Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_reactions; Err(JVN_ERR_OUT_OF_MEMORY). The 2n + 1
+# solves share one block from `a` of a solve's worst case (src/lp.cyr's region), so `a` grows once per call, not once
+# per solve (reset it after the call). On an error out holds no result. Mirrors `metabolism::flux_variability_analysis`.
+#must_use
+fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower,
+    upper: *f64, n_upper, fraction: f64, out: *f64, cap): Result {
+    var e = _jvn_validate_finite(fraction);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (fraction < 0.0 || fraction > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    e = _jvn_fba_check(net, n_obj, n_lower, n_upper);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    var n = net.n_reactions;
+    var m = net.n_metabolites;
+    if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var region = _jvn_lp_region_a(a, _jvn_lp_scratch_bytes(net.s_rows, n, 1));
+    var wp = _jvn_lp_zeroed(a, m + 3 * n);
+    if (region == 0 || wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var zeros: *f64 = _jvn_lp_f64p(wp);
+    var fba_fl: *f64 = _jvn_lp_f64p(wp + m * 8);
+    var unit: *f64 = _jvn_lp_f64p(wp + (m + n) * 8);
+    var sol: *f64 = _jvn_lp_f64p(wp + (m + 2 * n) * 8);
+    var zw: f64[1];
+    var tf, feasible = _jvn_fba_core(region, net, zeros, objective, lower, upper, fba_fl, &zw);
+    if (is_ok(tf) == 0) { return Err(feasible); }
+    if (feasible == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
+    var z: f64 = zw[0];
+    var az: f64 = f64_abs(z);
+    var keep: f64 = 1.0 - fraction;
+    var relax: f64 = keep * az;
+    var lowered: f64 = z - relax;
+    var scale: f64 = 1.0 + az;
+    var slack: f64 = 0.000000001 * scale;
+    var threshold: f64 = lowered - slack;
+    var pinf: f64 = 0x7FF0000000000000;
+    var ninf: f64 = 0xFFF0000000000000;
+    var j = 0;
+    while (j < n) {
+        unit[j] = 1.0;
+        reset_via(region);
+        var th, vh = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
+            unit, n, objective, n, threshold, 1, sol);
+        if (is_ok(th) == 0) { return Err(vh); }
+        var max_v: f64 = fba_fl[j];
+        if (vh == _JVN_LP_OPTIMAL) { max_v = sol[j]; }
+        if (vh == _JVN_LP_UNBOUNDED) { max_v = pinf; }
+        unit[j] = -1.0;
+        reset_via(region);
+        var tl, vl = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
+            unit, n, objective, n, threshold, 1, sol);
+        if (is_ok(tl) == 0) { return Err(vl); }
+        var min_v: f64 = fba_fl[j];
+        if (vl == _JVN_LP_OPTIMAL) { min_v = sol[j]; }
+        if (vl == _JVN_LP_UNBOUNDED) { min_v = ninf; }
+        unit[j] = 0.0;
+        out[2 * j] = _jvn_min(min_v, max_v);
+        out[2 * j + 1] = _jvn_max(max_v, min_v);
+        j = j + 1;
+    }
+    return Ok(n);
+}
+
+# jvn_flux_variability_analysis_a on the default allocator (the scratch is never freed: for a one-off call; repeated
+# calls take the `_a` form with an arena reset after each).
+#must_use
+fn jvn_flux_variability_analysis(net: *JvnMetabolicNetwork, objective: *f64, n_obj, lower: *f64, n_lower,
+    upper: *f64, n_upper, fraction: f64, out: *f64, cap): Result {
+    return jvn_flux_variability_analysis_a(default_alloc(), net, objective, n_obj, lower, n_lower, upper, n_upper,
+        fraction, out, cap);
+}
+
+# Appends FbaResult `r` as serde_json writes it, `{"fluxes":[…],"objective_value":…,"feasible":…}` (a NaN or infinite
+# value as `null`), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing nothing, for a negative count or a
+# `feasible` other than 0 or 1 (ADR 005 row 14); Err(JVN_ERR_OUT_OF_MEMORY) when the builder could not grow.
+#must_use
+fn jvn_fba_result_to_json_a(a, sb, r: *JvnFbaResult): Result {
+    if (r.n_fluxes < 0 || (r.feasible != 0 && r.feasible != 1)) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var names = &_JVN_FBA_RESULT_FIELDS;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, names, 1);
+    e = e | _jvn_jw_f64_array(a, sb, r.fluxes, r.n_fluxes);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 1), 0);
+    e = e | _jvn_jw_f64(a, sb, r.objective_value);
+    e = e | _jvn_jw_key(a, sb, _jvn_met_field(names, 2), 0);
+    e = e | _jvn_jw_bool(a, sb, r.feasible);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_fba_result_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_fba_result_to_json(sb, r: *JvnFbaResult): Result {
+    return jvn_fba_result_to_json_a(default_alloc(), sb, r);
+}
+
+# Reads an FbaResult from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[fluxes,
+# objective_value, feasible]`; the objective a number, never `null`): Ok(0) with *out filled, its fluxes on allocator
+# `a` (keep `a` while the result lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the
+# array.
+#must_use
+fn jvn_fba_result_from_json_a(a, buf, n, out: *JvnFbaResult): Result {
+    var names = &_JVN_FBA_RESULT_FIELDS;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 3);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var fv = _jvn_jr_at(v, form, 0, names);
+    var k = _jvn_jr_arr(fv);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var obj: f64 = 0.0;
+    var feasible = 0;
+    if (_jvn_jr_f64(_jvn_jr_at(v, form, 1, _jvn_met_field(names, 1)), &obj) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    if (_jvn_jr_bool(_jvn_jr_at(v, form, 2, _jvn_met_field(names, 2)), &feasible) == 0) {
+        return Err(JVN_ERR_DESERIALIZE);
+    }
+    var fp = alloc_via(a, k * 8 + 8);
+    if (fp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    if (_jvn_jr_f64_array(fv, fp, k) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    out.fluxes = _jvn_lp_f64p(fp);
+    out.n_fluxes = k;
+    out.objective_value = obj;
+    out.feasible = feasible;
+    return Ok(0);
+}
+
+# jvn_fba_result_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_fba_result_from_json(buf, n, out: *JvnFbaResult): Result {
+    return jvn_fba_result_from_json_a(default_alloc(), buf, n, out);
 }

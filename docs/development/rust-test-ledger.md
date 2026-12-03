@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 162 ported; 14 at M3, 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 176 ported; 67 at M4, 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -18,7 +18,7 @@
 | `src/genetics.rs` | 59 | 0 | 0 | 59 (M4) |
 | `src/growth.rs` | 64 | 64 | 0 | — |
 | `src/lp.rs` | 7 | 7 | 0 | — |
-| `src/metabolism.rs` | 52 | 38 | 0 | 14 (M3) |
+| `src/metabolism.rs` | 52 | 52 | 0 | — |
 | `src/pharmacokinetics.rs` | 29 | 0 | 0 | 29 (M5) |
 | `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
 | `src/rng.rs` | 7 | 7 | 0 | — |
@@ -26,7 +26,7 @@
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
 | `tests/integration.rs` | 22 | 11 | 0 | 4 (M4), 7 (M5) |
 | `tests/validation.rs` | 18 | 6 | 0 | 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **162** | **0** | |
+| **Total** | **393** | **176** | **0** | |
 
 ## Where each is ported
 
@@ -124,13 +124,27 @@
 | `src/metabolism.rs` `test_emax_at_ec50` | `tests/metabolism.tcyr` `test_emax_at_ec50` |
 | `src/metabolism.rs` `test_emax_high_concentration` | `tests/metabolism.tcyr` `test_emax_high_concentration` |
 | `src/metabolism.rs` `test_emax_zero_concentration` | `tests/metabolism.tcyr` `test_emax_zero_concentration` |
+| `src/metabolism.rs` `test_fba_branch_choice` | `tests/metabolism.tcyr` `test_fba_branch_choice` |
+| `src/metabolism.rs` `test_fba_closed_network_has_zero_flux` | `tests/metabolism.tcyr` `test_fba_closed_network_has_zero_flux` |
+| `src/metabolism.rs` `test_fba_dimension_mismatch` | `tests/metabolism.tcyr` `test_fba_dimension_mismatch` |
+| `src/metabolism.rs` `test_fba_infeasible` | `tests/metabolism.tcyr` `test_fba_infeasible` |
+| `src/metabolism.rs` `test_fba_rejects_inverted_or_nan_bounds` | `tests/metabolism.tcyr` `test_fba_rejects_inverted_or_nan_bounds` |
+| `src/metabolism.rs` `test_fba_result_serde_roundtrip` | `tests/metabolism.tcyr` `test_fba_result_serde_roundtrip` |
+| `src/metabolism.rs` `test_fba_reversible_reaction` | `tests/metabolism.tcyr` `test_fba_reversible_reaction` |
+| `src/metabolism.rs` `test_fba_simple_linear` | `tests/metabolism.tcyr` `test_fba_simple_linear` |
+| `src/metabolism.rs` `test_fba_unbounded_is_error` | `tests/metabolism.tcyr` `test_fba_unbounded_is_error` |
 | `src/metabolism.rs` `test_fermentation_atp` | `tests/metabolism.tcyr` `test_fermentation_atp` |
 | `src/metabolism.rs` `test_fermentation_serde_roundtrip` | `tests/metabolism.tcyr` `test_fermentation_serde_roundtrip` |
+| `src/metabolism.rs` `test_fva_fraction_relaxes_ranges` | `tests/metabolism.tcyr` `test_fva_fraction_relaxes_ranges` |
+| `src/metabolism.rs` `test_fva_invalid_fraction` | `tests/metabolism.tcyr` `test_fva_invalid_fraction` |
+| `src/metabolism.rs` `test_fva_parallel_isozymes` | `tests/metabolism.tcyr` `test_fva_parallel_isozymes` |
+| `src/metabolism.rs` `test_fva_returns_ranges` | `tests/metabolism.tcyr` `test_fva_returns_ranges` |
 | `src/metabolism.rs` `test_glycolysis_atp` | `tests/metabolism.tcyr` `test_glycolysis_atp` |
 | `src/metabolism.rs` `test_hill_at_k` | `tests/metabolism.tcyr` `test_hill_at_k` |
 | `src/metabolism.rs` `test_hill_cooperativity` | `tests/metabolism.tcyr` `test_hill_cooperativity` |
 | `src/metabolism.rs` `test_hill_extreme_inputs_finite` | `tests/metabolism.tcyr` `test_hill_extreme_inputs_finite` |
 | `src/metabolism.rs` `test_hill_n1_equals_michaelis_menten` | `tests/metabolism.tcyr` `test_hill_n1_equals_michaelis_menten` |
+| `src/metabolism.rs` `test_inconsistent_s_matrix_is_error_not_panic` | `tests/metabolism.tcyr` `test_inconsistent_s_matrix_is_error_not_panic` |
 | `src/metabolism.rs` `test_inhibition_type_serde_roundtrip` | `tests/metabolism.tcyr` `test_inhibition_type_serde_roundtrip` |
 | `src/metabolism.rs` `test_inhibition_types_differ` | `tests/metabolism.tcyr` `test_inhibition_types_differ` |
 | `src/metabolism.rs` `test_lineweaver_burk` | `tests/metabolism.tcyr` `test_lineweaver_burk` |
