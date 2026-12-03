@@ -126,7 +126,7 @@ vet_bundles() {
     return $rc
 }
 PAT='check_logs' run vet_bundles
-# The example (M8 part 1): docs/examples/basic.cyr (rust-old/examples/basic.rs) on dist/jivanu.cyr, as a consumer
+# The example (M8 part 1): docs/examples/basic.cyr (1.1.0's examples/basic.rs) on dist/jivanu.cyr, as a consumer
 # builds it, with no warning line, its output byte-identical to docs/examples/basic.expected (gen.py writes it from
 # the same calls on the golden models) on x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time.
 mkdir -p build/examples

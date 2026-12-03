@@ -13,6 +13,10 @@ JIVANU_SPEC chooses where an answer comes from:
   the spec's text) run too.
 - `freeze`: rust-old/, and the answer is recorded. At exit the record is rewritten with this run's answers merged in.
 
+Since 2026-12-03 rust-old/ is gone from the tree (deleted in b8ce9b2; ADR 008), so the record is the spec: the default
+mode is the only one that runs. `check` and `freeze` need rust-old/ restored from commit 3425fc7, the last that holds
+it, and removed again after.
+
 `python3 -I -B scripts/oracle/spec.py --stats` prints how many facts the record holds, by reader. Stdlib only."""
 
 import ast
@@ -96,11 +100,11 @@ def fact(name):
             if MODE == "":
                 record = _load()
                 if key not in record:
-                    raise KeyError(f"spec fact {key} is not in {FACTS.name}: record it with JIVANU_SPEC=freeze while "
-                                   "rust-old/ exists")
+                    raise KeyError(f"spec fact {key} is not in {FACTS.name}: to record it, restore rust-old/ from "
+                                   "commit 3425fc7 and run with JIVANU_SPEC=freeze (ADR 008)")
                 return copy.deepcopy(record[key])
             if not RUST.is_dir():
-                raise SystemExit(f"JIVANU_SPEC={MODE}: rust-old/ is gone, so no fact can be read from it")
+                raise SystemExit(f"JIVANU_SPEC={MODE}: rust-old/ is gone (restore it from commit 3425fc7 to read it)")
             live = fn(*args)
             if ast.literal_eval(lit(live)) != live:
                 raise TypeError(f"spec fact {key}: its answer is no Python literal: {live!r}")

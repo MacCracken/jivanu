@@ -7,26 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-03
+
+The first 2.0.x upkeep release. The library is unchanged: no API, no value and no generated source differs from 2.0.1
+(the bundles' headers carry the new version). What changed is how jivanu is checked. The reference no longer needs the
+Rust crate's source, which has left the tree, and CI runs current actions.
+
+### Removed
+
+- **`rust-old/`**, the frozen Rust 1.1.0 crate and the hisab 1.4.0 and kimiya 1.2.0 text it called, deleted by the
+  maintainer after the port (`b8ce9b2`).
+  - The crate stays on crates.io and at the tag `1.1.0`, and the whole of `rust-old/` at commit `3425fc7`.
+  - A comment, generated header or record that cites `rust-old/<path>` names that file as it stood there.
+
 ### Changed
 
-- **The reference without `rust-old/`, begun** (2.0.x upkeep, part 2a).
-  - What `gen.py` reads from the frozen Rust crate is now recorded as data in `scripts/oracle/spec_facts.txt`: 55
-    facts (constants, enum variants, struct fields, tables, error messages, and the drift guards' results), written by
-    `scripts/oracle/spec.py`. They are answers, not Rust text.
-  - `gen.py` replays them by default, and `JIVANU_SPEC=check` recomputes each from `rust-old/`.
-  - On a copy of the tree without `rust-old/`, `gen.py --write` regenerates the whole corpus with every digest as
-    recorded.
-  - Part 2b: `validate.py`'s own readings (its line scans of constants, enums, structs, tables, taxonomy's predicates,
-    the LCG multiplier and kimiya's gas constant), 23 more facts. They are recorded apart from `gen.py`'s, so the two
-    readings stay independent. On the copy without `rust-old/`, `validate.py`'s report is the same, byte for byte.
-  - Part 2c: the probes' references, surface parity and the Rust-test ledger, 48 more facts (126 in all; the ledger
-    keeps each test's name and the modules it calls, never its body). Surface parity and the ledger become frozen
-    checks: every public Rust item keeps its `jvn_` name (API stability), and every Rust test keeps its port.
-  - [ADR 008](docs/adr/008-the-reference-without-rust-old.md) records the decision. The maintainer can now delete
-    `rust-old/`.
+- **The reference without `rust-old/`** ([ADR 008](docs/adr/008-the-reference-without-rust-old.md); amends ADR 004).
+  - What the tooling read from the Rust text is now recorded as data in `scripts/oracle/spec_facts.txt`: 126 facts
+    (constants, enum variants, struct fields and types, tables, error messages, the serde shapes, the API surface,
+    the test names, and the drift guards' results), written by `scripts/oracle/spec.py`. They are answers, not Rust
+    text.
+  - Every reader replays them. `JIVANU_SPEC=check` and `freeze` re-read the source, and now need `rust-old/`
+    restored from `3425fc7`.
+  - `validate.py`'s own readings are recorded apart from `gen.py`'s, so the two models stay independent.
+  - Surface parity and the Rust-test ledger become frozen checks: every public Rust item keeps its `jvn_` name (API
+    stability), and every Rust test keeps its port.
+  - Proven before the deletion: the full gates passed on a committed copy of the tree without `rust-old/`. The corpus
+    regenerated with every digest as recorded, `validate.py` printed the same report, and the probes, surface parity
+    and the ledger passed.
+- **CLAUDE.md and the docs** describe the tree without `rust-old/`. The rule against editing it becomes one against
+  editing `spec_facts.txt` by hand. The README, CONTRIBUTING, SECURITY, the getting-started guide, the oracle's
+  README, the ledger, `state.md` and the roadmap follow, and `.gitignore` drops its `rust-old/` lines.
 - **CI:** `actions/checkout` and `softprops/action-gh-release` are re-pinned, by commit, to releases that run on Node
   24: checkout v7.0.1 (from v4) and action-gh-release v3.0.4 (from v2). GitHub had warned that the Node 20 actions
-  were being forced onto Node 24. The artifact actions already ran on Node 24.
+  were being forced onto Node 24. The artifact actions already ran on Node 24. This release is the first to run
+  action-gh-release v3.
 
 ## [2.0.1] - 2026-12-03
 

@@ -4,7 +4,8 @@
     python3 -I -B scripts/surface_parity.py .
 
 Adapted from rasayan's scripts/surface_parity.py (ushma's before it). For each Rust module whose milestone has come
-(`PORTED`), it lists rust-old/src/<module>.rs's public items before `#[cfg(test)]` and checks that src/*.cyr defines
+(`PORTED`), it lists 1.1.0's src/<module>.rs's public items before `#[cfg(test)]` (recorded in the spec's facts,
+spec_facts.txt: the source was rust-old/ until 2026-12-03, ADR 008) and checks that src/*.cyr defines
 the name the port's rules (P8, the written `jvn_` prefix) give:
 
 - `pub fn f`                                -> `fn jvn_f(`

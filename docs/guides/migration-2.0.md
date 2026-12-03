@@ -15,7 +15,7 @@ program: no `include` is needed.
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jivanu.cyr"]
 ```
 

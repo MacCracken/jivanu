@@ -3,7 +3,8 @@
 ## Status
 
 Accepted (2026-12-03, the 2.0.x upkeep, parts 2a–2c). Amends ADR 004's "the spec is read as text": after this, it
-is read as recorded facts.
+is read as recorded facts. Carried out: the maintainer deleted `rust-old/` the same day (`b8ce9b2`; the last commit
+holding it is `3425fc7`). Released in 2.0.2.
 
 ## Context
 

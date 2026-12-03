@@ -2,9 +2,9 @@
 
 > **Jivanu** (Hindi: जीवाणु — microbe, bacterium) — microbiology engine for AGNOS
 
-> **Cyrius 2.0.1.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, frozen in
-> [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jivanu) for Rust
-> consumers. Every Rust module, public function, test, benchmark and example has a Cyrius counterpart: the
+> **Cyrius 2.0.2.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, which stays on
+> [crates.io](https://crates.io/crates/jivanu) for Rust consumers (its source at the tag `1.1.0`; the spec the port
+> was checked against is kept as recorded facts, [ADR 008](docs/adr/008-the-reference-without-rust-old.md)). Every Rust module, public function, test, benchmark and example has a Cyrius counterpart: the
 > [migration guide](docs/guides/migration-2.0.md) maps the API, and the [state](docs/development/state.md) and
 > [port plan](docs/development/jivanu-port-plan.md) record how it was verified.
 
@@ -54,7 +54,7 @@ Declare jivanu in `cyrius.cyml`; `cyrius deps` vendors the bundle and `cyrius bu
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jivanu.cyr"]
 ```
 
@@ -78,7 +78,7 @@ sys_exit_group(r);
 ```
 
 [`docs/examples/basic.cyr`](docs/examples/basic.cyr) is the Rust crate's `examples/basic.rs`, with its output in
-`basic.expected`. Rust 1.1.0: `jivanu = "1"` in `Cargo.toml` (see [`rust-old/README.md`](rust-old/README.md)).
+`basic.expected`. Rust 1.1.0: `jivanu = "1"` in `Cargo.toml` (its README at the tag `1.1.0`).
 
 ## Development
 

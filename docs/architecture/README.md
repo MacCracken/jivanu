@@ -10,4 +10,5 @@ Not decisions (those live in [`../adr/`](../adr/)) and not guides (those live in
   harness](001-the-static-data-advisory-and-kimiya.md)
 
 The module map is `src/`'s file list in `cyrius.cyml`'s `[lib]` (dependency order) and the module table of
-[`../../README.md`](../../README.md); the Rust crate's own overview is `rust-old/docs/architecture/overview.md`.
+[`../../README.md`](../../README.md); the Rust crate's own overview is `docs/architecture/overview.md` at the tag
+`1.1.0`.

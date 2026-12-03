@@ -2,7 +2,8 @@
 
 > Open work only, by release. What shipped is in the [CHANGELOG](../../CHANGELOG.md): 2.0.0, the Cyrius port of the
 > Rust crate 1.1.0 (its record is the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md)), and 2.0.1, the
-> P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)). Live state is in [`state.md`](state.md).
+> P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)), and 2.0.2, whose upkeep made the reference independent of the
+> Rust source ([ADR 008](../adr/008-the-reference-without-rust-old.md)). Live state is in [`state.md`](state.md).
 
 ## What every release keeps
 
@@ -20,33 +21,9 @@
 
 ## 2.0.x — upkeep (no API change, bit-identical values)
 
-- **Stand the reference on its own, then retire `rust-old/`.** The inventory (2026-12-03):
-  - The tooling reads 25 files of the frozen crate as text: its 14 sources, its two test files, the example, hisab
-    1.4.0's `ode.rs` and four kimiya 1.2.0 files.
-  - Through imports, `gen.py --write` and `--check`, `validate.py`, four probes, surface parity and the Rust-test
-    ledger all need them.
-  - What they extract: the named constants; enum variants; struct fields and their Rust types; the genetics, ATP and
-    biofilm-stage tables; taxonomy's predicates; JivanuError's messages; kimiya 1.2.0's gas constant; the public API
-    surface; the 393 test names; plus verbatim expressions asserted as drift guards.
-
-  Progress: steps 1–5 are done (parts 2a–2c; [ADR 008](../adr/008-the-reference-without-rust-old.md)). 126 facts are
-  in `scripts/oracle/spec_facts.txt`, and the full gates pass on a copy of the tree without `rust-old/`. Step 6, the
-  deletion, is the maintainer's.
-
-  The plan:
-  1. A spec snapshot. A freeze script writes what the tooling extracts, once, while `rust-old/` exists. Both
-     readers check it (gen.py's and validate.py's), and it is committed as data, not Rust text.
-  2. The readers read the snapshot. The golden digests prove the corpus unchanged.
-  3. The drift guards, which assert Rust text verbatim, go.
-  4. Surface parity and the ledger become frozen checks:
-     - every `jvn_` name in the snapshot's surface stays defined (API stability);
-     - every ledgered test stays in `tests/`.
-  5. Proven on a copy of the tree without `rust-old/`: `gen.py --check`, the digests, `validate.py`, the probes, the
-     gates.
-  6. Then the maintainer deletes `rust-old/`, and CLAUDE.md's references to it change.
-- **CI upkeep.** `checkout` (v7.0.1) and `action-gh-release` (v3.0.4) are re-pinned to Node 24 releases, unreleased.
-  CI on `754fad8` ran checkout v7 with every job green and no deprecation warning. The next release runs
-  action-gh-release, and the item goes then.
+- **CI upkeep.** `checkout` (v7.0.1) and `action-gh-release` (v3.0.4) are re-pinned to Node 24 releases (2.0.2).
+  CI has run checkout v7 since `754fad8`, every job green with no deprecation warning. 2.0.2's release is the first
+  to run action-gh-release v3, and the item goes when it has.
 - **Upstream: filed, then adopted as each ships.** As of 2026-12-03 none has shipped: every sibling's latest release
   is the version jivanu pins, and hisab 3.5.0, the one newer, still has only a scalar `num_rk4`. The maintainer files
   the drafts in [`issues/`](issues/):

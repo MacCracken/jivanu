@@ -6,7 +6,7 @@
 #                                         # runs, minutes), on x86_64 ELF, and p1 and p7 on aarch64 and PE
 #   bash scripts/probes/run.sh --gate     # what scripts/gates.sh runs: the same checks, p1 at 10^6, p2 and p3 small
 #
-# The references are Python (rust-old/ read as text; nothing run in Rust): probe_u64.py (p1), probe_poisson.py (p2,
+# The references are Python (1.1.0's spec as recorded facts, ADR 008; nothing run in Rust): probe_u64.py (p1), probe_poisson.py (p2,
 # Python only), probe_lp.py (p3, Python only), probe_kimiya.py (p6), probe_json.py (p7, M1 part 3). Checks:
 # - every probe builds, on every target it runs on, with no warning line (scripts/check_logs.py, the rule the gates and
 #   CI apply), except p8, which holds the f64 traps on purpose and must give exactly its 8 diagnostics, and p6, which

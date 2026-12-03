@@ -5,7 +5,7 @@
 Jivanu 2.0.x is a Cyrius library of microbiology computation: growth kinetics, metabolism and flux balance, genetics,
 epidemiology, pharmacokinetics, antibiotic resistance, biofilms, taxonomy and stochastic simulation. It does no I/O: no
 network, no filesystem, no logging. The `[lib.kimiya]` profile adds four functions on kimiya, a pure computation library
-too. The Rust crate 1.1.0 is frozen in `rust-old/` as the port's functional spec, and gets no further releases.
+too. The Rust crate stays at 1.1.0 on crates.io, the port's functional spec, and gets no further releases.
 
 ## Attack Surface
 

@@ -9,7 +9,7 @@ bundle is vendored into `lib/` and prepended to your builds.
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/jivanu.cyr"]
 ```
 
@@ -44,8 +44,8 @@ bash scripts/gates.sh                           # every gate, on x86_64 ELF, PE 
   `tests/parity_kimiya.tcyr` for the kimiya bridges); the fuzz (`*.fcyr`) and benchmark (`*.bcyr`) harnesses.
 - `scripts/oracle/` — the Python models that write the golden rows and the generated files (`gen.py`) and the second,
   independent model that checks them (`validate.py`), on MPFR, with the accuracy references of ADR 006.
-- `rust-old/` — the frozen Rust 1.1.0 crate and, in `spec/`, the dependency source it called: the functional spec,
-  read as text. It is never compiled, run or edited.
+- `scripts/oracle/spec_facts.txt` — the functional spec, the Rust crate 1.1.0, as the tooling read it: its constants,
+  tables, names and shapes, recorded before its source left the tree (ADR 008). Never edited by hand.
 
 ## Changing something
 

@@ -2,7 +2,8 @@
 
 The reference is **accuracy** (ADR 004, ADR 006): every golden value is its function evaluated in binary64 with
 correctly rounded primitives, in the operation order of jivanu 1.1.0's source — never an implementation's printed
-bits. `rust-old/` is the **functional spec**: these tools read its source as text and run no Rust; no cargo step,
+bits. jivanu 1.1.0 is the **functional spec**: these tools read it as recorded facts (`spec_facts.txt`, below; its
+source was `rust-old/` until 2026-12-03) and run no Rust; no cargo step,
 crate or binary exists in the tooling. The parity harness (`tests/parity.tcyr`, M0 step 7) replays every row against
 the Cyrius port; `bridge_kimiya.tsv` is replayed by the second harness, `tests/parity_kimiya.tcyr` (M7 part 2), which
 links kimiya for `[lib.kimiya]`'s bridges and skips every other module, as the first skips that one.
@@ -29,7 +30,8 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
   checked.
 - **`JIVANU_SPEC`:**
   - unset (the default) replays the record, and a call it does not hold raises;
-  - `check` recomputes every fact from `rust-old/` and must equal the record;
+  - `check` recomputes every fact from `rust-old/` and must equal the record (both need `rust-old/` restored from
+    commit `3425fc7`: it was deleted in `b8ce9b2`);
   - `freeze` recomputes and records.
 - **Status (2.0.x parts 2a–2c; [ADR 008](../../docs/adr/008-the-reference-without-rust-old.md)):** every fact the
   tooling needs is recorded (126): `gen.py`'s, `validate.py`'s, the probes', surface parity's and the ledger's.
@@ -41,6 +43,8 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
   - The probes' references and the full gates run on that copy too.
   - Surface parity and the ledger now check the record: every public Rust item keeps its `jvn_` name, and every Rust
     test keeps its port.
+  - `rust-old/` was deleted on 2026-12-03. The tables below still name the files each reader read; every such reading
+    now replays from `spec_facts.txt`.
 
 ## Two independent models
 

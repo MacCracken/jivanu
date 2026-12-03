@@ -6,7 +6,7 @@ Thank you for your interest in contributing to Jivanu.
 
 1. Fork and clone the repository
 2. Create a feature branch from `main`
-3. Make your changes (Cyrius sources in `src/`; `rust-old/` is the frozen functional spec — never edit it)
+3. Make your changes (Cyrius sources in `src/`)
 4. Run the cleanliness check below
 5. Open a pull request
 
@@ -41,7 +41,7 @@ on every target.
 
 1. A value is never typed into a golden file or a generated source: change the model in `scripts/oracle/emit/` (and
    the independent one in `validate.py`), regenerate, and both must agree with the port. Constants and tables come
-   from `rust-old/`'s text.
+   from the spec's recorded facts (`scripts/oracle/spec_facts.txt`, ADR 008), never edited by hand.
 2. Keep each function's operation order: iterative and stochastic code is transcribed exactly (P10), and the seeded
    streams are part of the contract (P11).
 3. A change in behaviour — a value, an error, a shape — gets an [ADR 005](docs/adr/005-port-api-divergences.md) row and

@@ -9,13 +9,15 @@
 **Jivanu** (Hindi: जीवाणु — microbe, bacterium) — Microbiology engine: growth kinetics, metabolism and flux
 balance, genetics, epidemiology, pharmacokinetics, antibiotic resistance, stochastic simulation
 
-- **Type**: Flat library (Cyrius), being ported from the Rust crate 1.1.0; the port ships as 2.0.0
+- **Type**: Flat library (Cyrius), the port of the Rust crate 1.1.0 (released as 2.0.0)
 - **License**: GPL-3.0-only
 - **Language**: Cyrius. The toolchain is pinned in `cyrius.cyml` `[package].cyrius`
 - **Version**: `VERSION` at the project root is the source of truth. Don't inline the number here
-- **Functional spec**: jivanu 1.1.0 (tag `1.1.0`), frozen at `rust-old/`, with the dependency source it called
-  (hisab 1.4.0, kimiya 1.2.0) in `rust-old/spec/`: it says *what* to port and is read as text — never compiled or
-  run, never edited, never re-released. The maintainer deletes it after the port
+- **Functional spec**: jivanu 1.1.0 (tag `1.1.0`), with the dependency source it called (hisab 1.4.0, kimiya 1.2.0).
+  Its source left the tree after the port (`rust-old/`, deleted 2026-12-03). What the tooling read from it is kept as
+  recorded facts in `scripts/oracle/spec_facts.txt` (ADR 008). The source stays in git history: the crate at tag
+  `1.1.0`, and the whole `rust-old/`, `spec/` included, at commit `3425fc7`, the last that holds it. A comment,
+  generated header or record citing `rust-old/<path>` names that file as it stood there
 - **Reference**: accuracy (ADR 004). Every golden value is the source's algorithm evaluated in binary64 with
   correctly rounded primitives (MPFR) in the source's operation order, never any implementation's printed bits.
   No Rust is run anywhere
@@ -97,8 +99,8 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
 3. Test + benchmark additions: golden parity rows, single-step and trajectory rows, the accuracy references
    (port plan §5.1), reference tests, JSON rows, benches
 4. Run benchmarks, recorded against the Rust numbers (`docs/benchmarks-rust-v-cyrius.md`)
-5. Internal review — performance, memory (flat heap), security, correctness, and a surface-parity diff against
-   `rust-old/src/`
+5. Internal review — performance, memory (flat heap), security, correctness, and surface parity
+   (`scripts/surface_parity.py`: every public Rust item keeps its `jvn_` name, against the recorded surface)
 6. Cleanliness check — must be clean after review
 7. Deeper tests/benchmarks from review observations
 8. Run benchmarks again — prove the wins
@@ -129,8 +131,8 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
 - **Cyrius-native, not Rust-shaped.** Rust is the functional spec, not the design. Port each capability the way a
   Cyrius library builds it (stdlib and sibling idioms), never Rust's mechanics. Decide the Cyrius form, record it in
   an ADR.
-- **The Rust code is frozen** (P2). `rust-old/` is never edited and never re-released. Where its behaviour is wrong,
-  the port does it right and an ADR 005 row records the difference.
+- **The Rust crate stays at 1.1.0** (P2): no Rust fixes, no Rust releases. Where its behaviour was wrong, the port
+  does it right and an ADR 005 row records the difference.
 - **Accuracy is the reference** (P3, ADR 004). The correctness bar is the accurate value of the source's algorithm
   (binary64, correctly rounded primitives), within the tolerance class the port plan (§5) assigns. Two
   implementations must agree on every row: the Python model (`scripts/oracle/gen.py`, checked by `validate.py`) and
@@ -196,8 +198,9 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
   - Never put an attribute (`#must_use`, `#inline`) directly before a `var` or `const`; it attaches to the next fn.
   - Never `alloc_reset`; per-step scratch lives in an arena.
   - Write `?` propagation out where `#must_use` is on (it warns falsely on `f()?`).
-- **Constants and tables are generated, never typed by hand.** They come from `rust-old/`'s source text (the codon
-  table, the amino acids, every `const`); `gen.py` writes the data files and `validate.py` checks every value.
+- **Constants and tables are generated, never typed by hand.** They come from the spec's recorded facts (the codon
+  table, the amino acids, every `const`; `scripts/oracle/spec_facts.txt`, ADR 008); `gen.py` writes the data files and
+  `validate.py` checks every value.
 - **Names.** Public names carry a written `jvn_` prefix (`jvn_*` fns; `JVN_*` constants, enum members, error codes);
   private helpers use `_jvn_` (P8; bayan already uses `jv_`).
 - Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps
@@ -209,8 +212,10 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
 
 - **Do not commit or push** — the user handles all git operations (commit, push, tag)
 - **NEVER use `gh` CLI** — use `curl` to GitHub API only
-- **Do not modify or delete `rust-old/`** (`spec/` included) — it is the functional spec, read as text, until the port
-  is done; the maintainer deletes it then. No Rust fixes, no Rust releases, and never compile or run it
+- **Do not edit `scripts/oracle/spec_facts.txt` by hand** — it is 1.1.0's spec as the tooling read it before
+  `rust-old/` was deleted (ADR 008). Nothing in the tree can re-record or check it: that needs `rust-old/` restored
+  from commit `3425fc7` for a `JIVANU_SPEC=freeze` or `check` run, then removed again. No Rust fixes, no Rust
+  releases, and never compile or run Rust
 - **Do not add Rust to the tooling** — no cargo step, crate or binary in `scripts/`, CI or the gates (ADR 004)
 - **Do not drop or defer Rust functionality** — everything ports
 - Do not modify `lib/` files (vendored stdlib / dep snapshots)
@@ -221,7 +226,7 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
 - Do not break backward compatibility without a major version bump (2.0.0 is the port's; ADR 005 lists its changes)
 - Do not skip benchmarks before claiming performance improvements
 - Do not skip tests before claiming changes work
-- Do not commit `build/`, `tests/golden/` (generated, P3) or `rust-old/target/`
+- Do not commit `build/` or `tests/golden/` (generated, P3)
 
 ## Documentation Structure
 
@@ -247,7 +252,7 @@ docs/:
   architecture/                   — module map, data flow, non-obvious constraints
   guides/                         — task-oriented how-tos
   examples/                       — runnable Cyrius examples (M8)
-rust-old/                         — the frozen Rust 1.1.0 crate, its docs, benchmarks, CI, and spec/ (dependency text)
+scripts/oracle/spec_facts.txt     — the Rust 1.1.0 spec's facts, recorded before rust-old/ was deleted (ADR 008)
 ```
 
 ## CHANGELOG Format

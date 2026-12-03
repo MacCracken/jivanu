@@ -5,9 +5,10 @@
 
 ## Version
 
-**2.0.1** (`VERSION`), released 2026-12-03 (tag `2.0.1` on `2b87c95`; CI and the release workflow green on GitHub):
-the P(-1) audit of 2.0.0, the Cyrius port of the Rust crate 1.1.0 (which stays frozen in `rust-old/` and on
-crates.io). `cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
+**2.0.2** (`VERSION`): the first 2.0.x upkeep release, after 2.0.1 (the P(-1) audit of 2.0.0, released 2026-12-03,
+tag `2.0.1` on `2b87c95`). jivanu is the Cyrius port of the Rust crate 1.1.0, which stays on crates.io; its source left
+this tree on 2026-12-03 (`b8ce9b2`), and the spec is kept as recorded facts (ADR 008). `cyrius.cyml` reads
+`${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
 
 ## Port progress
 
@@ -288,8 +289,10 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
 
 ## Source
 
-- **Rust spec**: `rust-old/` — 3,174 code lines in `src/` (8,839 lines with tests), 118 public functions and
-  methods, 34 serde types; plus `rust-old/spec/` (hisab 1.4.0, kimiya 1.2.0 text).
+- **Rust spec**: jivanu 1.1.0 — 3,174 code lines in `src/` (8,839 lines with tests), 118 public functions and
+  methods, 34 serde types — and the hisab 1.4.0 and kimiya 1.2.0 text it called. Kept as 126 recorded facts in
+  `scripts/oracle/spec_facts.txt` (ADR 008); the source is in git history (`rust-old/` at `3425fc7`, the crate alone
+  at the tag `1.1.0`).
 - **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr` and
   `src/fmtf.cyr`; `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr`
   (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
@@ -331,7 +334,8 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
 
 ## Benchmarks
 
-- Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
+- Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`bench-history.csv`, `benchmarks.md` at the tag `1.1.0`;
+  `docs/benchmarks-rust-v-cyrius.md` carries the numbers).
 - Cyrius: `tests/jivanu.bcyr`, all 27 twins (growth's 5, metabolism's 5, genetics' 4, epidemiology's 3,
   pharmacokinetics' 3, resistance's 2, stochastic's 2, bridge's 3), plus the Euler builds beside the RK4 ones
   (`docs/benchmarks-rust-v-cyrius.md`).
@@ -369,3 +373,12 @@ speed-ups measured against 2.0.0's code (from_reactions 6×, translate_orf −37
 the RK4 steps' copies −15 to −21 %), and six port-only benchmarks. Part 5: VERSION 2.0.1, the gates green, the
 release rehearsed on a clean tagged copy. Released: tag `2.0.1` on `2b87c95`, CI and the release workflow green on
 GitHub, the published bundles and sidecars byte-identical to `dist/` at the tag. Next: the roadmap's 2.0.x upkeep.
+
+2.0.x upkeep, released as 2.0.2:
+- the CI actions re-pinned to Node 24 releases;
+- the reference made independent of the Rust source: the spec's facts (ADR 008), proven by the full gates on a copy
+  without `rust-old/`, after which the maintainer deleted it (`b8ce9b2`);
+- CLAUDE.md and the docs updated to match.
+
+No upstream fix had shipped by then. Next, from the roadmap: the upstream adoptions as they ship, then 2.1.0, accuracy.
+

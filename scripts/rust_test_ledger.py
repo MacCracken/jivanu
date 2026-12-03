@@ -4,8 +4,9 @@
     python3 -I -B scripts/rust_test_ledger.py .           # write docs/development/rust-test-ledger.md
     python3 -I -B scripts/rust_test_ledger.py . --check   # exit 1 if the ledger is stale or a due test is unported
 
-Adapted from rasayan's scripts/rust_test_ledger.py (ushma's before it). It lists each `#[test]` in rust-old/src/*.rs
-and in rust-old/tests/{integration,validation}.rs. A Cyrius test function names the Rust tests it ports in its doc
+Adapted from rasayan's scripts/rust_test_ledger.py (ushma's before it). It lists each `#[test]` of jivanu 1.1.0's
+src/*.rs and tests/{integration,validation}.rs, as recorded in the spec's facts (spec_facts.txt; the source was
+rust-old/ until 2026-12-03, ADR 008). A Cyrius test function names the Rust tests it ports in its doc
 comment, one or more lines of
 
     # rust <file under rust-old/>: <test>, <test>, ...
@@ -124,9 +125,10 @@ md = [
     "# Rust-test ledger",
     "",
     "> **Generated** by `python3 -I -B scripts/rust_test_ledger.py .`; `--check` gates it (port plan §6). Every test",
-    "> of the frozen Rust spec (`rust-old/`, jivanu 1.1.0) ports to a Cyrius test whose doc comment names it",
-    "> (`# rust <file>: <test>`), at its module's milestone. Nothing is deferred: a test not ported yet is one whose",
-    "> milestone hasn't come. The golden corpus (`tests/golden/`) checks every ported function on its grid besides.",
+    "> of the Rust spec (jivanu 1.1.0; its tests as recorded facts, ADR 008) ports to a Cyrius test whose doc comment",
+    "> names it (`# rust <file>: <test>`), at its module's milestone. Nothing is deferred: a test not ported yet is one",
+    "> whose milestone hasn't come. The golden corpus (`tests/golden/`) checks every ported function on its grid",
+    "> besides.",
     "> Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and",
     "> `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.",
     "",
