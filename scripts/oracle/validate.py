@@ -30,6 +30,7 @@ sys.path.insert(0, str(HERE))
 import check_json  # noqa: E402  (model 2 of serde_json; see its docstring)
 import closed_forms  # noqa: E402  (ADR 006's closed-form accuracy reference; see its docstring)
 import stats  # noqa: E402  (ADR 006's sampler and SSA reference: exact laws, goodness of fit)
+import spec  # noqa: E402  (the spec's facts, spec_facts.txt: what this file reads from rust-old/)
 import golden as g  # noqa: E402  (the token codec only)
 
 M64 = (1 << 64) - 1
@@ -537,7 +538,14 @@ def check_math_row(fn, ins, outs):
 
 
 def spec_consts(root):
+    """spec_consts's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _spec_consts()
+
+
+@spec.fact("validate.spec_consts")
+def _spec_consts():
     """jivanu 1.1.0's const/static items, read independently of rustsrc.py: (module::NAME, type, literal text)."""
+    root = spec.ROOT
     found, lines_seen = [], 0
     for path in sorted((root / "rust-old" / "src").glob("*.rs")):
         text = path.read_text(encoding="utf-8")
@@ -578,8 +586,15 @@ def check_constants(root, rows):
 # ── genetics tables: a second reading of genetics.rs, line by line ──────────────────────────────────────────────
 
 def genetics_spec(root):
+    """genetics_spec's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _genetics_spec()
+
+
+@spec.fact("validate.genetics_spec")
+def _genetics_spec():
     """{fn-or-method: {key: value text}} and the enums' variant lists, from a line-by-line pass over genetics.rs
     (rustsrc.py reads blocks with regular expressions; this tracks the current item and its pending match arms)."""
+    root = spec.ROOT
     lines = (root / "rust-old" / "src" / "genetics.rs").read_text(encoding="utf-8").split("\n")
     stop = next(k for k, l in enumerate(lines) if l.strip() == "#[cfg(test)]" and "mod tests" in lines[k + 1])
     enums, tables, cur_enum, cur_fn, pending = {}, {}, None, None, []
@@ -689,14 +704,19 @@ def cstr_at(items, var, k):
     return bytes(int(b) for b in data[off:end]).decode()
 
 
+@spec.fact("validate.rng_rs_has_half_ln_tau")
+def _rng_rs_has_half_ln_tau():
+    """Whether rng.rs's text holds 0.5·ln(2π)'s expression (the derived constant's source)."""
+    return "0.5 * (2.0 * core::f64::consts::PI).ln()" in (spec.RUST / "src" / "rng.rs").read_text(encoding="utf-8")
+
+
 def check_data_files(root):
     bad = []
     c = cyr_items(root / "src" / "constants.cyr")
     found, _ = spec_consts(root)
     # The one derived constant (2.0.1, audit F1): rng.rs's 0.5·ln(2π), its expression found in the spec's text, the
     # value by this file's own correctly rounded ln.
-    rng_text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-    if "0.5 * (2.0 * core::f64::consts::PI).ln()" not in rng_text:
+    if not _rng_rs_has_half_ln_tau():
         bad.append("constants.cyr: rng.rs no longer holds 0.5·ln(2π)'s expression")
     half_ln_tau = c.pop("_JVN_RNG_HALF_LN_TAU", None)
     if half_ln_tau is None or tobits(float(half_ln_tau)) != tobits(0.5 * cr_ln(2.0 * math.pi)):
@@ -768,12 +788,18 @@ def check_data_files(root):
     return len(bad)
 
 
-def check_error(root, rows):
-    """error.rs re-read: the variant order, the validators' rules and trajectory_capacity's ceiling, from the text."""
-    text = (root / "rust-old" / "src" / "error.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+@spec.fact("validate.error_rs")
+def _error_rs():
+    """error.rs re-read: the variant order and trajectory_capacity's ceiling (None if its rule reads otherwise)."""
+    text = (spec.RUST / "src" / "error.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
     enum = text[text.index("pub enum JivanuError"):].split("\n}")[0]
     names = [l.strip().split("(")[0] for l in enum.splitlines() if l.strip().endswith("(String),")]
-    ceiling = (2 ** 63 - 1) // 64 if "isize::MAX as usize / 64" in text else None
+    return names, ((2 ** 63 - 1) // 64 if "isize::MAX as usize / 64" in text else None)
+
+
+def check_error(root, rows):
+    """error.rs re-read: the variant order, the validators' rules and trajectory_capacity's ceiling, from the text."""
+    names, ceiling = _error_rs()
     bad = 0
     for fn, cls, ins, outs in rows:
         if fn == "enum JivanuError":
@@ -860,9 +886,15 @@ def _ln_fact(k):
             - 1.0 / (360.0 * x * x2) + 1.0 / (1260.0 * x * x2 * x2))
 
 
+@spec.fact("validate.lcg_multiplier")
+def lcg_multiplier():
+    """rng.rs's LCG_MULTIPLIER, by a text split (not rustsrc.py's reader)."""
+    text = (spec.RUST / "src" / "rng.rs").read_text(encoding="utf-8")
+    return int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+
+
 def check_rng(root, rows):
-    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    mult = lcg_multiplier()
     bad = 0
     hist = []
     for fn, cls, ins, outs in rows:
@@ -1173,7 +1205,14 @@ def growth_spec(root):
 
 
 def module_enums(root, module):
+    """module_enums's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _module_enums(module)
+
+
+@spec.fact("validate.module_enums")
+def _module_enums(module):
     """{enum: [variant]} of a module's pub enums, by a line scan of its source (not rustsrc.py's reader)."""
+    root = spec.ROOT
     lines = (root / "rust-old" / "src" / f"{module}.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0].split("\n")
     out, cur = {}, None
     for l in lines:
@@ -1342,8 +1381,15 @@ def check_biofilm(root, rows):
 
 
 def module_structs(root, module):
+    """module_structs's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _module_structs(module)
+
+
+@spec.fact("validate.module_structs")
+def _module_structs(module):
     """{struct: [(field, type text)]} of <module>.rs's pub structs, by a line scan of the source (extracted at its third
     user, epidemiology, from growth's and metabolism's readers)."""
+    root = spec.ROOT
     out, cur = {}, None
     src = (root / "rust-old" / "src" / f"{module}.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
     for l in src.split("\n"):
@@ -1450,8 +1496,7 @@ def _gr_gillespie_events(n0, b, d, te, seed, mult):
 
 
 def _gr_gillespie(root, ins, outs):
-    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    mult = lcg_multiplier()
     n0, b, d, te, seed = int(ins[0][2:]), fbits(tok_f(ins[1])), fbits(tok_f(ins[2])), fbits(tok_f(ins[3])), int(ins[4][2:])
     try:
         _nonneg(b, d); _pos(te)
@@ -1466,8 +1511,15 @@ def _gr_gillespie(root, ins, outs):
 # ── taxonomy (M2 part 3): the predicates re-read from the source, token by token ──
 
 def taxonomy_predicates(root):
+    """taxonomy_predicates's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _taxonomy_predicates()
+
+
+@spec.fact("validate.taxonomy_predicates")
+def _taxonomy_predicates():
     """{(type, method): [(field or None, {variants})]}: each `-> bool` method's body split on `&&`, each term's
     subject (`self` or `self.<field>`) and the `::<Variant>` names in it — a token reading, apart from the emitter's."""
+    root = spec.ROOT
     text = (root / "rust-old" / "src" / "taxonomy.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
     text = "\n".join(l.split("//")[0] for l in text.split("\n"))
     out, ty = {}, None
@@ -1497,11 +1549,10 @@ def taxonomy_predicates(root):
         out[(head, name)] = terms
 
 
-def check_taxonomy(root, rows):
-    enums = module_enums(root, "taxonomy")
-    preds = taxonomy_predicates(root)
-    structs = {}
-    lines = (root / "rust-old" / "src" / "taxonomy.rs").read_text(encoding="utf-8").split("\n")
+@spec.fact("validate.taxonomy_profile_fields")
+def _profile_fields():
+    """MicrobialProfile's [(field, type)], by a line scan of taxonomy.rs."""
+    lines = (spec.RUST / "src" / "taxonomy.rs").read_text(encoding="utf-8").split("\n")
     k = lines.index("pub struct MicrobialProfile {")
     fields = []
     for l in lines[k + 1:]:
@@ -1511,6 +1562,14 @@ def check_taxonomy(root, rows):
         if s.startswith("pub "):
             f, ty = s[4:].rstrip(",").split(": ")
             fields.append((f, ty))
+    return fields
+
+
+def check_taxonomy(root, rows):
+    enums = module_enums(root, "taxonomy")
+    preds = taxonomy_predicates(root)
+    structs = {}
+    fields = _profile_fields()
     kinds = [(f, ("enum", ty, enums[ty])) for f, ty in fields]
     notes = {}
     for line in (root / "tests" / "golden" / "taxonomy.tsv").read_text(encoding="utf-8").split("\n"):
@@ -1873,7 +1932,14 @@ def metabolism_structs(root):
 
 
 def metabolism_const_fns(root):
+    """metabolism_const_fns's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _metabolism_const_fns()
+
+
+@spec.fact("validate.metabolism_const_fns")
+def _metabolism_const_fns():
     """{fn: value} of every `const fn … -> u32` whose body is one literal line (comments skipped), by a line scan."""
+    root = spec.ROOT
     out, cur = {}, None
     for l in metabolism_source(root).split("\n"):
         s = l.strip()
@@ -3099,8 +3165,7 @@ def _st_hist_toks(finals, bins):
 
 
 def check_stochastic(root, rows):
-    text = (root / "rust-old" / "src" / "rng.rs").read_text(encoding="utf-8")
-    mult = int(text.split("const LCG_MULTIPLIER: u64 = ")[1].split(";")[0].replace("_", ""))
+    mult = lcg_multiplier()
     structs = module_structs(root, "stochastic")
     notes = _golden_notes(root, "stochastic")
     bad = 0
@@ -3191,7 +3256,14 @@ BR_ORDER = (1.9, 2.1)
 
 
 def _br_tables(root):
+    """_br_tables's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _br_tables_read()
+
+
+@spec.fact("validate.bridge_stage_tables")
+def _br_tables_read():
     """{fn: {variant: value}} of the two stage functions, from bridge.rs's match arms."""
+    root = spec.ROOT
     text = (root / "rust-old" / "src" / "bridge.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
     out = {}
     for fn in ("biofilm_stage_growth_modifier", "biofilm_mic_multiplier"):
@@ -3218,14 +3290,21 @@ _BR_GAS = []                                 # kimiya 1.2.0's GAS_CONSTANT, read
 
 
 def _br_kimiya_gas(root):
+    """_br_kimiya_gas's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _br_kimiya_gas_read()
+
+
+@spec.fact("validate.kimiya_gas_constant")
+def _br_kimiya_gas_read():
     """GAS_CONSTANT's literal in kimiya 1.2.0's element.rs, and a check that the three functions read as modelled."""
-    spec = root / "rust-old" / "spec" / "kimiya-1.2.0" / "src"
+    root = spec.ROOT
+    km = root / "rust-old" / "spec" / "kimiya-1.2.0" / "src"
     gas = None
-    for line in (spec / "element.rs").read_text(encoding="utf-8").split("\n"):
+    for line in (km / "element.rs").read_text(encoding="utf-8").split("\n"):
         if line.startswith("pub const GAS_CONSTANT: f64 = "):
             gas = float(line.split("=", 1)[1].strip().rstrip(";"))
-    kin = (spec / "kinetics.rs").read_text(encoding="utf-8")
-    sol = (spec / "solution.rs").read_text(encoding="utf-8")
+    kin = (km / "kinetics.rs").read_text(encoding="utf-8")
+    sol = (km / "solution.rs").read_text(encoding="utf-8")
     if "(-activation_energy_j / (GAS_CONSTANT * temperature_k)).exp()" not in kin or \
             "std::f64::consts::LN_2 / rate_constant" not in kin or "-h_molar.log10()" not in sol:
         raise ValueError("kimiya 1.2.0's source reads otherwise than this model")

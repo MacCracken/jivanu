@@ -24,6 +24,8 @@ import re
 import struct
 from fractions import Fraction
 
+import spec  # the spec's facts (spec_facts.txt): error.rs's messages, read here a second way
+
 M64 = (1 << 64) - 1
 MARK = re.compile(r"\[(ADR 007 reader limit|ADR 005 row 11|ADR 005 row 14|ADR 005 row 16): the port reads ([^\]]*)\]")
 OWN = {"BufferTooSmall", "OutOfMemory", "Deserialize"}   # ADR 005 row 11: the port's own codes, read by the port only
@@ -581,10 +583,16 @@ def unpct(text):
 
 
 def error_messages(root):
+    """error_messages's reading, recorded as a spec fact (spec.py): `root` is the repository's."""
+    return _error_messages()
+
+
+@spec.fact("check_json.error_messages")
+def _error_messages():
     """{variant: message} by a line scan of error.rs: an `#[error("<msg>: {0}")]` line, then the variant's line."""
     out = {}
     pending = None
-    for line in (root / "rust-old" / "src" / "error.rs").read_text(encoding="utf-8").splitlines():
+    for line in (spec.RUST / "src" / "error.rs").read_text(encoding="utf-8").splitlines():
         s = line.strip()
         if s.startswith("#[error(\"") and s.endswith(": {0}\")]"):
             pending = s[len("#[error(\""):-len(": {0}\")]")]

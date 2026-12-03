@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   - `gen.py` replays them by default, and `JIVANU_SPEC=check` recomputes each from `rust-old/`.
   - On a copy of the tree without `rust-old/`, `gen.py --write` regenerates the whole corpus with every digest as
     recorded.
+  - Part 2b: `validate.py`'s own readings (its line scans of constants, enums, structs, tables, taxonomy's predicates,
+    the LCG multiplier and kimiya's gas constant), 23 more facts. They are recorded apart from `gen.py`'s, so the two
+    readings stay independent. On the copy without `rust-old/`, `validate.py`'s report is the same, byte for byte.
 - **CI:** `actions/checkout` and `softprops/action-gh-release` are re-pinned, by commit, to releases that run on Node
   24: checkout v7.0.1 (from v4) and action-gh-release v3.0.4 (from v2). GitHub had warned that the Node 20 actions
   were being forced onto Node 24. The artifact actions already ran on Node 24.

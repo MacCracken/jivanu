@@ -31,9 +31,13 @@ After a deliberate change to an emitter: `--write`, `validate.py`, then `--write
   - unset (the default) replays the record, and a call it does not hold raises;
   - `check` recomputes every fact from `rust-old/` and must equal the record;
   - `freeze` recomputes and records.
-- **Status (2.0.x part 2a):** every fact `gen.py` needs is recorded (55). `gen.py --write` and `--check` run on a copy
-  of the tree without `rust-old/`, every generated source and every golden digest the same.
-  `validate.py`'s independent readings, the probes, surface parity and the Rust-test ledger come next (parts 2b–2c).
+- **Status (2.0.x parts 2a–2b):** every fact `gen.py` and `validate.py` need is recorded (78).
+  - `validate.py`'s readings stay its own: its line scans and text splits are separate facts (`validate.*`,
+    `check_json.*`) from `rustsrc.py`'s (`rustsrc.*`). The two readings were compared when recorded and are kept
+    apart.
+  - On a copy of the tree without `rust-old/`, `gen.py --write` regenerates every golden file with every digest as
+    recorded, and `validate.py` prints the same report as in the full tree.
+  - The probes, surface parity and the Rust-test ledger come next (part 2c).
 
 ## Two independent models
 
