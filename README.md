@@ -2,7 +2,7 @@
 
 > **Jivanu** (Hindi: जीवाणु — microbe, bacterium) — microbiology engine for AGNOS
 
-> **Cyrius 2.0.0.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, frozen in
+> **Cyrius 2.0.1.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, frozen in
 > [`rust-old/`](rust-old/) as its functional spec and kept on [crates.io](https://crates.io/crates/jivanu) for Rust
 > consumers. Every Rust module, public function, test, benchmark and example has a Cyrius counterpart: the
 > [migration guide](docs/guides/migration-2.0.md) maps the API, and the [state](docs/development/state.md) and
@@ -54,7 +54,7 @@ Declare jivanu in `cyrius.cyml`; `cyrius deps` vendors the bundle and `cyrius bu
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/jivanu.cyr"]
 ```
 

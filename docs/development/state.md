@@ -5,8 +5,9 @@
 
 ## Version
 
-**2.0.0** (`VERSION`) — the Cyrius port of the Rust crate 1.1.0, which stays frozen in `rust-old/` and on crates.io.
-`cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
+**2.0.1** (`VERSION`) — the P(-1) audit of 2.0.0, the Cyrius port of the Rust crate 1.1.0 (which stays frozen in
+`rust-old/` and on crates.io). `cyrius.cyml` reads `${file:VERSION}`; the bundles' headers carry it. Tagging is the
+maintainer's.
 
 ## Port progress
 

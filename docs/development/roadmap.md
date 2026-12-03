@@ -25,7 +25,7 @@ with no Rust in the tooling (ADR 004).
 
 ### 2.0.x — no API change
 
-- **2.0.1 — the P(-1) audit of 2.0.0** (in progress; [`audit-2.0.1.md`](audit-2.0.1.md)): the verification's holes
+- **2.0.1 — the P(-1) audit of 2.0.0** (2026-12-03; [`audit-2.0.1.md`](audit-2.0.1.md)): the verification's holes
   (part 1), the code's robustness and security fixes (part 2), the documents (part 3), bit-identical speed-ups
   (part 4), the release (part 5).
 - Retire `rust-old/` (the maintainer deletes it); bhava and kiran move to 2.0.

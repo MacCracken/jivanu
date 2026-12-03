@@ -18,7 +18,9 @@ two can't drift into different rules (the M7 CI failures were a check written tw
   the polyfills on aarch64; port-parity.md §2).
 - vet: each log has the summary line `N deps, 0 untrusted, 0 missing` (`cyrius vet` exits 0 either way).
 
-Exit status 0 when every check holds, 1 when one fails, 2 on a usage error. Stdlib only."""
+Exit status 0 when every check holds, 1 when one fails, 2 on a usage error. In GitHub Actions (GITHUB_ACTIONS=true)
+each failure is also printed as an `::error::` workflow command: annotations are public through the REST API, where a
+job's log needs admin rights, so a failing CI step says what failed to anyone (2.0.1). Stdlib only."""
 
 import glob
 import os
@@ -33,6 +35,18 @@ RUN_SUMMARY = re.compile(r"^(\d+) passed, (\d+) failed$")
 PARITY = re.compile(r"^=== parity summary: ")
 UNGATED = re.compile(r"^note:|^ +note: CYRIUS_TARGET_WIN|^wine: |~ f64_(exp|ln) builtin|\([0-9.]+ ?m?s\)")
 VET = re.compile(r"^\d+ deps, 0 untrusted, 0 missing$")
+ANNOTATE = os.environ.get("GITHUB_ACTIONS") == "true"
+ANNOTATIONS = 10              # GitHub keeps 10 error annotations a step
+
+
+def fail(msg):
+    """Prints a failure, and in GitHub Actions also as an error annotation (escaped as workflow commands require)."""
+    global ANNOTATIONS
+    print(msg)
+    if ANNOTATE and ANNOTATIONS > 0:
+        ANNOTATIONS -= 1
+        esc = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error title=check_logs::{esc}")
 
 
 def lines(path):
@@ -46,7 +60,7 @@ def warnings(paths, allow):
     for path in paths:
         for k, ln in enumerate(lines(path), 1):
             if WARNING in ln and not (allow and re.search(allow, ln)):
-                print(f"{path}:{k}: {ln}")
+                fail(f"{path}:{k}: {ln}")
                 bad += 1
     print(f"check_logs: {bad} warning line(s) in {len(paths)} log(s)")
     return 1 if bad else 0
@@ -78,7 +92,7 @@ def test(path):
         problems.append("the parity summaries differ from tests/parity.expected:")
         problems += [f"  got:  {ln}" for ln in parity] + [f"  want: {ln}" for ln in expected]
     for p in problems:
-        print(f"{path}: {p}")
+        fail(f"{path}: {p}")
     if problems:
         return 1
     print(f"check_logs: {path}: {len(files)} test files clean, {len(expected)} parity summaries as expected")
@@ -95,10 +109,9 @@ def compare(paths):
             continue
         bad += 1
         k = next((i for i, (a, b) in enumerate(zip(base, other)) if a != b), min(len(base), len(other)))
-        print(f"check_logs: {path} differs from {paths[0]} at gated line {k + 1} "
-              f"({len(other)} lines against {len(base)}):")
-        print(f"  {paths[0]}: {base[k] if k < len(base) else '(end)'}")
-        print(f"  {path}: {other[k] if k < len(other) else '(end)'}")
+        fail(f"check_logs: {path} differs from {paths[0]} at gated line {k + 1} ({len(other)} lines against "
+             f"{len(base)}):\n  {paths[0]}: {base[k] if k < len(base) else '(end)'}\n"
+             f"  {path}: {other[k] if k < len(other) else '(end)'}")
     return 1 if bad else 0
 
 
@@ -109,7 +122,7 @@ def vet(paths):
         if len(summary) == 1:
             print(f"check_logs: {path}: {summary[0]}")
         else:
-            print(f"check_logs: {path}: no `N deps, 0 untrusted, 0 missing` line")
+            fail(f"check_logs: {path}: no `N deps, 0 untrusted, 0 missing` line")
             bad += 1
     return 1 if bad else 0
 

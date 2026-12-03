@@ -162,7 +162,10 @@ for t in '' --bounds --win --aarch64; do
     log="$OUT/test${t:-_elf}.log"
     echo "=== cyrius test $t"
     s=$(now)
-    cyrius test $t > "$log" 2>&1
+    # The files named in the glob's sorted order: `cyrius test` alone walks tests/ in the directory's listing order,
+    # which is the filesystem's (ext4 hashes names with a per-filesystem seed), so two runs' logs could differ in order
+    # alone (jivanu 2.0.1).
+    cyrius test $t tests/*.tcyr > "$log" 2>&1
     rc=$?
     e=$(now)
     echo "--- exit $rc ($(elapsed "$s" "$e") s)"

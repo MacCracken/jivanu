@@ -194,8 +194,10 @@ jobs:
           path: tests/golden/
 
       - name: Test (warning-free, every file's summary clean, the parity summaries tests/parity.expected's)
+        # The files in the glob's sorted order, the same in every job: `cyrius test` alone walks tests/ in the
+        # directory's listing order, which is the filesystem's (ext4 hashes names with a per-filesystem seed).
         run: |
-          cyrius test ${{ matrix.flags }} 2>&1 | tee "$RUNNER_TEMP/test.log"
+          cyrius test ${{ matrix.flags }} tests/*.tcyr 2>&1 | tee "$RUNNER_TEMP/test.log"
           python3 -I -B scripts/check_logs.py test "$RUNNER_TEMP/test.log"
 
       - name: Hand the log to the compare job

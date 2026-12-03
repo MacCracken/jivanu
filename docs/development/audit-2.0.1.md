@@ -223,3 +223,35 @@ touches stay within ±2 % (the full table is in [`benchmarks-rust-v-cyrius.md`](
   against reading zeros, not stale scratch, from a right-hand side that writes fewer than n values.
 - **New benchmarks**, marked "(port)": the Poisson sampler, SEIR's steps and trajectory, `from_reactions` at 600
   reactions, an 8 × 8 checkerboard.
+
+## Part 5 — the release
+
+- **The version:** `VERSION` 2.0.1 (the bundles' headers follow); the README's, the getting-started guide's and the
+  migration guide's dependency snippets name the tag; the CHANGELOG's section is `[2.0.1] - 2026-12-03`; `state.md`
+  and the roadmap.
+- **CI as it ran on GitHub** (the public API):
+  - part 1's run passed every job, the new compare job included;
+  - part 2's compare job failed with only "exit code 1" — every test job had passed on its own target, and the job's
+    log needs admin rights;
+  - part 3's run lost its two wine jobs to a 20-minute package-install stall that the other jobs didn't see, and was
+    cancelled.
+  - part 4's run, the same tests as part 2's, passed every job, the compare included: part 2's failure was transient.
+  - The likely cause, unconfirmed without the log: `cyrius test` alone runs tests/ in the directory's listing order,
+    which is the filesystem's. ext4 orders by a hash with a per-filesystem seed, so one runner from a different image
+    lists the files in another order, and every line still passes its own job.
+  - The gates and CI now name the files in the glob's sorted order (`cyrius test $flags tests/*.tcyr`), so the order
+    is fixed in every job.
+  - `scripts/check_logs.py` now also prints each failure as an `::error::` annotation in GitHub Actions. Annotations
+    are public through the API, so a failing compare names its differing lines to anyone, with no admin rights needed.
+- **The gates** on the release tree: green in 230 s, the four runs' logs line for line with the files in sorted order.
+- **The release, rehearsed** on a clean, committed copy of the tree tagged 2.0.1, each `run:` step of `release.yml`
+  under CI's shell (`bash --noprofile --norc -e -o pipefail`):
+  - the version check (VERSION, `cyrius.cyml` and the tag agree), the locked deps with `--features chemistry`, and
+    the current bundles;
+  - the CHANGELOG's 2.0.1 section as the body;
+  - the six assets, the tarball and the two bundles with their sidecars, under a `SHA256SUMS` that `sha256sum -c`
+    verifies.
+  - CI's new test step (the sorted file list) passes in the same replay.
+- **Left to the maintainer:** commit and push this part, then read CI on GitHub (this session reads it through the
+  API), then tag 2.0.1. The release workflow then reruns CI as its gate before it publishes.
+

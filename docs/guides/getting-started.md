@@ -9,7 +9,7 @@ bundle is vendored into `lib/` and prepended to your builds.
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.0"
+tag = "2.0.1"
 modules = ["dist/jivanu.cyr"]
 ```
 

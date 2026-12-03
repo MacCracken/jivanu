@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-03
+
 2.0.1 is the P(-1) audit of 2.0.0 ([record](docs/development/audit-2.0.1.md)). It changes no golden value and no
 function's signature; the one call whose behaviour is new crashed before (`jvn_reverse_complement` with `out` = 0).
 
@@ -21,6 +23,9 @@ function's signature; the one call whose behaviour is new crashed before (`jvn_r
   line for line, the generated tables on three targets, coverage (`--min 80`), `cyrius audit` and `gen.py --check`.
 - **One rule for both CI and the gates.** They read their logs with one script, `scripts/check_logs.py`: any
   `warning:` line fails any compile, `lib/` included (T2, T3, T7). Lint and docs are read by exit status.
+  In GitHub Actions the script also prints each failure as an error annotation, which the public API shows without
+  the job log's admin rights. Both name the test files in sorted order (`cyrius test tests/*.tcyr`), so every
+  target's log lists them alike: `cyrius test` alone follows the directory's listing order, which is the filesystem's.
 - **The include audit** vets the two bundles, not the scaffold `src/main.cyr`, which includes nothing (T5).
 - **The release assets** are the bundles with their `.deps` sidecars, the source tarball and `SHA256SUMS`. The
   scaffold binary is no longer an asset (D3).
