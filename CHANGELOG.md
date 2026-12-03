@@ -101,6 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   ([ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)): Euler 1.89–1.99, RK4 4.95–4.99.
   pharmacokinetics.rs's 29 tests, integration.rs's 2 and validation.rs's 2. The test-only
   `tests/parity_systems.cyr` is gone: every right-hand side the RK4 rows use is now its module's.
+- M5 part 3: resistance.rs (`src/resistance.cyr`) — the kill curve and the Bliss combination kill curve, the
+  resistance transfer rate, the FIC index, its EUCAST/CLSI classes and `fic_interaction` (the class as `Ok`, the index
+  in `out[0]`), the checkerboard (each series as pointer and count, the grid row-major into a caller buffer), and the
+  JSON codecs of AntibioticClass, DrugInteraction and CheckerboardResult; a document whose FIC grid is ragged is
+  refused by the reader ([ADR 005](docs/adr/005-port-api-divergences.md) row 16). 2,019 golden rows checked by two
+  models and replayed on three targets; resistance.rs's 21 tests, integration.rs's 2 and validation.rs's 1.
 
 ### Fixed
 

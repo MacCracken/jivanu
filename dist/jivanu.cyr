@@ -2793,6 +2793,12 @@ fn _jvn_sum(p, n): f64 {
     return s;
 }
 
+# A word as a typed f64 pointer: an allocation, or an array of structs whose fields are consecutive f64 (extracted at
+# its third user, resistance, from lp.cyr's and epidemiology.cyr's copies).
+fn _jvn_f64p(p): *f64 {
+    return p;
+}
+
 # --- u64.cyr ---
 
 # u64.cyr — Rust's u64 semantics on i64 words (port plan §2.2, §7.1; port-parity.md §0; probe 1).
@@ -4213,11 +4219,6 @@ const _JVN_LP_OPTIMAL = 0;
 const _JVN_LP_INFEASIBLE = 1;
 const _JVN_LP_UNBOUNDED = 2;
 
-# A word as a typed f64 pointer.
-fn _jvn_lp_f64p(p): *f64 {
-    return p;
-}
-
 # A word as a typed i64 pointer.
 fn _jvn_lp_i64p(p): *i64 {
     return p;
@@ -4429,9 +4430,9 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
     var w = n + n_art + 1;
     var block = _jvn_lp_zeroed(al, m * w + 2 * w);
     if (block == 0) { return 0 - 2; }
-    var t: *f64 = _jvn_lp_f64p(block);
-    var z: *f64 = _jvn_lp_f64p(block + m * w * 8);
-    var z2: *f64 = _jvn_lp_f64p(block + (m * w + w) * 8);
+    var t: *f64 = _jvn_f64p(block);
+    var z: *f64 = _jvn_f64p(block + m * w * 8);
+    var z2: *f64 = _jvn_f64p(block + (m * w + w) * 8);
     r = 0;
     while (r < m) {
         var c2 = 0;
@@ -4593,9 +4594,9 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
     # The variable maps (offset, column, sign, split column) and the finite-width slack rows: n each.
     var maps = _jvn_lp_zeroed(a, 6 * n);
     if (maps == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var offset: *f64 = _jvn_lp_f64p(maps);
-    var sign: *f64 = _jvn_lp_f64p(maps + n * 8);
-    var ub_width: *f64 = _jvn_lp_f64p(maps + 2 * n * 8);
+    var offset: *f64 = _jvn_f64p(maps);
+    var sign: *f64 = _jvn_f64p(maps + n * 8);
+    var ub_width: *f64 = _jvn_f64p(maps + 2 * n * 8);
     var col: *i64 = _jvn_lp_i64p(maps + 3 * n * 8);
     var neg: *i64 = _jvn_lp_i64p(maps + 4 * n * 8);
     var ub_col: *i64 = _jvn_lp_i64p(maps + 5 * n * 8);
@@ -4633,10 +4634,10 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
     var nr = n_rows + n_ub + has_extra;
     var std = _jvn_lp_zeroed(a, nr * n_cols + nr + 2 * n_cols);
     if (std == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var am: *f64 = _jvn_lp_f64p(std);
-    var d: *f64 = _jvn_lp_f64p(std + nr * n_cols * 8);
-    var cost: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr) * 8);
-    var x: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr + n_cols) * 8);
+    var am: *f64 = _jvn_f64p(std);
+    var d: *f64 = _jvn_f64p(std + nr * n_cols * 8);
+    var cost: *f64 = _jvn_f64p(std + (nr * n_cols + nr) * 8);
+    var x: *f64 = _jvn_f64p(std + (nr * n_cols + nr + n_cols) * 8);
     i = 0;
     while (i < n_rows) {
         var constant: f64 = _jvn_lp_form(am, n_cols, i, rows + i * n, offset, col, sign, neg, n);
@@ -7293,7 +7294,7 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
     if (_jvn_met_fits(n_met, n) == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var sp = _jvn_lp_zeroed(a, n_met * n);
     if (sp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var sm: *f64 = _jvn_lp_f64p(sp);
+    var sm: *f64 = _jvn_f64p(sp);
     e = 0;
     j = 0;
     while (j < n) {
@@ -7668,7 +7669,7 @@ fn jvn_metabolic_network_from_json_a(a, buf, n, out: *JvnMetabolicNetwork): Resu
         if (got == 0) { return Err(JVN_ERR_DESERIALIZE); }
         j = j + 1;
     }
-    var sm: *f64 = _jvn_lp_f64p(sp);
+    var sm: *f64 = _jvn_f64p(sp);
     r = 0;
     while (r < rows) {
         if (_jvn_jr_f64_array(bayan_json_v_arr_get(sv, r), sm + r * cols, cols) == 0) {
@@ -7755,7 +7756,7 @@ fn jvn_flux_balance_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_
     var zp = _jvn_lp_zeroed(a, net.n_metabolites);
     if (zp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var obj: f64[1];
-    var t, feasible = _jvn_fba_core(a, net, _jvn_lp_f64p(zp), objective, lower, upper, fluxes, &obj);
+    var t, feasible = _jvn_fba_core(a, net, _jvn_f64p(zp), objective, lower, upper, fluxes, &obj);
     if (is_ok(t) == 0) { return Err(feasible); }
     out.fluxes = fluxes;
     out.n_fluxes = n;
@@ -7797,10 +7798,10 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     var region = _jvn_lp_region_a(a, _jvn_lp_scratch_bytes(net.s_rows, n, 1));
     var wp = _jvn_lp_zeroed(a, m + 3 * n);
     if (region == 0 || wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var zeros: *f64 = _jvn_lp_f64p(wp);
-    var fba_fl: *f64 = _jvn_lp_f64p(wp + m * 8);
-    var unit: *f64 = _jvn_lp_f64p(wp + (m + n) * 8);
-    var sol: *f64 = _jvn_lp_f64p(wp + (m + 2 * n) * 8);
+    var zeros: *f64 = _jvn_f64p(wp);
+    var fba_fl: *f64 = _jvn_f64p(wp + m * 8);
+    var unit: *f64 = _jvn_f64p(wp + (m + n) * 8);
+    var sol: *f64 = _jvn_f64p(wp + (m + 2 * n) * 8);
     var zw: f64[1];
     var tf, feasible = _jvn_fba_core(region, net, zeros, objective, lower, upper, fba_fl, &zw);
     if (is_ok(tf) == 0) { return Err(feasible); }
@@ -7897,7 +7898,7 @@ fn jvn_fba_result_from_json_a(a, buf, n, out: *JvnFbaResult): Result {
     var fp = alloc_via(a, k * 8 + 8);
     if (fp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     if (_jvn_jr_f64_array(fv, fp, k) == 0) { return Err(JVN_ERR_DESERIALIZE); }
-    out.fluxes = _jvn_lp_f64p(fp);
+    out.fluxes = _jvn_f64p(fp);
     out.n_fluxes = k;
     out.objective_value = obj;
     out.feasible = feasible;
@@ -8506,11 +8507,6 @@ struct JvnSirsParams {
     dt: f64;
 }
 
-# A word (an array of states, whose fields are consecutive f64) as a typed f64 pointer.
-fn _jvn_epi_f64p(p): *f64 {
-    return p;
-}
-
 # ── the right-hand sides RK4 integrates (moved from tests/parity_systems.cyr) ──
 
 # SIR (ctx: β, γ): dS = −β·S·I, dI = β·S·I − γ·I, dR = γ·I.
@@ -8701,10 +8697,10 @@ fn jvn_sir_trajectory_rk4(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: 
     y[2] = r0;
     var sf: f64 = _jvn_u64_to_f64(steps);
     var t_end: f64 = dt * sf;
-    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_epi_f64p(out),
+    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_f64p(out),
         cap);
     if (is_ok(t) == 0) { return Err(v); }
-    _jvn_epi_clamp(_jvn_epi_f64p(out), 3 * v);
+    _jvn_epi_clamp(_jvn_f64p(out), 3 * v);
     return Ok(v);
 }
 
@@ -8812,9 +8808,9 @@ fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps,
     var dt: f64 = params.dt;
     var t_end: f64 = dt * sf;
     var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, t_end, steps, &work,
-        _jvn_epi_f64p(out), cap);
+        _jvn_f64p(out), cap);
     if (is_ok(t) == 0) { return Err(v); }
-    _jvn_epi_clamp(_jvn_epi_f64p(out), 4 * v);
+    _jvn_epi_clamp(_jvn_f64p(out), 4 * v);
     return Ok(v);
 }
 
@@ -9411,4 +9407,417 @@ fn jvn_two_compartment_params_from_json_a(a, buf, n, out: *JvnTwoCompartmentPara
 #must_use
 fn jvn_two_compartment_params_from_json(buf, n, out: *JvnTwoCompartmentParams): Result {
     return jvn_two_compartment_params_from_json_a(default_alloc(), buf, n, out);
+}
+
+# --- resistance_data.cyr ---
+
+# jivanu — resistance data: resistance.rs's enums with their serde names, its struct's field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/resistance.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_resistance.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/resistance.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# resistance::AntibioticClass: 6 variants.
+enum JvnAntibioticClass {
+    JVN_ANTIBIOTIC_CLASS_BETA_LACTAM = 0;
+    JVN_ANTIBIOTIC_CLASS_AMINOGLYCOSIDE = 1;
+    JVN_ANTIBIOTIC_CLASS_FLUOROQUINOLONE = 2;
+    JVN_ANTIBIOTIC_CLASS_MACROLIDE = 3;
+    JVN_ANTIBIOTIC_CLASS_TETRACYCLINE = 4;
+    JVN_ANTIBIOTIC_CLASS_GLYCOPEPTIDE = 5;
+}
+
+const JVN_ANTIBIOTIC_CLASS_COUNT = 6;
+
+# AntibioticClass's serde variant names:
+# the offset of each row's C string in _JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES.
+var _JVN_ANTIBIOTIC_CLASS_VARIANT_OFF: u16[6] = {
+    0,  # BetaLactam
+    11,  # Aminoglycoside
+    26,  # Fluoroquinolone
+    42,  # Macrolide
+    52,  # Tetracycline
+    65,  # Glycopeptide
+};
+
+# AntibioticClass's serde variant names: each row's C string, NUL-terminated.
+var _JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES: u8[78] = {
+    66, 101, 116, 97, 76, 97, 99, 116, 97, 109, 0,  # BetaLactam
+    65, 109, 105, 110, 111, 103, 108, 121, 99, 111, 115, 105, 100, 101, 0,  # Aminoglycoside
+    70, 108, 117, 111, 114, 111, 113, 117, 105, 110, 111, 108, 111, 110, 101, 0,  # Fluoroquinolone
+    77, 97, 99, 114, 111, 108, 105, 100, 101, 0,  # Macrolide
+    84, 101, 116, 114, 97, 99, 121, 99, 108, 105, 110, 101, 0,  # Tetracycline
+    71, 108, 121, 99, 111, 112, 101, 112, 116, 105, 100, 101, 0,  # Glycopeptide
+};
+
+# resistance::DrugInteraction: 4 variants.
+enum JvnDrugInteraction {
+    JVN_DRUG_INTERACTION_SYNERGY = 0;
+    JVN_DRUG_INTERACTION_ADDITIVE = 1;
+    JVN_DRUG_INTERACTION_INDIFFERENT = 2;
+    JVN_DRUG_INTERACTION_ANTAGONISM = 3;
+}
+
+const JVN_DRUG_INTERACTION_COUNT = 4;
+
+# DrugInteraction's serde variant names:
+# the offset of each row's C string in _JVN_DRUG_INTERACTION_VARIANT_BYTES.
+var _JVN_DRUG_INTERACTION_VARIANT_OFF: u16[4] = {
+    0,  # Synergy
+    8,  # Additive
+    17,  # Indifferent
+    29,  # Antagonism
+};
+
+# DrugInteraction's serde variant names: each row's C string, NUL-terminated.
+var _JVN_DRUG_INTERACTION_VARIANT_BYTES: u8[40] = {
+    83, 121, 110, 101, 114, 103, 121, 0,  # Synergy
+    65, 100, 100, 105, 116, 105, 118, 101, 0,  # Additive
+    73, 110, 100, 105, 102, 102, 101, 114, 101, 110, 116, 0,  # Indifferent
+    65, 110, 116, 97, 103, 111, 110, 105, 115, 109, 0,  # Antagonism
+};
+
+# resistance::CheckerboardResult's field names, NUL-separated in declaration order: fic_grid, min_fic, interaction.
+var _JVN_CHECKERBOARD_RESULT_FIELDS: u8[29] = {
+    102, 105, 99, 95, 103, 114, 105, 100, 0,  # fic_grid
+    109, 105, 110, 95, 102, 105, 99, 0,  # min_fic
+    105, 110, 116, 101, 114, 97, 99, 116, 105, 111, 110, 0,  # interaction
+};
+
+# --- resistance.cyr ---
+
+# resistance.cyr — antibiotic resistance: kill curves, resistance transfer, the FIC index and its interaction classes,
+# the Bliss combination kill curve, the checkerboard assay (port of rust-old/src/resistance.rs; M5 part 3).
+#
+# Each function is resistance.rs's in its operation order, one operation per typed local in Rust's grouping, exp
+# correctly rounded (src/mathx.cyr; class C), validating in Rust's order (error.rs's validators:
+# JVN_ERR_COMPUTATION_ERROR). The FIC classes keep the EUCAST/CLSI thresholds as Rust compares them (≤ 0.5, ≤ 1, ≤ 4).
+# fic_interaction's `(f64, DrugInteraction)` returns the class as Ok with the index in out[0], and the checkerboard
+# takes its series as pointer and count and writes its grid, row-major, into the caller's buffer, which the
+# JvnCheckerboardResult points at (ADR 005 rows 12 and 16). tests/golden/resistance.tsv holds every function against
+# the accurate value (ADR 004). resistance_data.cyr (generated) holds the enums and the struct's field names.
+
+# ── kill curves and transfer ──
+
+# The survival fraction e^(−k·(C/MIC − 1)) above the MIC, 1 at or below it. Ok(survival), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative or non-finite concentration, or a MIC or kill rate not positive.
+# Mirrors `resistance::kill_curve`.
+#must_use
+fn jvn_kill_curve(concentration: f64, mic: f64, kill_rate: f64): Result {
+    var e = _jvn_validate_non_negative(concentration) | _jvn_validate_positive(mic);
+    e = e | _jvn_validate_positive(kill_rate);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var one: f64 = 1.0;
+    if (concentration <= mic) { return Ok(one); }
+    var q: f64 = concentration / mic;
+    var excess: f64 = q - 1.0;
+    var nk: f64 = -kill_rate;
+    var x: f64 = nk * excess;
+    var s: f64 = _jvn_km_cr_exp(x);
+    return Ok(s);
+}
+
+# The resistance transfer rate donor_freq·contact_rate·transfer_efficiency. Ok(rate), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for an argument that is negative or not finite. Mirrors
+# `resistance::resistance_transfer_rate`.
+#must_use
+fn jvn_resistance_transfer_rate(donor_freq: f64, contact_rate: f64, transfer_efficiency: f64): Result {
+    var e = _jvn_validate_non_negative(donor_freq) | _jvn_validate_non_negative(contact_rate);
+    e = e | _jvn_validate_non_negative(transfer_efficiency);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var dc: f64 = donor_freq * contact_rate;
+    var r: f64 = dc * transfer_efficiency;
+    return Ok(r);
+}
+
+# ── the FIC index ──
+
+# The fractional inhibitory concentration index MIC_A,combo / MIC_A,alone + MIC_B,combo / MIC_B,alone. Ok(FIC), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive. Mirrors `resistance::fic_index`.
+#must_use
+fn jvn_fic_index(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic_b_alone: f64): Result {
+    var e = _jvn_validate_positive(mic_a_combo) | _jvn_validate_positive(mic_a_alone);
+    e = e | _jvn_validate_positive(mic_b_combo) | _jvn_validate_positive(mic_b_alone);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var qa: f64 = mic_a_combo / mic_a_alone;
+    var qb: f64 = mic_b_combo / mic_b_alone;
+    var fic: f64 = qa + qb;
+    return Ok(fic);
+}
+
+# The interaction class of an FIC index (EUCAST/CLSI): JVN_DRUG_INTERACTION_SYNERGY at or below 0.5, ADDITIVE at or
+# below 1, INDIFFERENT at or below 4, ANTAGONISM above. Ok(the class), or Err(JVN_ERR_COMPUTATION_ERROR) for an index
+# not positive. Mirrors `resistance::classify_interaction`.
+#must_use
+fn jvn_classify_interaction(fic: f64): Result {
+    var e = _jvn_validate_positive(fic);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (fic <= 0.5) { return Ok(JVN_DRUG_INTERACTION_SYNERGY); }
+    if (fic <= 1.0) { return Ok(JVN_DRUG_INTERACTION_ADDITIVE); }
+    if (fic <= 4.0) { return Ok(JVN_DRUG_INTERACTION_INDIFFERENT); }
+    return Ok(JVN_DRUG_INTERACTION_ANTAGONISM);
+}
+
+# The FIC index and its class in one call: Ok(the class) with the index in out[0] (Rust's `(f64, DrugInteraction)`,
+# ADR 005 row 12), or Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive (out untouched). Mirrors
+# `resistance::fic_interaction`.
+#must_use
+fn jvn_fic_interaction(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic_b_alone: f64, out: *f64): Result {
+    var tf, vf = jvn_fic_index(mic_a_combo, mic_a_alone, mic_b_combo, mic_b_alone);
+    if (is_ok(tf) == 0) { return Err(vf); }
+    var fic: f64 = vf;
+    var tc, vc = jvn_classify_interaction(fic);
+    if (is_ok(tc) == 0) { return Err(vc); }
+    out[0] = fic;
+    return Ok(vc);
+}
+
+# The Bliss-independence survival of a two-drug combination, kill_curve(A)·kill_curve(B). Ok(survival), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for either drug's kill_curve refusal (A's checked first). Mirrors
+# `resistance::combination_kill_curve`.
+#must_use
+fn jvn_combination_kill_curve(conc_a: f64, mic_a: f64, kill_rate_a: f64, conc_b: f64, mic_b: f64,
+    kill_rate_b: f64): Result {
+    var ta, va = jvn_kill_curve(conc_a, mic_a, kill_rate_a);
+    if (is_ok(ta) == 0) { return Err(va); }
+    var tb, vb = jvn_kill_curve(conc_b, mic_b, kill_rate_b);
+    if (is_ok(tb) == 0) { return Err(vb); }
+    var sa: f64 = va;
+    var sb: f64 = vb;
+    var s: f64 = sa * sb;
+    return Ok(s);
+}
+
+# ── the checkerboard ──
+
+# resistance::CheckerboardResult: the FIC at each well, row-major (`fic_grid[i·fic_cols + j]` at conc_a[i] and
+# conc_b[j]; Rust's `Vec<Vec<f64>>`, ADR 005 row 16), the smallest FIC on the grid and its class (a
+# JVN_DRUG_INTERACTION_* value).
+struct JvnCheckerboardResult {
+    fic_grid: *f64;
+    fic_rows;
+    fic_cols;
+    min_fic: f64;
+    interaction;
+}
+
+# The Loewe-additivity checkerboard over the `n_a` concentrations of drug A at conc_a and the `n_b` of drug B at conc_b:
+# FIC_ij = conc_a[i]/mic_a + conc_b[j]/mic_b into `grid` (cap f64, row-major), its minimum (from f64::MAX) and that
+# minimum's class (Synergy for a minimum of 0, as Rust's guard), *out filled (out.fic_grid = grid): Ok(n_a·n_b).
+# Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive, an empty series, or a concentration that is negative or not
+# finite (every Rust refusal, found before anything is written); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_a·n_b.
+# A well that overflows is +inf and never the minimum. Mirrors `resistance::checkerboard`.
+#must_use
+fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64, out: *JvnCheckerboardResult,
+    grid: *f64, cap): Result {
+    var e = _jvn_validate_positive(mic_a) | _jvn_validate_positive(mic_b);
+    if (e != JVN_ERR_NONE || n_a <= 0 || n_b <= 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var i = 0;
+    while (i < n_a) {
+        if (_jvn_validate_non_negative(conc_a[i]) != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        i = i + 1;
+    }
+    var j = 0;
+    while (j < n_b) {
+        if (_jvn_validate_non_negative(conc_b[j]) != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = j + 1;
+    }
+    if (n_a > cap / n_b) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var min_fic: f64 = 0x7FEFFFFFFFFFFFFF;     # f64::MAX
+    var k = 0;
+    i = 0;
+    while (i < n_a) {
+        var ca: f64 = conc_a[i];
+        j = 0;
+        while (j < n_b) {
+            var cb: f64 = conc_b[j];
+            var qa: f64 = ca / mic_a;
+            var qb: f64 = cb / mic_b;
+            var fic: f64 = qa + qb;
+            if (fic < min_fic) { min_fic = fic; }
+            grid[k] = fic;
+            k = k + 1;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    var interaction = JVN_DRUG_INTERACTION_SYNERGY;
+    if (min_fic > 0.0) {
+        var tc, vc = jvn_classify_interaction(min_fic);
+        if (is_ok(tc) == 0) { return Err(vc); }
+        interaction = vc;
+    }
+    out.fic_grid = grid;
+    out.fic_rows = n_a;
+    out.fic_cols = n_b;
+    out.min_fic = min_fic;
+    out.interaction = interaction;
+    return Ok(k);
+}
+
+# ── AntibioticClass and DrugInteraction (resistance_data.cyr's enums) ──
+
+# AntibioticClass `t`'s serde name (`"BetaLactam"`), or 0 when t is no JVN_ANTIBIOTIC_CLASS_* value.
+#must_use
+fn jvn_antibiotic_class_name(t): i64 {
+    return _jvn_enum_name(&_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT, t);
+}
+
+# Appends AntibioticClass `t` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_antibiotic_class_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT, t);
+}
+
+# jvn_antibiotic_class_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_antibiotic_class_to_json(sb, t): Result {
+    return jvn_antibiotic_class_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads an AntibioticClass from the `n`-byte document at `buf` by serde's rules (its name, or `{"Name":null}`; the tree
+# on allocator `a`, which the caller resets): Ok(the JVN_ANTIBIOTIC_CLASS_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_antibiotic_class_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT);
+}
+
+# jvn_antibiotic_class_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_antibiotic_class_from_json(buf, n): Result {
+    return jvn_antibiotic_class_from_json_a(default_alloc(), buf, n);
+}
+
+# DrugInteraction `t`'s serde name (`"Synergy"`), or 0 when t is no JVN_DRUG_INTERACTION_* value.
+#must_use
+fn jvn_drug_interaction_name(t): i64 {
+    return _jvn_enum_name(&_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT, t);
+}
+
+# Appends DrugInteraction `t` as serde_json writes it, on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) for a
+# value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_drug_interaction_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT, t);
+}
+
+# jvn_drug_interaction_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_drug_interaction_to_json(sb, t): Result {
+    return jvn_drug_interaction_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads a DrugInteraction from the `n`-byte document at `buf` by serde's rules (the tree on allocator `a`): Ok(the
+# JVN_DRUG_INTERACTION_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_drug_interaction_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT);
+}
+
+# jvn_drug_interaction_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_drug_interaction_from_json(buf, n): Result {
+    return jvn_drug_interaction_from_json_a(default_alloc(), buf, n);
+}
+
+# ── CheckerboardResult's JSON (ADR 007) ──
+
+# Appends CheckerboardResult `r` as serde_json writes it, `{"fic_grid":[[…],…],"min_fic":…,"interaction":"…"}` (a NaN
+# or infinite value as `null`), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing nothing, for a
+# negative row or column count or an interaction that is no variant (ADR 005 rows 13 and 16); Err(JVN_ERR_OUT_OF_MEMORY)
+# when the builder could not grow.
+#must_use
+fn jvn_checkerboard_result_to_json_a(a, sb, r: *JvnCheckerboardResult): Result {
+    var name = jvn_drug_interaction_name(r.interaction);
+    if (r.fic_rows < 0 || r.fic_cols < 0 || name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var f0 = &_JVN_CHECKERBOARD_RESULT_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, f0, 1);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    var i = 0;
+    while (i < r.fic_rows) {
+        if (i > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_f64_array(a, sb, r.fic_grid + i * r.fic_cols, r.fic_cols);
+        i = i + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_key(a, sb, f1, 0);
+    e = e | _jvn_jw_f64(a, sb, r.min_fic);
+    e = e | _jvn_jw_key(a, sb, f2, 0);
+    e = e | _jvn_jw_unit(a, sb, name);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_checkerboard_result_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_checkerboard_result_to_json(sb, r: *JvnCheckerboardResult): Result {
+    return jvn_checkerboard_result_to_json_a(default_alloc(), sb, r);
+}
+
+# Reads a CheckerboardResult from the `n`-byte document at `buf` by serde's rules (an object by field name, or
+# `[fic_grid, min_fic, interaction]`; min_fic a number, never `null`; the interaction a variant by name or in its map
+# form): Ok(0) with *out filled, its grid on allocator `a` (keep `a` while the result lives); Err(JVN_ERR_DESERIALIZE),
+# or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the grid. A `fic_grid` whose rows differ in length is refused (ADR 005
+# row 16: the grid is one row-major buffer; serde reads it); a rectangular one of any size reads, as Rust's does.
+#must_use
+fn jvn_checkerboard_result_from_json_a(a, buf, n, out: *JvnCheckerboardResult): Result {
+    var f0 = &_JVN_CHECKERBOARD_RESULT_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 3);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var gv = _jvn_jr_at(v, form, 0, f0);
+    var rows = _jvn_jr_arr(gv);
+    if (rows < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var cols = 0;
+    if (rows > 0) { cols = _jvn_jr_arr(bayan_json_v_arr_get(gv, 0)); }
+    if (cols < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var r = 1;
+    while (r < rows) {
+        if (_jvn_jr_arr(bayan_json_v_arr_get(gv, r)) != cols) { return Err(JVN_ERR_DESERIALIZE); }
+        r = r + 1;
+    }
+    var lo: f64 = 0.0;
+    if (_jvn_jr_f64(_jvn_jr_at(v, form, 1, f1), &lo) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var k = _jvn_jr_enum(_jvn_jr_at(v, form, 2, f2), &_JVN_DRUG_INTERACTION_VARIANT_BYTES,
+        &_JVN_DRUG_INTERACTION_VARIANT_OFF, JVN_DRUG_INTERACTION_COUNT);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    if (rows > 0 && cols > 576460752303423487 / rows) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var gp = alloc_via(a, rows * cols * 8 + 8);
+    if (gp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var gr: *f64 = _jvn_f64p(gp);
+    r = 0;
+    while (r < rows) {
+        var row = bayan_json_v_arr_get(gv, r);
+        if (_jvn_jr_f64_array(row, gr + r * cols, cols) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+        r = r + 1;
+    }
+    out.fic_grid = gr;
+    out.fic_rows = rows;
+    out.fic_cols = cols;
+    out.min_fic = lo;
+    out.interaction = k;
+    return Ok(0);
+}
+
+# jvn_checkerboard_result_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_checkerboard_result_from_json(buf, n, out: *JvnCheckerboardResult): Result {
+    return jvn_checkerboard_result_from_json_a(default_alloc(), buf, n, out);
 }

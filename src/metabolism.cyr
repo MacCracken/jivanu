@@ -408,7 +408,7 @@ fn jvn_metabolic_network_from_reactions_a(a, reactions: *JvnReaction, n, out: *J
     if (_jvn_met_fits(n_met, n) == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var sp = _jvn_lp_zeroed(a, n_met * n);
     if (sp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var sm: *f64 = _jvn_lp_f64p(sp);
+    var sm: *f64 = _jvn_f64p(sp);
     e = 0;
     j = 0;
     while (j < n) {
@@ -783,7 +783,7 @@ fn jvn_metabolic_network_from_json_a(a, buf, n, out: *JvnMetabolicNetwork): Resu
         if (got == 0) { return Err(JVN_ERR_DESERIALIZE); }
         j = j + 1;
     }
-    var sm: *f64 = _jvn_lp_f64p(sp);
+    var sm: *f64 = _jvn_f64p(sp);
     r = 0;
     while (r < rows) {
         if (_jvn_jr_f64_array(bayan_json_v_arr_get(sv, r), sm + r * cols, cols) == 0) {
@@ -870,7 +870,7 @@ fn jvn_flux_balance_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_
     var zp = _jvn_lp_zeroed(a, net.n_metabolites);
     if (zp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var obj: f64[1];
-    var t, feasible = _jvn_fba_core(a, net, _jvn_lp_f64p(zp), objective, lower, upper, fluxes, &obj);
+    var t, feasible = _jvn_fba_core(a, net, _jvn_f64p(zp), objective, lower, upper, fluxes, &obj);
     if (is_ok(t) == 0) { return Err(feasible); }
     out.fluxes = fluxes;
     out.n_fluxes = n;
@@ -912,10 +912,10 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     var region = _jvn_lp_region_a(a, _jvn_lp_scratch_bytes(net.s_rows, n, 1));
     var wp = _jvn_lp_zeroed(a, m + 3 * n);
     if (region == 0 || wp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var zeros: *f64 = _jvn_lp_f64p(wp);
-    var fba_fl: *f64 = _jvn_lp_f64p(wp + m * 8);
-    var unit: *f64 = _jvn_lp_f64p(wp + (m + n) * 8);
-    var sol: *f64 = _jvn_lp_f64p(wp + (m + 2 * n) * 8);
+    var zeros: *f64 = _jvn_f64p(wp);
+    var fba_fl: *f64 = _jvn_f64p(wp + m * 8);
+    var unit: *f64 = _jvn_f64p(wp + (m + n) * 8);
+    var sol: *f64 = _jvn_f64p(wp + (m + 2 * n) * 8);
     var zw: f64[1];
     var tf, feasible = _jvn_fba_core(region, net, zeros, objective, lower, upper, fba_fl, &zw);
     if (is_ok(tf) == 0) { return Err(feasible); }
@@ -1012,7 +1012,7 @@ fn jvn_fba_result_from_json_a(a, buf, n, out: *JvnFbaResult): Result {
     var fp = alloc_via(a, k * 8 + 8);
     if (fp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     if (_jvn_jr_f64_array(fv, fp, k) == 0) { return Err(JVN_ERR_DESERIALIZE); }
-    out.fluxes = _jvn_lp_f64p(fp);
+    out.fluxes = _jvn_f64p(fp);
     out.n_fluxes = k;
     out.objective_value = obj;
     out.feasible = feasible;

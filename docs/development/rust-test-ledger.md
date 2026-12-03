@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 314 ported; 24 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 338 ported; 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -20,13 +20,13 @@
 | `src/lp.rs` | 7 | 7 | 0 | — |
 | `src/metabolism.rs` | 52 | 52 | 0 | — |
 | `src/pharmacokinetics.rs` | 29 | 29 | 0 | — |
-| `src/resistance.rs` | 21 | 0 | 0 | 21 (M5) |
+| `src/resistance.rs` | 21 | 21 | 0 | — |
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
-| `tests/integration.rs` | 22 | 20 | 0 | 2 (M5) |
-| `tests/validation.rs` | 18 | 16 | 0 | 1 (M5), 1 (M7) |
-| **Total** | **393** | **314** | **0** | |
+| `tests/integration.rs` | 22 | 22 | 0 | — |
+| `tests/validation.rs` | 18 | 17 | 0 | 1 (M7) |
+| **Total** | **393** | **338** | **0** | |
 
 ## Where each is ported
 
@@ -289,6 +289,27 @@
 | `src/pharmacokinetics.rs` `test_two_compartment_params_serde_roundtrip` | `tests/pharmacokinetics.tcyr` `test_two_compartment_params_serde_roundtrip` |
 | `src/pharmacokinetics.rs` `test_two_compartment_state_serde_roundtrip` | `tests/pharmacokinetics.tcyr` `test_two_compartment_state_serde_roundtrip` |
 | `src/pharmacokinetics.rs` `test_two_compartment_step_elimination` | `tests/pharmacokinetics.tcyr` `test_two_compartment_step_elimination` |
+| `src/resistance.rs` `test_antibiotic_class_serde_roundtrip` | `tests/resistance.tcyr` `test_antibiotic_class_serde_roundtrip` |
+| `src/resistance.rs` `test_checkerboard_basic` | `tests/resistance.tcyr` `test_checkerboard_basic` |
+| `src/resistance.rs` `test_checkerboard_empty_error` | `tests/resistance.tcyr` `test_checkerboard_empty_error` |
+| `src/resistance.rs` `test_checkerboard_invalid_mic` | `tests/resistance.tcyr` `test_checkerboard_invalid_mic` |
+| `src/resistance.rs` `test_checkerboard_min_fic` | `tests/resistance.tcyr` `test_checkerboard_min_fic` |
+| `src/resistance.rs` `test_checkerboard_serde_roundtrip` | `tests/resistance.tcyr` `test_checkerboard_serde_roundtrip` |
+| `src/resistance.rs` `test_classify_interaction_boundaries` | `tests/resistance.tcyr` `test_classify_interaction_boundaries` |
+| `src/resistance.rs` `test_combination_kill_curve_both_above` | `tests/resistance.tcyr` `test_combination_kill_curve_both_above` |
+| `src/resistance.rs` `test_combination_kill_curve_both_below_mic` | `tests/resistance.tcyr` `test_combination_kill_curve_both_below_mic` |
+| `src/resistance.rs` `test_combination_kill_curve_one_above` | `tests/resistance.tcyr` `test_combination_kill_curve_one_above` |
+| `src/resistance.rs` `test_drug_interaction_serde_roundtrip` | `tests/resistance.tcyr` `test_drug_interaction_serde_roundtrip` |
+| `src/resistance.rs` `test_fic_index_additive` | `tests/resistance.tcyr` `test_fic_index_additive` |
+| `src/resistance.rs` `test_fic_index_antagonism` | `tests/resistance.tcyr` `test_fic_index_antagonism` |
+| `src/resistance.rs` `test_fic_index_invalid` | `tests/resistance.tcyr` `test_fic_index_invalid` |
+| `src/resistance.rs` `test_fic_index_synergy` | `tests/resistance.tcyr` `test_fic_index_synergy` |
+| `src/resistance.rs` `test_fic_interaction_combined` | `tests/resistance.tcyr` `test_fic_interaction_combined` |
+| `src/resistance.rs` `test_kill_curve_above_mic` | `tests/resistance.tcyr` `test_kill_curve_above_mic` |
+| `src/resistance.rs` `test_kill_curve_at_mic` | `tests/resistance.tcyr` `test_kill_curve_at_mic` |
+| `src/resistance.rs` `test_kill_curve_below_mic` | `tests/resistance.tcyr` `test_kill_curve_below_mic` |
+| `src/resistance.rs` `test_kill_curve_high_concentration` | `tests/resistance.tcyr` `test_kill_curve_high_concentration` |
+| `src/resistance.rs` `test_resistance_transfer_rate` | `tests/resistance.tcyr` `test_resistance_transfer_rate` |
 | `src/rng.rs` `test_ln_factorial_matches_direct_sum` | `tests/rng.tcyr` `test_ln_factorial_matches_direct_sum` |
 | `src/rng.rs` `test_matches_original_inline_generator` | `tests/rng.tcyr` `test_matches_original_inline_generator` |
 | `src/rng.rs` `test_poisson_large_lambda_not_capped` | `tests/rng.tcyr` `test_poisson_large_lambda_not_capped` |
@@ -315,12 +336,14 @@
 | `tests/integration.rs` `test_dna_to_protein_pipeline` | `tests/genetics.tcyr` `test_integration_dna_to_protein_pipeline` |
 | `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
 | `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
+| `tests/integration.rs` `test_fic_synergy` | `tests/resistance.tcyr` `test_integration_fic_synergy` |
 | `tests/integration.rs` `test_gc_content_50_percent` | `tests/genetics.tcyr` `test_integration_gc_content_50_percent` |
 | `tests/integration.rs` `test_glycolysis_2_atp` | `tests/metabolism.tcyr` `test_integration_glycolysis_2_atp` |
 | `tests/integration.rs` `test_hardy_weinberg_p06` | `tests/genetics.tcyr` `test_integration_hardy_weinberg_p06` |
 | `tests/integration.rs` `test_herd_immunity_60_percent` | `tests/epidemiology.tcyr` `test_integration_herd_immunity_60_percent` |
 | `tests/integration.rs` `test_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_integration_inhibition_reduces_rate` |
 | `tests/integration.rs` `test_iv_bolus_halves_at_half_life` | `tests/pharmacokinetics.tcyr` `test_integration_iv_bolus_halves_at_half_life` |
+| `tests/integration.rs` `test_kill_curve_above_mic` | `tests/resistance.tcyr` `test_integration_kill_curve_above_mic` |
 | `tests/integration.rs` `test_metabolic_network_steady_state` | `tests/metabolism.tcyr` `test_integration_metabolic_network_steady_state` |
 | `tests/integration.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_integration_michaelis_menten_at_km` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
@@ -336,6 +359,7 @@
 | `tests/validation.rs` `validate_covid_herd_immunity` | `tests/epidemiology.tcyr` `test_validate_covid_herd_immunity` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
 | `tests/validation.rs` `validate_ecoli_gc_range` | `tests/genetics.tcyr` `test_validate_ecoli_gc_range` |
+| `tests/validation.rs` `validate_fic_synergy_threshold` | `tests/resistance.tcyr` `test_validate_fic_synergy_threshold` |
 | `tests/validation.rs` `validate_gentamicin_pk` | `tests/pharmacokinetics.tcyr` `test_validate_gentamicin_pk` |
 | `tests/validation.rs` `validate_half_life_identity` | `tests/pharmacokinetics.tcyr` `test_validate_half_life_identity` |
 | `tests/validation.rs` `validate_kyte_doolittle_extremes` | `tests/genetics.tcyr` `test_validate_kyte_doolittle_extremes` |

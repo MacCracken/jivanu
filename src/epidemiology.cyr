@@ -117,11 +117,6 @@ struct JvnSirsParams {
     dt: f64;
 }
 
-# A word (an array of states, whose fields are consecutive f64) as a typed f64 pointer.
-fn _jvn_epi_f64p(p): *f64 {
-    return p;
-}
-
 # ── the right-hand sides RK4 integrates (moved from tests/parity_systems.cyr) ──
 
 # SIR (ctx: β, γ): dS = −β·S·I, dI = β·S·I − γ·I, dR = γ·I.
@@ -312,10 +307,10 @@ fn jvn_sir_trajectory_rk4(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: 
     y[2] = r0;
     var sf: f64 = _jvn_u64_to_f64(steps);
     var t_end: f64 = dt * sf;
-    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_epi_f64p(out),
+    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_f64p(out),
         cap);
     if (is_ok(t) == 0) { return Err(v); }
-    _jvn_epi_clamp(_jvn_epi_f64p(out), 3 * v);
+    _jvn_epi_clamp(_jvn_f64p(out), 3 * v);
     return Ok(v);
 }
 
@@ -423,9 +418,9 @@ fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps,
     var dt: f64 = params.dt;
     var t_end: f64 = dt * sf;
     var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, t_end, steps, &work,
-        _jvn_epi_f64p(out), cap);
+        _jvn_f64p(out), cap);
     if (is_ok(t) == 0) { return Err(v); }
-    _jvn_epi_clamp(_jvn_epi_f64p(out), 4 * v);
+    _jvn_epi_clamp(_jvn_f64p(out), 4 * v);
     return Ok(v);
 }
 

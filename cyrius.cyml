@@ -44,7 +44,8 @@ chemistry = ["kimiya"]
 # src/taxonomy.cyr). Since M3 part 1: lp.rs's simplex (src/lp.cyr, crate-private); since part 2a, metabolism.rs's
 # kinetics, enums and network (src/metabolism_data.cyr, src/metabolism.cyr). Since M4: genetics.rs's functions
 # (src/genetics.cyr, on the M0 data file). Since M5 part 1: epidemiology.rs's (src/epidemiology_data.cyr,
-# src/epidemiology.cyr); since part 2, pharmacokinetics.rs's (src/pharmacokinetics_data.cyr, src/pharmacokinetics.cyr).
+# src/epidemiology.cyr); since part 2, pharmacokinetics.rs's (src/pharmacokinetics_data.cyr, src/pharmacokinetics.cyr);
+# since part 3, resistance.rs's (src/resistance_data.cyr, src/resistance.cyr).
 [lib]
 modules = [
     "src/constants.cyr",
@@ -72,6 +73,8 @@ modules = [
     "src/epidemiology.cyr",
     "src/pharmacokinetics_data.cyr",
     "src/pharmacokinetics.cyr",
+    "src/resistance_data.cyr",
+    "src/resistance.cyr",
 ]
 
 # The additive chemistry bundle: [lib] in full, then src/bridge_kimiya.cyr (the four kimiya bridges, M7), for a
@@ -104,6 +107,8 @@ modules = [
     "src/epidemiology.cyr",
     "src/pharmacokinetics_data.cyr",
     "src/pharmacokinetics.cyr",
+    "src/resistance_data.cyr",
+    "src/resistance.cyr",
 ]
 
 [test]

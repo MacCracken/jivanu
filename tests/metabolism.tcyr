@@ -587,7 +587,7 @@ fn test_metabolic_network_serde_roundtrip() {
 
 # An n-vector of fresh f64s set from the first n of a..f.
 fn vec6(n, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64): *f64 {
-    var v: *f64 = _jvn_lp_f64p(alloc(6 * 8));
+    var v: *f64 = _jvn_f64p(alloc(6 * 8));
     v[0] = a;
     v[1] = b;
     v[2] = c;

@@ -101,6 +101,12 @@ CLASS.update({f"pharmacokinetics::{fn}": "B" for fn in ("half_life", "eliminatio
                                                          "two_compartment_step[hisab]")})
 CLASS.update({f"pharmacokinetics::{fn}": "C" for fn in ("iv_bolus_concentration", "oral_concentration", "oral_tmax",
                                                          "oral_cmax")})
+CLASS.update({f"resistance::{fn}": "C" for fn in ("kill_curve", "combination_kill_curve")})
+CLASS.update({f"resistance::{fn}": "B" for fn in ("resistance_transfer_rate", "fic_index", "fic_interaction",
+                                                   "checkerboard")})
+CLASS.update({"resistance::classify_interaction": "A", "enum AntibioticClass": "A", "enum DrugInteraction": "A"})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("AntibioticClass", "DrugInteraction", "CheckerboardResult")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -2628,6 +2634,169 @@ def check_pharmacokinetics(root, rows):
     return bad + _pk_orders(conv)
 
 
+# ── resistance (M5 part 3): resistance.rs a second time ──
+#
+# The closed forms with exact rationals (x_add …) and the decimal model's exp (cr_exp); every comparison — the kill
+# curve's `concentration <= mic`, the FIC classes' thresholds, the checkerboard's running minimum and its `> 0` — on
+# an IEEE ordering key of the bits (−0 equal to +0, ±inf at the ends), not Python's float compare. The checkerboard's
+# grid cell by cell in Rust's loop order, f64::MAX as its starting minimum; CheckerboardResult's JSON by check_json's
+# reader of the fields' Rust type text, DrugInteraction read as a unit enum; a ragged grid's note names ADR 005 row 16.
+
+_RS_F64_MAX = fbits(0x7FEFFFFFFFFFFFFF)
+
+
+def _rs_key(x):
+    """A non-NaN binary64's place in IEEE order: the magnitude bits, negated for a negative sign (−0 is 0, as +0)."""
+    b = tobits(x)
+    mag = b & ~SIGN & M64
+    return -mag if b >> 63 else mag
+
+
+def _rs_kill(c, mic, k):
+    _nonneg(c)
+    _pos(mic, k)
+    if _rs_key(c) <= _rs_key(mic):
+        return 1.0
+    excess = x_sub(x_div(c, mic), 1.0)
+    return cr_exp(x_mul(x_neg(k), excess))
+
+
+def _rs_classify(fic):
+    _pos(fic)
+    for limit, name in ((0.5, "Synergy"), (1.0, "Additive"), (4.0, "Indifferent")):
+        if _rs_key(fic) <= _rs_key(limit):
+            return name
+    return "Antagonism"
+
+
+def _rs_fic(a):
+    _pos(*a)
+    return x_add(x_div(a[0], a[1]), x_div(a[2], a[3]))
+
+
+def _rs_board(ca, cb, mic_a, mic_b):
+    """(grid, min_fic, interaction), or raises _Refused."""
+    _pos(mic_a, mic_b)
+    if not ca or not cb:
+        raise _Refused("ComputationError")
+    lo = _RS_F64_MAX
+    grid = []
+    for a in ca:
+        _nonneg(a)
+        row = []
+        for b in cb:
+            _nonneg(b)
+            fic = x_add(x_div(a, mic_a), x_div(b, mic_b))
+            if _rs_key(fic) < _rs_key(lo):
+                lo = fic
+            row.append(fic)
+        grid.append(row)
+    return grid, lo, (_rs_classify(lo) if _rs_key(lo) > 0 else "Synergy")
+
+
+def _rs_result_take(toks, i):
+    """A CheckerboardResult's value from golden tokens toks[i:] as check_json's printer takes it — ([rows of f64
+    bits], min_fic's bits, the variant's name) — and the index after it."""
+    grid, i = [], i + 1
+    for _ in range(int(toks[i - 1][2:])):
+        n = int(toks[i][2:])
+        grid.append([tok_f(x) for x in toks[i + 1:i + 1 + n]])
+        i += 1 + n
+    if not toks[i + 1].startswith("e:DrugInteraction."):
+        raise ValueError(toks[i + 1])
+    return (grid, tok_f(toks[i]), toks[i + 1].split(".", 1)[1]), i + 2
+
+
+def _rs_same(outs, want):
+    """Output tokens against expected tokens: f64s bit-identical or both NaN, the rest equal."""
+    return len(outs) == len(want) and all(
+        same_f(o, tok_f(w)) if w.startswith("f:") and o.startswith("f:") else o == w for o, w in zip(outs, want))
+
+
+def _rs_result_toks(res):
+    grid, lo, name = res
+    out = [f"v:{len(grid)}"]
+    for row in grid:
+        out += [f"v:{len(row)}"] + [f"f:{tobits(x):016x}" for x in row]
+    return out + [f"f:{tobits(lo):016x}", f"e:DrugInteraction.{name}"]
+
+
+def check_resistance(root, rows):
+    structs = module_structs(root, "resistance")
+    enums = module_enums(root, "resistance")
+    notes = _golden_notes(root, "resistance")
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        name = fn.split("::", 1)[1] if fn.startswith("resistance::") else None
+        try:
+            if fn.startswith("enum "):
+                ok = outs == ["s:" + enums[fn[5:]][tok_i(ins[0])]]
+            elif fn.startswith("serde_json::to_string<"):
+                ty = fn[len("serde_json::to_string<"):-1]
+                if ty in enums:
+                    v = ins[0].split(".", 1)[1]
+                    ok = v in enums[ty] and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+                else:
+                    val, end = _rs_result_take(ins, 0)
+                    ok = end == len(ins) and outs == ["s:" + g.pct_bytes(check_json.text_type(ty, structs, val, enums))]
+            elif fn.startswith("serde_json::from_slice<"):
+                ty = fn[len("serde_json::from_slice<"):-1]
+                doc = check_json.unpct(ins[0][2:])
+                if ty in enums:
+                    ok = outs == _unit_read(doc, enums[ty], ty)
+                else:
+                    serde = check_json.read_type(ty, structs, doc, False, enums)
+                    port = check_json.read_type(ty, structs, doc, True, enums)
+                    m = check_json.MARK.search(notes.get((fn, " ".join(ins)), ""))
+                    if port == serde:
+                        ok = outs == serde and m is None
+                    else:
+                        why = "ADR 005 row 16" if check_json.read_type(ty, structs, doc, "bayan", enums) == serde \
+                            else "ADR 007 reader limit"
+                        ok = outs == serde and m is not None and m.group(1) == why and m.group(2).split(" ") == port
+            elif name == "checkerboard":
+                na = int(ins[0][2:])
+                ca = [fbits(tok_f(x)) for x in ins[1:1 + na]]
+                nb = int(ins[1 + na][2:])
+                cb = [fbits(tok_f(x)) for x in ins[2 + na:2 + na + nb]]
+                mic_a, mic_b = (fbits(tok_f(x)) for x in ins[2 + na + nb:])
+                ok = _rs_same(outs, _rs_result_toks(_rs_board(ca, cb, mic_a, mic_b)))
+            else:
+                a = [fbits(tok_f(x)) for x in ins]
+                if name == "kill_curve":
+                    want = [_rs_kill(*a)]
+                elif name == "combination_kill_curve":
+                    want = [x_mul(_rs_kill(*a[:3]), _rs_kill(*a[3:]))]
+                elif name == "resistance_transfer_rate":
+                    _nonneg(*a)
+                    want = [x_mul(x_mul(a[0], a[1]), a[2])]
+                elif name == "fic_index":
+                    want = [_rs_fic(a)]
+                elif name == "classify_interaction":
+                    want = ["e:DrugInteraction." + _rs_classify(a[0])]
+                elif name == "fic_interaction":
+                    fic = _rs_fic(a)
+                    want = [fic, "e:DrugInteraction." + _rs_classify(fic)]
+                else:
+                    raise KeyError(fn)
+                ok = len(outs) == len(want) and all(
+                    o == w if isinstance(w, str) else same_f(o, w) for o, w in zip(outs, want))
+        except _Refused as e:
+            ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED resistance: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    d = cyr_items(root / "src" / "resistance_data.cyr")
+    for enum, prefix in (("AntibioticClass", "JVN_ANTIBIOTIC_CLASS"), ("DrugInteraction", "JVN_DRUG_INTERACTION")):
+        bad += check_enum_data(d, "resistance_data.cyr", prefix, enums[enum])
+    names = bytes(int(b) for b in d.get("_JVN_CHECKERBOARD_RESULT_FIELDS", [])).split(b"\0")[:-1]
+    if [n.decode() for n in names] != [f for f, _ in structs["CheckerboardResult"]]:
+        bad += 1
+        print("  resistance_data.cyr: _JVN_CHECKERBOARD_RESULT_FIELDS")
+    return bad
+
+
 def check_metabolism(root, rows):
     fx = _FluxExact()
     structs = metabolism_structs(root)
@@ -2771,6 +2940,8 @@ def main(argv):
             bad += check_epidemiology(root, rows)
         if name == "pharmacokinetics":
             bad += check_pharmacokinetics(root, rows)
+        if name == "resistance":
+            bad += check_resistance(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

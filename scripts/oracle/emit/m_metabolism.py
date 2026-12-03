@@ -624,14 +624,16 @@ def json_rows(m):
     struct_reads(m, "MetabolicNetwork", nk, docs)
 
 
-def struct_reads(m, name, kind, docs):
+def struct_reads(m, name, kind, docs, row="ADR 005 row 14"):
+    """Each document read as `kind`: serde's tokens, and where the port reads otherwise its tokens in the note under
+    the ADR that decides it (bayan's limit, or `row`: the port's representation; resistance passes its own row)."""
     for doc in docs:
         raw = doc.encode("utf-8")
         want = J.read_kind(kind, raw)
         port = J.read_kind(kind, raw, port=True)
         extra = None
         if port != want:
-            tag = "ADR 007 reader limit" if J.read_kind(kind, raw, port="bayan") != want else "ADR 005 row 14"
+            tag = "ADR 007 reader limit" if J.read_kind(kind, raw, port="bayan") != want else row
             extra = f"{tag}: the port reads " + " ".join(port)
         brief = None if len(raw) <= 120 else f"<{len(raw)}-byte document>"
         m.row(f"serde_json::from_slice<{name}>", "A", [g.sb(raw)], [g.Tok(t, t) for t in want], extra, brief)

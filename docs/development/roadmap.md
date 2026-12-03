@@ -16,7 +16,7 @@ with no Rust in the tooling (ADR 004).
 | M2 | Growth, biofilm, taxonomy | done 2026-12-02 |
 | M3 | Metabolism and the simplex (FBA/FVA) | done 2026-12-02 (parts 1, 2a, 2b) |
 | M4 | Genetics | done 2026-12-02 |
-| M5 | Epidemiology, pharmacokinetics, resistance | parts 1–2 done 2026-12-02 (epidemiology, pharmacokinetics); next: part 3 (resistance) |
+| M5 | Epidemiology, pharmacokinetics, resistance | parts 1–3 done 2026-12-02 (epidemiology, pharmacokinetics, resistance); open: ADR 006's closed-form accuracy row (proposed part 4) |
 | M6 | Stochastic simulation | |
 | M7 | Bridges, with `[lib.kimiya]` | |
 | M8 | Release 2.0.0: ledger, surface parity, benchmark record, example, migration guide | |

@@ -88,3 +88,9 @@ fn _jvn_sum(p, n): f64 {
     }
     return s;
 }
+
+# A word as a typed f64 pointer: an allocation, or an array of structs whose fields are consecutive f64 (extracted at
+# its third user, resistance, from lp.cyr's and epidemiology.cyr's copies).
+fn _jvn_f64p(p): *f64 {
+    return p;
+}

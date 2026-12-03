@@ -24,7 +24,7 @@ work.mkdir(parents=True, exist_ok=True)
 
 GENERATED = ["src/constants.cyr", "src/genetics_data.cyr", "src/growth_data.cyr", "src/biofilm_data.cyr",
              "src/taxonomy_data.cyr", "src/metabolism_data.cyr", "src/epidemiology_data.cyr",
-             "src/pharmacokinetics_data.cyr"]
+             "src/pharmacokinetics_data.cyr", "src/resistance_data.cyr"]
 WIDTH = {"u8": 0xFF, "u16": 0xFFFF, "f64": None, "i64": None}
 M64 = (1 << 64) - 1
 

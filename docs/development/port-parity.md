@@ -487,3 +487,23 @@ CLAUDE.md's f64 rules stand as written.
 - **Tests:** all 29 of pharmacokinetics.rs's tests (the step's on both twins), integration.rs's 2, validation.rs's
   2, and the contracts; 44 assertions. The ledger: 314 of 393; pharmacokinetics PORTED, surface parity 16 of 16.
   The fuzz harness reads the two structs.
+
+### 8c. Part 3: resistance (2026-12-02)
+
+- `src/resistance.cyr`: the kill curve and the Bliss combination kill curve, the resistance transfer rate, the FIC
+  index, its EUCAST/CLSI classes and fic_interaction (the class as `Ok` with the index in `out[0]`), the checkerboard
+  (each series as pointer and count, the grid row-major in a caller buffer that `JvnCheckerboardResult` points at),
+  AntibioticClass's, DrugInteraction's and CheckerboardResult's codecs; `src/resistance_data.cyr` generated. ADR 005
+  row 16 records the shapes and the reader's refusal of a ragged grid. The word-to-`*f64` cast lp.cyr and
+  epidemiology.cyr each had is now one `_jvn_f64p` in `src/f64.cyr` (its third user), every row unchanged.
+- **Golden rows:** `resistance.tsv`, 2,019 (C 585, B 976, A 458): the closed forms over seeded points, every special
+  value and both sides of each switch; 168 checkerboards; the enums and the JSON, 5 ragged-grid reader rows under row
+  16 and 4 under ADR 007's reader limits.
+- **Model 2:** exact rationals and the decimal exp, every comparison on an IEEE ordering key, the JSON by
+  `check_json.py` (which now reads a unit-enum field by its Rust type text); 13 of 13 planted mutations caught.
+  **Replay: every row on the first run**, at 0 ulp.
+- **Accuracy:** resistance.rs has no ODE; its closed forms join ADR 006's closed-form row, still to be measured
+  (§5.1: growth laws, Monod, MM, Bateman, IV, Tmax, Hill, kill curves).
+- **Tests:** all 21 of resistance.rs's tests, integration.rs's 2, validation.rs's 1, and the contracts; 50
+  assertions. The ledger: 338 of 393; resistance PORTED, surface parity 26 of 26. The fuzz harness reads the two
+  enums and CheckerboardResult.

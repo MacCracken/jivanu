@@ -16,7 +16,8 @@ Independent of model_json.py (the emitter's model): nothing here calls `repr`, `
   names). A golden row's note names the port's tokens, and which ADR, exactly where that view differs.
 - Nested types (M3, metabolism's Reaction and MetabolicNetwork): read by their Rust type text (`Vec<(String, f64)>`),
   parsed here, with a struct's fields from the caller's reading of the source; the port reads a `Vec<Vec<f64>>` only
-  when its rows have one length (ADR 005 row 14: one row-major buffer).
+  when its rows have one length (ADR 005 row 14: one row-major buffer; row 16 for resistance's CheckerboardResult,
+  whose `DrugInteraction` field is read as a unit enum from the caller's `enums`).
 """
 import math
 import re
@@ -24,7 +25,7 @@ import struct
 from fractions import Fraction
 
 M64 = (1 << 64) - 1
-MARK = re.compile(r"\[(ADR 007 reader limit|ADR 005 row 11|ADR 005 row 14): the port reads ([^\]]*)\]")
+MARK = re.compile(r"\[(ADR 007 reader limit|ADR 005 row 11|ADR 005 row 14|ADR 005 row 16): the port reads ([^\]]*)\]")
 OWN = {"BufferTooSmall", "OutOfMemory", "Deserialize"}   # ADR 005 row 11: the port's own codes, read by the port only
 
 
@@ -469,19 +470,28 @@ def split_top(text):
     return parts + [cur.strip()] if cur.strip() else parts
 
 
-def rd_type(ty, structs, v, port):
+def rd_type(ty, structs, v, port, enums=None):
     """Value node v read as Rust type `ty` (text) by serde's derive rules: its tokens, or raises Bad. `structs` maps a
-    struct's name to its [(field, type text)]. With `port` True a Vec<Vec<f64>> of rows of different lengths refuses
-    (ADR 005 row 14); "bayan" applies bayan's limits only."""
+    struct's name to its [(field, type text)], `enums` a unit enum's name to its variants (M5 part 3: resistance's
+    CheckerboardResult holds a DrugInteraction). With `port` True a Vec<Vec<f64>> of rows of different lengths refuses
+    (ADR 005 rows 14 and 16: the port's matrix is one row-major buffer); "bayan" applies bayan's limits only."""
     ty = ty.strip()
     if ty in ("f64", "u64", "i64", "bool", "String"):
         return rd(ty, v, port)
+    if enums and ty in enums:
+        if isinstance(v, Obj):
+            if len(v.members) != 1 or v.members[0][1] is not None:
+                raise Bad("not a unit variant")
+            v = v.members[0][0]
+        if not isinstance(v, Str) or not v.valid or v.raw.decode("utf-8") not in enums[ty]:
+            raise Bad("unknown variant")
+        return [f"e:{ty}.{v.raw.decode('utf-8')}"]
     if ty.startswith("Vec<") and ty.endswith(">"):
         if not isinstance(v, list):
             raise Bad("not a sequence")
         out = [f"v:{len(v)}"]
         for x in v:
-            out += rd_type(ty[4:-1], structs, x, port)
+            out += rd_type(ty[4:-1], structs, x, port, enums)
         if port is True and ty[4:-1].strip() == "Vec<f64>" and len(set(map(len, v))) > 1:
             raise Bad("ragged: the port's matrix is one row-major buffer")
         return out
@@ -491,7 +501,7 @@ def rd_type(ty, structs, v, port):
             raise Bad("a tuple is a sequence of its length")
         out = []
         for p, x in zip(parts, v):
-            out += rd_type(p, structs, x, port)
+            out += rd_type(p, structs, x, port, enums)
         return out
     fields = structs[ty]
     if isinstance(v, Obj):
@@ -514,26 +524,29 @@ def rd_type(ty, structs, v, port):
         raise Bad("not a struct")
     out = []
     for (_, fty), x in zip(fields, vals):
-        out += rd_type(fty, structs, x, port)
+        out += rd_type(fty, structs, x, port, enums)
     return out
 
 
-def read_type(ty, structs, doc, port):
+def read_type(ty, structs, doc, port, enums=None):
     try:
         p = Parser(doc)
         v = p.document()
         if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
                                        for n in p.ints)):
             return ["E:Deserialize"]
-        return rd_type(ty, structs, v, port)
+        return rd_type(ty, structs, v, port, enums)
     except Bad:
         return ["E:Deserialize"]
 
 
-def text_type(ty, structs, x):
+def text_type(ty, structs, x, enums=None):
     """serde_json's text of value x of Rust type `ty`: an f64 given as its bits, a String as its UTF-8 bytes, a bool
-    as 0/1, a Vec or tuple as a list, a struct as the list of its fields' values."""
+    as 0/1, a unit enum (in `enums`) as its variant's name, a Vec or tuple as a list, a struct as the list of its
+    fields' values."""
     ty = ty.strip()
+    if enums and ty in enums:
+        return text_str(x.encode())
     if ty == "f64":
         return text_f64(x).encode()
     if ty == "bool":
@@ -541,10 +554,10 @@ def text_type(ty, structs, x):
     if ty == "String":
         return text_str(x)
     if ty.startswith("Vec<") and ty.endswith(">"):
-        return b"[" + b",".join(text_type(ty[4:-1], structs, e) for e in x) + b"]"
+        return b"[" + b",".join(text_type(ty[4:-1], structs, e, enums) for e in x) + b"]"
     if ty.startswith("(") and ty.endswith(")"):
-        return b"[" + b",".join(text_type(p, structs, e) for p, e in zip(split_top(ty[1:-1]), x)) + b"]"
-    return b"{" + b",".join(text_str(f.encode()) + b":" + text_type(fty, structs, e)
+        return b"[" + b",".join(text_type(p, structs, e, enums) for p, e in zip(split_top(ty[1:-1]), x)) + b"]"
+    return b"{" + b",".join(text_str(f.encode()) + b":" + text_type(fty, structs, e, enums)
                             for (f, fty), e in zip(structs[ty], x)) + b"}"
 
 

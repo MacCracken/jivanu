@@ -1,0 +1,418 @@
+# resistance.tcyr — resistance.rs's tests, ported (M5 part 3; scripts/rust_test_ledger.py tracks each).
+#
+# All 21 of resistance.rs's tests, integration.rs's 2 and validation.rs's 1 resistance tests, with the same inputs and
+# tolerances. Then the port's contracts (ADR 005 rows 12, 13 and 16: fic_interaction's index in out[0], the
+# checkerboard's series as pointer and count and its grid in a caller buffer, the enums' out-of-range values, the
+# ragged-grid reader).
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/resistance_data.cyr"
+include "src/resistance.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# 1 if Result (t, v) is Err(JVN_ERR_COMPUTATION_ERROR).
+fn refused(t, v): i64 {
+    return is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR;
+}
+
+# The four f64s a, b, c, d into the array at p.
+fn put4(p: *f64, a: f64, b: f64, c: f64, d: f64) {
+    p[0] = a;
+    p[1] = b;
+    p[2] = c;
+    p[3] = d;
+}
+
+# ── resistance.rs ──
+
+# rust src/resistance.rs: test_kill_curve_below_mic
+fn test_kill_curve_below_mic() {
+    test_group("resistance: no killing below the MIC");
+    var t, v = jvn_kill_curve(0.5, 1.0, 2.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "survival 1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_kill_curve_at_mic
+fn test_kill_curve_at_mic() {
+    test_group("resistance: no killing at the MIC");
+    var t, v = jvn_kill_curve(1.0, 1.0, 2.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "survival 1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_kill_curve_above_mic
+fn test_kill_curve_above_mic() {
+    test_group("resistance: killing above the MIC");
+    var t, v = jvn_kill_curve(2.0, 1.0, 2.0);
+    var s: f64 = okf(t, v);
+    assert(s < 1.0 && s > 0.0, "0 < survival < 1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_kill_curve_high_concentration
+fn test_kill_curve_high_concentration() {
+    test_group("resistance: ten times the MIC kills nearly all");
+    var t, v = jvn_kill_curve(10.0, 1.0, 1.0);
+    var s: f64 = okf(t, v);
+    assert(s < 0.001, "survival below 0.001");
+    return 0;
+}
+
+# rust src/resistance.rs: test_resistance_transfer_rate
+fn test_resistance_transfer_rate() {
+    test_group("resistance: the transfer rate is the product");
+    var t, v = jvn_resistance_transfer_rate(0.1, 0.5, 0.01);
+    assert_eq(ok_near(t, v, 0.0005, 0.0000000001), 1, "0.0005");
+    return 0;
+}
+
+# rust src/resistance.rs: test_antibiotic_class_serde_roundtrip
+fn test_antibiotic_class_serde_roundtrip() {
+    test_group("resistance: AntibioticClass through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_antibiotic_class_to_json(sb, JVN_ANTIBIOTIC_CLASS_BETA_LACTAM);
+    var tr, vr = jvn_antibiotic_class_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && vr == JVN_ANTIBIOTIC_CLASS_BETA_LACTAM, "BetaLactam");
+    return 0;
+}
+
+# rust src/resistance.rs: test_fic_index_synergy
+fn test_fic_index_synergy() {
+    test_group("resistance: FIC 0.25 + 0.25 = 0.5");
+    var t, v = jvn_fic_index(0.25, 1.0, 0.25, 1.0);
+    assert_eq(ok_near(t, v, 0.5, 0.0000000001), 1, "0.5");
+    return 0;
+}
+
+# rust src/resistance.rs: test_fic_index_additive
+fn test_fic_index_additive() {
+    test_group("resistance: FIC 0.5 + 0.5 = 1");
+    var t, v = jvn_fic_index(0.5, 1.0, 0.5, 1.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_fic_index_antagonism
+fn test_fic_index_antagonism() {
+    test_group("resistance: FIC 4 + 2 = 6");
+    var t, v = jvn_fic_index(4.0, 1.0, 2.0, 1.0);
+    assert_eq(ok_near(t, v, 6.0, 0.0000000001), 1, "6");
+    return 0;
+}
+
+# rust src/resistance.rs: test_fic_index_invalid
+fn test_fic_index_invalid() {
+    test_group("resistance: FIC refuses a zero MIC");
+    var t1, v1 = jvn_fic_index(0.0, 1.0, 0.5, 1.0);
+    var t2, v2 = jvn_fic_index(0.5, 0.0, 0.5, 1.0);
+    assert(refused(t1, v1) == 1 && refused(t2, v2) == 1, "both refused");
+    return 0;
+}
+
+# rust src/resistance.rs: test_classify_interaction_boundaries
+fn test_classify_interaction_boundaries() {
+    test_group("resistance: the FIC classes at their boundaries");
+    var t1, v1 = jvn_classify_interaction(0.25);
+    var t2, v2 = jvn_classify_interaction(0.5);
+    var t3, v3 = jvn_classify_interaction(0.75);
+    var t4, v4 = jvn_classify_interaction(1.0);
+    var t5, v5 = jvn_classify_interaction(2.0);
+    var t6, v6 = jvn_classify_interaction(4.0);
+    var t7, v7 = jvn_classify_interaction(4.1);
+    assert(is_ok(t1) == 1 && v1 == JVN_DRUG_INTERACTION_SYNERGY, "0.25 synergy");
+    assert(is_ok(t2) == 1 && v2 == JVN_DRUG_INTERACTION_SYNERGY, "0.5 synergy");
+    assert(is_ok(t3) == 1 && v3 == JVN_DRUG_INTERACTION_ADDITIVE, "0.75 additive");
+    assert(is_ok(t4) == 1 && v4 == JVN_DRUG_INTERACTION_ADDITIVE, "1 additive");
+    assert(is_ok(t5) == 1 && v5 == JVN_DRUG_INTERACTION_INDIFFERENT, "2 indifferent");
+    assert(is_ok(t6) == 1 && v6 == JVN_DRUG_INTERACTION_INDIFFERENT, "4 indifferent");
+    assert(is_ok(t7) == 1 && v7 == JVN_DRUG_INTERACTION_ANTAGONISM, "4.1 antagonism");
+    return 0;
+}
+
+# rust src/resistance.rs: test_fic_interaction_combined
+fn test_fic_interaction_combined() {
+    test_group("resistance: the FIC and its class in one call");
+    var fic: f64[1];
+    var t, v = jvn_fic_interaction(0.125, 1.0, 0.125, 1.0, &fic);
+    assert(is_ok(t) == 1 && near(fic[0], 0.25, 0.0000000001) == 1 && v == JVN_DRUG_INTERACTION_SYNERGY, "0.25 synergy");
+    return 0;
+}
+
+# rust src/resistance.rs: test_drug_interaction_serde_roundtrip
+fn test_drug_interaction_serde_roundtrip() {
+    test_group("resistance: DrugInteraction through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_drug_interaction_to_json(sb, JVN_DRUG_INTERACTION_SYNERGY);
+    var tr, vr = jvn_drug_interaction_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && vr == JVN_DRUG_INTERACTION_SYNERGY, "Synergy");
+    return 0;
+}
+
+# rust src/resistance.rs: test_combination_kill_curve_both_below_mic
+fn test_combination_kill_curve_both_below_mic() {
+    test_group("resistance: both drugs below their MICs");
+    var t, v = jvn_combination_kill_curve(0.5, 1.0, 2.0, 0.5, 1.0, 2.0);
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1 × 1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_combination_kill_curve_one_above
+fn test_combination_kill_curve_one_above() {
+    test_group("resistance: one drug above its MIC");
+    var tc, vc = jvn_combination_kill_curve(2.0, 1.0, 2.0, 0.5, 1.0, 2.0);
+    var ta, va = jvn_kill_curve(2.0, 1.0, 2.0);
+    var sa: f64 = okf(ta, va);
+    assert_eq(ok_near(tc, vc, sa, 0.0000000001), 1, "survival A × 1");
+    return 0;
+}
+
+# rust src/resistance.rs: test_combination_kill_curve_both_above
+fn test_combination_kill_curve_both_above() {
+    test_group("resistance: both drugs above their MICs");
+    var ta, va = jvn_kill_curve(2.0, 1.0, 1.0);
+    var tb, vb = jvn_kill_curve(2.0, 1.0, 1.0);
+    var tc, vc = jvn_combination_kill_curve(2.0, 1.0, 1.0, 2.0, 1.0, 1.0);
+    var sa: f64 = okf(ta, va);
+    var sb: f64 = okf(tb, vb);
+    var sc: f64 = okf(tc, vc);
+    var ab: f64 = sa * sb;
+    assert(sc < sa && near(sc, ab, 0.0000000001) == 1, "below either, the product");
+    return 0;
+}
+
+# rust src/resistance.rs: test_checkerboard_basic
+fn test_checkerboard_basic() {
+    test_group("resistance: a 4 × 4 checkerboard");
+    var ca: f64[4];
+    var cb: f64[4];
+    put4(&ca, 0.0, 0.25, 0.5, 1.0);
+    put4(&cb, 0.0, 0.25, 0.5, 1.0);
+    var grid: f64[16];
+    var r: JvnCheckerboardResult;
+    var t, v = jvn_checkerboard(&ca, 4, &cb, 4, 1.0, 1.0, &r, &grid, 16);
+    assert(is_ok(t) == 1 && v == 16 && r.fic_rows == 4 && r.fic_cols == 4, "4 × 4");
+    assert_eq(near(r.fic_grid[0], 0.0, 0.0000000001), 1, "corner 0");
+    assert_eq(near(r.fic_grid[15], 2.0, 0.0000000001), 1, "(1, 1) is 2");
+    assert_eq(near(r.fic_grid[5], 0.5, 0.0000000001), 1, "(0.25, 0.25) is 0.5");
+    return 0;
+}
+
+# rust src/resistance.rs: test_checkerboard_min_fic
+fn test_checkerboard_min_fic() {
+    test_group("resistance: the checkerboard's smallest FIC");
+    var ca: f64[3];
+    ca[0] = 0.125;
+    ca[1] = 0.25;
+    ca[2] = 0.5;
+    var grid: f64[9];
+    var r: JvnCheckerboardResult;
+    var t, v = jvn_checkerboard(&ca, 3, &ca, 3, 1.0, 1.0, &r, &grid, 9);
+    assert(is_ok(t) == 1 && near(r.min_fic, 0.25, 0.0000000001) == 1, "min 0.25");
+    assert_eq(r.interaction, JVN_DRUG_INTERACTION_SYNERGY, "synergy");
+    return 0;
+}
+
+# rust src/resistance.rs: test_checkerboard_empty_error
+fn test_checkerboard_empty_error() {
+    test_group("resistance: the checkerboard refuses an empty series");
+    var c: f64[1];
+    c[0] = 0.5;
+    var grid: f64[1];
+    var r: JvnCheckerboardResult;
+    var t1, v1 = jvn_checkerboard(&c, 0, &c, 1, 1.0, 1.0, &r, &grid, 1);
+    var t2, v2 = jvn_checkerboard(&c, 1, &c, 0, 1.0, 1.0, &r, &grid, 1);
+    assert(refused(t1, v1) == 1 && refused(t2, v2) == 1, "both refused");
+    return 0;
+}
+
+# rust src/resistance.rs: test_checkerboard_invalid_mic
+fn test_checkerboard_invalid_mic() {
+    test_group("resistance: the checkerboard refuses a zero MIC");
+    var c: f64[1];
+    c[0] = 0.5;
+    var grid: f64[1];
+    var r: JvnCheckerboardResult;
+    var t, v = jvn_checkerboard(&c, 1, &c, 1, 0.0, 1.0, &r, &grid, 1);
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/resistance.rs: test_checkerboard_serde_roundtrip
+fn test_checkerboard_serde_roundtrip() {
+    test_group("resistance: CheckerboardResult through JSON");
+    var c: f64[2];
+    c[0] = 0.25;
+    c[1] = 0.5;
+    var grid: f64[4];
+    var r: JvnCheckerboardResult;
+    var t, v = jvn_checkerboard(&c, 2, &c, 2, 1.0, 1.0, &r, &grid, 4);
+    var sb = str_builder_new();
+    var tw, vw = jvn_checkerboard_result_to_json(sb, &r);
+    var back: JvnCheckerboardResult;
+    var tr, vr = jvn_checkerboard_result_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(t) == 1 && is_ok(tw) == 1 && is_ok(tr) == 1, "written and read");
+    assert(near(r.min_fic, back.min_fic, 0.0000000001) == 1 && r.interaction == back.interaction, "round trip");
+    return 0;
+}
+
+# ── integration.rs ──
+
+# rust tests/integration.rs: test_fic_synergy
+fn test_integration_fic_synergy() {
+    test_group("integration: an eightfold MIC drop is synergy");
+    var fic: f64[1];
+    var t, v = jvn_fic_interaction(0.125, 1.0, 0.125, 1.0, &fic);
+    var x: f64 = fic[0];
+    assert(is_ok(t) == 1 && x <= 0.5 && v == JVN_DRUG_INTERACTION_SYNERGY, "FIC ≤ 0.5, synergy");
+    return 0;
+}
+
+# rust tests/integration.rs: test_kill_curve_above_mic
+fn test_integration_kill_curve_above_mic() {
+    test_group("integration: killing above the MIC");
+    var t, v = jvn_kill_curve(2.0, 1.0, 2.0);
+    var s: f64 = okf(t, v);
+    assert(s < 1.0 && s > 0.0, "0 < survival < 1");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_fic_synergy_threshold
+fn test_validate_fic_synergy_threshold() {
+    test_group("validation: synergy is FIC ≤ 0.5 (Odds 2003)");
+    var t1, v1 = jvn_classify_interaction(0.5);
+    var t2, v2 = jvn_classify_interaction(0.51);
+    assert(is_ok(t1) == 1 && v1 == JVN_DRUG_INTERACTION_SYNERGY, "0.5 synergy");
+    assert(is_ok(t2) == 1 && v2 == JVN_DRUG_INTERACTION_ADDITIVE, "0.51 additive");
+    return 0;
+}
+
+# ── the port's contracts ──
+
+# fic_interaction's out on a refusal; the checkerboard's buffer, its row-major grid and its refusals; the enums'
+# out-of-range values; the ragged-grid reader and the map form.
+fn test_port_contracts() {
+    test_group("port: fic_interaction leaves out untouched on a refusal");
+    var fic: f64[1];
+    fic[0] = 7.0;
+    var t1, v1 = jvn_fic_interaction(0.0, 1.0, 0.5, 1.0, &fic);
+    var kept: f64 = fic[0];
+    assert(refused(t1, v1) == 1 && kept == 7.0, "refused, out kept");
+
+    test_group("port: the checkerboard's buffer and refusals");
+    var ca: f64[3];
+    ca[0] = 0.0;
+    ca[1] = 0.5;
+    ca[2] = 1.0;
+    var cb: f64[2];
+    cb[0] = 0.25;
+    cb[1] = 1.0;
+    var grid: f64[6];
+    var r: JvnCheckerboardResult;
+    var t2, v2 = jvn_checkerboard(&ca, 3, &cb, 2, 1.0, 2.0, &r, &grid, 5);
+    assert(is_err_result(t2) == 1 && v2 == JVN_ERR_BUFFER_TOO_SMALL, "cap 5 < 6 wells");
+    var t3, v3 = jvn_checkerboard(&ca, 3, &cb, 2, 1.0, 2.0, &r, &grid, 6);
+    assert(is_ok(t3) == 1 && v3 == 6 && r.fic_grid == &grid && r.fic_rows == 3 && r.fic_cols == 2, "6 wells");
+    assert(r.fic_grid[1] == 0.5 && r.fic_grid[4] == 1.125 && r.min_fic == 0.125, "row-major, i·cols + j");
+    cb[1] = -1.0;
+    var t4, v4 = jvn_checkerboard(&ca, 3, &cb, 2, 1.0, 2.0, &r, &grid, 1);
+    assert_eq(refused(t4, v4), 1, "a negative well refused before the buffer is checked");
+    var t5, v5 = jvn_checkerboard(&ca, 0 - 1, &cb, 2, 1.0, 2.0, &r, &grid, 6);
+    assert_eq(refused(t5, v5), 1, "a negative count is an empty series");
+    var zero: f64[1];
+    zero[0] = 0.0;
+    var t6, v6 = jvn_checkerboard(&zero, 1, &zero, 1, 1.0, 1.0, &r, &grid, 1);
+    assert(is_ok(t6) == 1 && r.min_fic == 0.0 && r.interaction == JVN_DRUG_INTERACTION_SYNERGY, "min 0: synergy");
+
+    test_group("port: enum values that are no variant (ADR 005 row 13)");
+    var sb = str_builder_new();
+    var t7, v7 = jvn_drug_interaction_to_json(sb, JVN_DRUG_INTERACTION_COUNT);
+    var t8, v8 = jvn_antibiotic_class_to_json(sb, 0 - 1);
+    assert(refused(t7, v7) == 1 && refused(t8, v8) == 1 && load64(sb + 8) == 0, "refused, nothing written");
+    assert(jvn_antibiotic_class_name(JVN_ANTIBIOTIC_CLASS_COUNT) == 0, "no name");
+    r.interaction = 9;
+    var t9, v9 = jvn_checkerboard_result_to_json(sb, &r);
+    assert(refused(t9, v9) == 1 && load64(sb + 8) == 0, "a result with no class is refused");
+
+    test_group("port: a ragged fic_grid is refused (ADR 005 row 16)");
+    var doc = "{\"fic_grid\":[[1.0],[1.0,2.0]],\"min_fic\":1.0,\"interaction\":\"Additive\"}";
+    var back: JvnCheckerboardResult;
+    var ta, va = jvn_checkerboard_result_from_json(doc, strlen(doc), &back);
+    assert(is_err_result(ta) == 1 && va == JVN_ERR_DESERIALIZE, "ragged refused");
+    var doc2 = "[[[],[]],-0.0,{\"Indifferent\":null}]";
+    var tb, vb = jvn_checkerboard_result_from_json(doc2, strlen(doc2), &back);
+    assert(is_ok(tb) == 1 && back.fic_rows == 2 && back.fic_cols == 0, "two empty rows");
+    assert(back.interaction == JVN_DRUG_INTERACTION_INDIFFERENT, "the map form");
+    var sb2 = str_builder_new();
+    var tc, vc = jvn_checkerboard_result_to_json(sb2, &back);
+    var want = "{\"fic_grid\":[[],[]],\"min_fic\":-0.0,\"interaction\":\"Indifferent\"}";
+    assert(is_ok(tc) == 1 && load64(sb2 + 8) == strlen(want) && memeq(load64(sb2), want, strlen(want)) == 1,
+        "written back as serde_json writes it");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_kill_curve_below_mic();
+    test_kill_curve_at_mic();
+    test_kill_curve_above_mic();
+    test_kill_curve_high_concentration();
+    test_resistance_transfer_rate();
+    test_antibiotic_class_serde_roundtrip();
+    test_fic_index_synergy();
+    test_fic_index_additive();
+    test_fic_index_antagonism();
+    test_fic_index_invalid();
+    test_classify_interaction_boundaries();
+    test_fic_interaction_combined();
+    test_drug_interaction_serde_roundtrip();
+    test_combination_kill_curve_both_below_mic();
+    test_combination_kill_curve_one_above();
+    test_combination_kill_curve_both_above();
+    test_checkerboard_basic();
+    test_checkerboard_min_fic();
+    test_checkerboard_empty_error();
+    test_checkerboard_invalid_mic();
+    test_checkerboard_serde_roundtrip();
+    test_integration_fic_synergy();
+    test_integration_kill_curve_above_mic();
+    test_validate_fic_synergy_threshold();
+    test_port_contracts();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

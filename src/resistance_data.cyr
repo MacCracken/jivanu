@@ -1,0 +1,76 @@
+# jivanu — resistance data: resistance.rs's enums with their serde names, its struct's field names
+#
+# GENERATED from jivanu 1.1.0's source (rust-old/src/resistance.rs, the functional spec, read as text) by
+# scripts/oracle/gen.py (emit/m_resistance.py). Do not edit. Checked by validate.py (every name against the
+# source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/resistance.tsv).
+#
+# Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<VARIANT> in declaration order,
+# explicit and append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT, and the serde variant names as
+# a NUL-terminated blob with u16 offsets (for the JSON codecs).
+
+# resistance::AntibioticClass: 6 variants.
+enum JvnAntibioticClass {
+    JVN_ANTIBIOTIC_CLASS_BETA_LACTAM = 0;
+    JVN_ANTIBIOTIC_CLASS_AMINOGLYCOSIDE = 1;
+    JVN_ANTIBIOTIC_CLASS_FLUOROQUINOLONE = 2;
+    JVN_ANTIBIOTIC_CLASS_MACROLIDE = 3;
+    JVN_ANTIBIOTIC_CLASS_TETRACYCLINE = 4;
+    JVN_ANTIBIOTIC_CLASS_GLYCOPEPTIDE = 5;
+}
+
+const JVN_ANTIBIOTIC_CLASS_COUNT = 6;
+
+# AntibioticClass's serde variant names:
+# the offset of each row's C string in _JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES.
+var _JVN_ANTIBIOTIC_CLASS_VARIANT_OFF: u16[6] = {
+    0,  # BetaLactam
+    11,  # Aminoglycoside
+    26,  # Fluoroquinolone
+    42,  # Macrolide
+    52,  # Tetracycline
+    65,  # Glycopeptide
+};
+
+# AntibioticClass's serde variant names: each row's C string, NUL-terminated.
+var _JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES: u8[78] = {
+    66, 101, 116, 97, 76, 97, 99, 116, 97, 109, 0,  # BetaLactam
+    65, 109, 105, 110, 111, 103, 108, 121, 99, 111, 115, 105, 100, 101, 0,  # Aminoglycoside
+    70, 108, 117, 111, 114, 111, 113, 117, 105, 110, 111, 108, 111, 110, 101, 0,  # Fluoroquinolone
+    77, 97, 99, 114, 111, 108, 105, 100, 101, 0,  # Macrolide
+    84, 101, 116, 114, 97, 99, 121, 99, 108, 105, 110, 101, 0,  # Tetracycline
+    71, 108, 121, 99, 111, 112, 101, 112, 116, 105, 100, 101, 0,  # Glycopeptide
+};
+
+# resistance::DrugInteraction: 4 variants.
+enum JvnDrugInteraction {
+    JVN_DRUG_INTERACTION_SYNERGY = 0;
+    JVN_DRUG_INTERACTION_ADDITIVE = 1;
+    JVN_DRUG_INTERACTION_INDIFFERENT = 2;
+    JVN_DRUG_INTERACTION_ANTAGONISM = 3;
+}
+
+const JVN_DRUG_INTERACTION_COUNT = 4;
+
+# DrugInteraction's serde variant names:
+# the offset of each row's C string in _JVN_DRUG_INTERACTION_VARIANT_BYTES.
+var _JVN_DRUG_INTERACTION_VARIANT_OFF: u16[4] = {
+    0,  # Synergy
+    8,  # Additive
+    17,  # Indifferent
+    29,  # Antagonism
+};
+
+# DrugInteraction's serde variant names: each row's C string, NUL-terminated.
+var _JVN_DRUG_INTERACTION_VARIANT_BYTES: u8[40] = {
+    83, 121, 110, 101, 114, 103, 121, 0,  # Synergy
+    65, 100, 100, 105, 116, 105, 118, 101, 0,  # Additive
+    73, 110, 100, 105, 102, 102, 101, 114, 101, 110, 116, 0,  # Indifferent
+    65, 110, 116, 97, 103, 111, 110, 105, 115, 109, 0,  # Antagonism
+};
+
+# resistance::CheckerboardResult's field names, NUL-separated in declaration order: fic_grid, min_fic, interaction.
+var _JVN_CHECKERBOARD_RESULT_FIELDS: u8[29] = {
+    102, 105, 99, 95, 103, 114, 105, 100, 0,  # fic_grid
+    109, 105, 110, 95, 102, 105, 99, 0,  # min_fic
+    105, 110, 116, 101, 114, 97, 99, 116, 105, 111, 110, 0,  # interaction
+};

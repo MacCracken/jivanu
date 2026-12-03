@@ -1,0 +1,331 @@
+# resistance.cyr — antibiotic resistance: kill curves, resistance transfer, the FIC index and its interaction classes,
+# the Bliss combination kill curve, the checkerboard assay (port of rust-old/src/resistance.rs; M5 part 3).
+#
+# Each function is resistance.rs's in its operation order, one operation per typed local in Rust's grouping, exp
+# correctly rounded (src/mathx.cyr; class C), validating in Rust's order (error.rs's validators:
+# JVN_ERR_COMPUTATION_ERROR). The FIC classes keep the EUCAST/CLSI thresholds as Rust compares them (≤ 0.5, ≤ 1, ≤ 4).
+# fic_interaction's `(f64, DrugInteraction)` returns the class as Ok with the index in out[0], and the checkerboard
+# takes its series as pointer and count and writes its grid, row-major, into the caller's buffer, which the
+# JvnCheckerboardResult points at (ADR 005 rows 12 and 16). tests/golden/resistance.tsv holds every function against
+# the accurate value (ADR 004). resistance_data.cyr (generated) holds the enums and the struct's field names.
+
+# ── kill curves and transfer ──
+
+# The survival fraction e^(−k·(C/MIC − 1)) above the MIC, 1 at or below it. Ok(survival), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a negative or non-finite concentration, or a MIC or kill rate not positive.
+# Mirrors `resistance::kill_curve`.
+#must_use
+fn jvn_kill_curve(concentration: f64, mic: f64, kill_rate: f64): Result {
+    var e = _jvn_validate_non_negative(concentration) | _jvn_validate_positive(mic);
+    e = e | _jvn_validate_positive(kill_rate);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var one: f64 = 1.0;
+    if (concentration <= mic) { return Ok(one); }
+    var q: f64 = concentration / mic;
+    var excess: f64 = q - 1.0;
+    var nk: f64 = -kill_rate;
+    var x: f64 = nk * excess;
+    var s: f64 = _jvn_km_cr_exp(x);
+    return Ok(s);
+}
+
+# The resistance transfer rate donor_freq·contact_rate·transfer_efficiency. Ok(rate), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for an argument that is negative or not finite. Mirrors
+# `resistance::resistance_transfer_rate`.
+#must_use
+fn jvn_resistance_transfer_rate(donor_freq: f64, contact_rate: f64, transfer_efficiency: f64): Result {
+    var e = _jvn_validate_non_negative(donor_freq) | _jvn_validate_non_negative(contact_rate);
+    e = e | _jvn_validate_non_negative(transfer_efficiency);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var dc: f64 = donor_freq * contact_rate;
+    var r: f64 = dc * transfer_efficiency;
+    return Ok(r);
+}
+
+# ── the FIC index ──
+
+# The fractional inhibitory concentration index MIC_A,combo / MIC_A,alone + MIC_B,combo / MIC_B,alone. Ok(FIC), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive. Mirrors `resistance::fic_index`.
+#must_use
+fn jvn_fic_index(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic_b_alone: f64): Result {
+    var e = _jvn_validate_positive(mic_a_combo) | _jvn_validate_positive(mic_a_alone);
+    e = e | _jvn_validate_positive(mic_b_combo) | _jvn_validate_positive(mic_b_alone);
+    if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var qa: f64 = mic_a_combo / mic_a_alone;
+    var qb: f64 = mic_b_combo / mic_b_alone;
+    var fic: f64 = qa + qb;
+    return Ok(fic);
+}
+
+# The interaction class of an FIC index (EUCAST/CLSI): JVN_DRUG_INTERACTION_SYNERGY at or below 0.5, ADDITIVE at or
+# below 1, INDIFFERENT at or below 4, ANTAGONISM above. Ok(the class), or Err(JVN_ERR_COMPUTATION_ERROR) for an index
+# not positive. Mirrors `resistance::classify_interaction`.
+#must_use
+fn jvn_classify_interaction(fic: f64): Result {
+    var e = _jvn_validate_positive(fic);
+    if (e != JVN_ERR_NONE) { return Err(e); }
+    if (fic <= 0.5) { return Ok(JVN_DRUG_INTERACTION_SYNERGY); }
+    if (fic <= 1.0) { return Ok(JVN_DRUG_INTERACTION_ADDITIVE); }
+    if (fic <= 4.0) { return Ok(JVN_DRUG_INTERACTION_INDIFFERENT); }
+    return Ok(JVN_DRUG_INTERACTION_ANTAGONISM);
+}
+
+# The FIC index and its class in one call: Ok(the class) with the index in out[0] (Rust's `(f64, DrugInteraction)`,
+# ADR 005 row 12), or Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive (out untouched). Mirrors
+# `resistance::fic_interaction`.
+#must_use
+fn jvn_fic_interaction(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic_b_alone: f64, out: *f64): Result {
+    var tf, vf = jvn_fic_index(mic_a_combo, mic_a_alone, mic_b_combo, mic_b_alone);
+    if (is_ok(tf) == 0) { return Err(vf); }
+    var fic: f64 = vf;
+    var tc, vc = jvn_classify_interaction(fic);
+    if (is_ok(tc) == 0) { return Err(vc); }
+    out[0] = fic;
+    return Ok(vc);
+}
+
+# The Bliss-independence survival of a two-drug combination, kill_curve(A)·kill_curve(B). Ok(survival), or
+# Err(JVN_ERR_COMPUTATION_ERROR) for either drug's kill_curve refusal (A's checked first). Mirrors
+# `resistance::combination_kill_curve`.
+#must_use
+fn jvn_combination_kill_curve(conc_a: f64, mic_a: f64, kill_rate_a: f64, conc_b: f64, mic_b: f64,
+    kill_rate_b: f64): Result {
+    var ta, va = jvn_kill_curve(conc_a, mic_a, kill_rate_a);
+    if (is_ok(ta) == 0) { return Err(va); }
+    var tb, vb = jvn_kill_curve(conc_b, mic_b, kill_rate_b);
+    if (is_ok(tb) == 0) { return Err(vb); }
+    var sa: f64 = va;
+    var sb: f64 = vb;
+    var s: f64 = sa * sb;
+    return Ok(s);
+}
+
+# ── the checkerboard ──
+
+# resistance::CheckerboardResult: the FIC at each well, row-major (`fic_grid[i·fic_cols + j]` at conc_a[i] and
+# conc_b[j]; Rust's `Vec<Vec<f64>>`, ADR 005 row 16), the smallest FIC on the grid and its class (a
+# JVN_DRUG_INTERACTION_* value).
+struct JvnCheckerboardResult {
+    fic_grid: *f64;
+    fic_rows;
+    fic_cols;
+    min_fic: f64;
+    interaction;
+}
+
+# The Loewe-additivity checkerboard over the `n_a` concentrations of drug A at conc_a and the `n_b` of drug B at conc_b:
+# FIC_ij = conc_a[i]/mic_a + conc_b[j]/mic_b into `grid` (cap f64, row-major), its minimum (from f64::MAX) and that
+# minimum's class (Synergy for a minimum of 0, as Rust's guard), *out filled (out.fic_grid = grid): Ok(n_a·n_b).
+# Err(JVN_ERR_COMPUTATION_ERROR) for a MIC not positive, an empty series, or a concentration that is negative or not
+# finite (every Rust refusal, found before anything is written); Err(JVN_ERR_BUFFER_TOO_SMALL) when cap < n_a·n_b.
+# A well that overflows is +inf and never the minimum. Mirrors `resistance::checkerboard`.
+#must_use
+fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64, out: *JvnCheckerboardResult,
+    grid: *f64, cap): Result {
+    var e = _jvn_validate_positive(mic_a) | _jvn_validate_positive(mic_b);
+    if (e != JVN_ERR_NONE || n_a <= 0 || n_b <= 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var i = 0;
+    while (i < n_a) {
+        if (_jvn_validate_non_negative(conc_a[i]) != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        i = i + 1;
+    }
+    var j = 0;
+    while (j < n_b) {
+        if (_jvn_validate_non_negative(conc_b[j]) != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+        j = j + 1;
+    }
+    if (n_a > cap / n_b) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }
+    var min_fic: f64 = 0x7FEFFFFFFFFFFFFF;     # f64::MAX
+    var k = 0;
+    i = 0;
+    while (i < n_a) {
+        var ca: f64 = conc_a[i];
+        j = 0;
+        while (j < n_b) {
+            var cb: f64 = conc_b[j];
+            var qa: f64 = ca / mic_a;
+            var qb: f64 = cb / mic_b;
+            var fic: f64 = qa + qb;
+            if (fic < min_fic) { min_fic = fic; }
+            grid[k] = fic;
+            k = k + 1;
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    var interaction = JVN_DRUG_INTERACTION_SYNERGY;
+    if (min_fic > 0.0) {
+        var tc, vc = jvn_classify_interaction(min_fic);
+        if (is_ok(tc) == 0) { return Err(vc); }
+        interaction = vc;
+    }
+    out.fic_grid = grid;
+    out.fic_rows = n_a;
+    out.fic_cols = n_b;
+    out.min_fic = min_fic;
+    out.interaction = interaction;
+    return Ok(k);
+}
+
+# ── AntibioticClass and DrugInteraction (resistance_data.cyr's enums) ──
+
+# AntibioticClass `t`'s serde name (`"BetaLactam"`), or 0 when t is no JVN_ANTIBIOTIC_CLASS_* value.
+#must_use
+fn jvn_antibiotic_class_name(t): i64 {
+    return _jvn_enum_name(&_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT, t);
+}
+
+# Appends AntibioticClass `t` as serde_json writes it, its name in quotes, on allocator `a`: Ok(0),
+# Err(JVN_ERR_COMPUTATION_ERROR) for a value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_antibiotic_class_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT, t);
+}
+
+# jvn_antibiotic_class_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_antibiotic_class_to_json(sb, t): Result {
+    return jvn_antibiotic_class_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads an AntibioticClass from the `n`-byte document at `buf` by serde's rules (its name, or `{"Name":null}`; the tree
+# on allocator `a`, which the caller resets): Ok(the JVN_ANTIBIOTIC_CLASS_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_antibiotic_class_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES, &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF,
+        JVN_ANTIBIOTIC_CLASS_COUNT);
+}
+
+# jvn_antibiotic_class_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_antibiotic_class_from_json(buf, n): Result {
+    return jvn_antibiotic_class_from_json_a(default_alloc(), buf, n);
+}
+
+# DrugInteraction `t`'s serde name (`"Synergy"`), or 0 when t is no JVN_DRUG_INTERACTION_* value.
+#must_use
+fn jvn_drug_interaction_name(t): i64 {
+    return _jvn_enum_name(&_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT, t);
+}
+
+# Appends DrugInteraction `t` as serde_json writes it, on allocator `a`: Ok(0), Err(JVN_ERR_COMPUTATION_ERROR) for a
+# value that is no variant, or Err(JVN_ERR_OUT_OF_MEMORY).
+#must_use
+fn jvn_drug_interaction_to_json_a(a, sb, t): Result {
+    return _jvn_enum_to_json_a(a, sb, &_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT, t);
+}
+
+# jvn_drug_interaction_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_drug_interaction_to_json(sb, t): Result {
+    return jvn_drug_interaction_to_json_a(default_alloc(), sb, t);
+}
+
+# Reads a DrugInteraction from the `n`-byte document at `buf` by serde's rules (the tree on allocator `a`): Ok(the
+# JVN_DRUG_INTERACTION_* value), or Err(JVN_ERR_DESERIALIZE).
+#must_use
+fn jvn_drug_interaction_from_json_a(a, buf, n): Result {
+    return _jvn_enum_from_json_a(a, buf, n, &_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        JVN_DRUG_INTERACTION_COUNT);
+}
+
+# jvn_drug_interaction_from_json_a on the default allocator (the tree is never freed: for a one-off read).
+#must_use
+fn jvn_drug_interaction_from_json(buf, n): Result {
+    return jvn_drug_interaction_from_json_a(default_alloc(), buf, n);
+}
+
+# ── CheckerboardResult's JSON (ADR 007) ──
+
+# Appends CheckerboardResult `r` as serde_json writes it, `{"fic_grid":[[…],…],"min_fic":…,"interaction":"…"}` (a NaN
+# or infinite value as `null`), on allocator `a`: Ok(0); Err(JVN_ERR_COMPUTATION_ERROR), writing nothing, for a
+# negative row or column count or an interaction that is no variant (ADR 005 rows 13 and 16); Err(JVN_ERR_OUT_OF_MEMORY)
+# when the builder could not grow.
+#must_use
+fn jvn_checkerboard_result_to_json_a(a, sb, r: *JvnCheckerboardResult): Result {
+    var name = jvn_drug_interaction_name(r.interaction);
+    if (r.fic_rows < 0 || r.fic_cols < 0 || name == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
+    var f0 = &_JVN_CHECKERBOARD_RESULT_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var e = _jvn_jw_byte(a, sb, 123);
+    e = e | _jvn_jw_key(a, sb, f0, 1);
+    e = e | _jvn_jw_byte(a, sb, 91);
+    var i = 0;
+    while (i < r.fic_rows) {
+        if (i > 0) { e = e | _jvn_jw_byte(a, sb, 44); }
+        e = e | _jvn_jw_f64_array(a, sb, r.fic_grid + i * r.fic_cols, r.fic_cols);
+        i = i + 1;
+    }
+    e = e | _jvn_jw_byte(a, sb, 93);
+    e = e | _jvn_jw_key(a, sb, f1, 0);
+    e = e | _jvn_jw_f64(a, sb, r.min_fic);
+    e = e | _jvn_jw_key(a, sb, f2, 0);
+    e = e | _jvn_jw_unit(a, sb, name);
+    e = e | _jvn_jw_byte(a, sb, 125);
+    if (e != 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    return Ok(0);
+}
+
+# jvn_checkerboard_result_to_json_a on the default allocator (a builder from str_builder_new).
+#must_use
+fn jvn_checkerboard_result_to_json(sb, r: *JvnCheckerboardResult): Result {
+    return jvn_checkerboard_result_to_json_a(default_alloc(), sb, r);
+}
+
+# Reads a CheckerboardResult from the `n`-byte document at `buf` by serde's rules (an object by field name, or
+# `[fic_grid, min_fic, interaction]`; min_fic a number, never `null`; the interaction a variant by name or in its map
+# form): Ok(0) with *out filled, its grid on allocator `a` (keep `a` while the result lives); Err(JVN_ERR_DESERIALIZE),
+# or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the grid. A `fic_grid` whose rows differ in length is refused (ADR 005
+# row 16: the grid is one row-major buffer; serde reads it); a rectangular one of any size reads, as Rust's does.
+#must_use
+fn jvn_checkerboard_result_from_json_a(a, buf, n, out: *JvnCheckerboardResult): Result {
+    var f0 = &_JVN_CHECKERBOARD_RESULT_FIELDS;
+    var f1 = f0 + strlen(f0) + 1;
+    var f2 = f1 + strlen(f1) + 1;
+    var v = _jvn_jr_parse(a, buf, n);
+    var form = _jvn_jr_form(v, 3);
+    if (form == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var gv = _jvn_jr_at(v, form, 0, f0);
+    var rows = _jvn_jr_arr(gv);
+    if (rows < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var cols = 0;
+    if (rows > 0) { cols = _jvn_jr_arr(bayan_json_v_arr_get(gv, 0)); }
+    if (cols < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var r = 1;
+    while (r < rows) {
+        if (_jvn_jr_arr(bayan_json_v_arr_get(gv, r)) != cols) { return Err(JVN_ERR_DESERIALIZE); }
+        r = r + 1;
+    }
+    var lo: f64 = 0.0;
+    if (_jvn_jr_f64(_jvn_jr_at(v, form, 1, f1), &lo) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+    var k = _jvn_jr_enum(_jvn_jr_at(v, form, 2, f2), &_JVN_DRUG_INTERACTION_VARIANT_BYTES,
+        &_JVN_DRUG_INTERACTION_VARIANT_OFF, JVN_DRUG_INTERACTION_COUNT);
+    if (k < 0) { return Err(JVN_ERR_DESERIALIZE); }
+    if (rows > 0 && cols > 576460752303423487 / rows) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var gp = alloc_via(a, rows * cols * 8 + 8);
+    if (gp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
+    var gr: *f64 = _jvn_f64p(gp);
+    r = 0;
+    while (r < rows) {
+        var row = bayan_json_v_arr_get(gv, r);
+        if (_jvn_jr_f64_array(row, gr + r * cols, cols) == 0) { return Err(JVN_ERR_DESERIALIZE); }
+        r = r + 1;
+    }
+    out.fic_grid = gr;
+    out.fic_rows = rows;
+    out.fic_cols = cols;
+    out.min_fic = lo;
+    out.interaction = k;
+    return Ok(0);
+}
+
+# jvn_checkerboard_result_from_json_a on the default allocator (never freed: for a one-off read).
+#must_use
+fn jvn_checkerboard_result_from_json(buf, n, out: *JvnCheckerboardResult): Result {
+    return jvn_checkerboard_result_from_json_a(default_alloc(), buf, n, out);
+}

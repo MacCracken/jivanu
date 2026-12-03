@@ -34,10 +34,13 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | pharmacokinetics/iv_bolus | 9.55 ns | 68 ns | 7.1× | M5 part 2 |
 | pharmacokinetics/oral_concentration | 18.83 ns | 138 ns | 7.3× | M5 part 2 |
 | pharmacokinetics/oral_tmax | 8.49 ns | 76 ns | 9.0× | M5 part 2 |
+| resistance/fic_index | 5.15 ns | 21 ns | 4.1× | M5 part 3 |
+| resistance/kill_curve | 13.12 ns | 78 ns | 5.9× | M5 part 3 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
-default build, not in its record) measure 80 ns and 436 ns. The other 7 join with their modules: resistance at M5 part 3; stochastic at M6; bridge at M7.
+default build, not in its record) measure 80 ns and 436 ns. The other 5 join with their modules: stochastic at M6;
+bridge at M7.
 
 ## M2 part 1a (2026-12-02): growth's closed forms
 
@@ -132,3 +135,13 @@ Four runs (three alone and the gates' run; the table's median, each within 3 ns)
   correctly rounded) take a few ns each: the accuracy reference's cost, kept.
 - **What remains** is the validations and the value-form Result, about 10–15 ns a call, as for the other closed
   forms.
+
+## M5 part 3 (2026-12-02): resistance
+
+Three runs alone, the table's median (fic_index 21 ns each; kill_curve 77, 78, 79 ns); the gates' three runs measured
+19–20 ns and 69–74 ns.
+- **fic_index** is four validations, two divisions, an add and the Result: 3 ns of loop and call, about 18 ns of
+  work Rust's inlined code does in 5, as for monod_kinetics (M2 part 1a).
+- **kill_curve** above the MIC is three validations, a compare, a divide, a subtract and the correctly rounded `exp`
+  (ADR 006) of −1: 78 ns against iv_bolus's 68 (one `exp` too). Rust's glibc `exp` takes a few ns: the accuracy
+  reference's cost, kept.

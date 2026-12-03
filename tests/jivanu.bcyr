@@ -16,7 +16,7 @@
 # metabolism/hill_equation and metabolism/net_production; part 2b: metabolism/fba_core_17rxn and fva_core_17rxn.
 # M4: genetics/gc_content_32bp, translate_codon_to_aa, reverse_complement_32bp and translate_orf_324bp. M5 part 1:
 # epidemiology/sir_step, sirs_step and sir_trajectory_1000, the RK4 twins as Rust's measured build, Euler beside.
-# Part 2: pharmacokinetics/iv_bolus, oral_concentration and oral_tmax.
+# Part 2: pharmacokinetics/iv_bolus, oral_concentration and oral_tmax. Part 3: resistance/fic_index and kill_curve.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -39,6 +39,8 @@ include "src/epidemiology_data.cyr"
 include "src/epidemiology.cyr"
 include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
+include "src/resistance_data.cyr"
+include "src/resistance.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -644,6 +646,42 @@ fn _jvn_epi_sirp(p): *JvnSirState {
     return p;
 }
 
+# resistance/fic_index: fic_index(0.25, 1, 0.25, 1), as Rust's bench_fic_index.
+fn bench_fic_index(n) {
+    var b = bench_new("resistance/fic_index");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_fic_index(0.25, 1.0, 0.25, 1.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# resistance/kill_curve: kill_curve(2, 1, 1) (above the MIC: one exp), as Rust's bench_kill_curve.
+fn bench_kill_curve(n) {
+    var b = bench_new("resistance/kill_curve");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_kill_curve(2.0, 1.0, 1.0);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -681,6 +719,8 @@ fn main(): i64 {
     bench_iv_bolus(1000000);
     bench_oral_concentration(1000000);
     bench_oral_tmax(1000000);
+    bench_fic_index(1000000);
+    bench_kill_curve(1000000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

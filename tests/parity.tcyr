@@ -46,6 +46,8 @@ include "src/epidemiology_data.cyr"
 include "src/epidemiology.cyr"
 include "src/pharmacokinetics_data.cyr"
 include "src/pharmacokinetics.cyr"
+include "src/resistance_data.cyr"
+include "src/resistance.cyr"
 include "tests/parity_core.cyr"
 
 # The Rust variant name of a JVN_ERR_* code (src/error.cyr).
@@ -290,13 +292,14 @@ fn _par_got_wire(): i64 {
 
 # The ADR a json reader row's note names for a reading the port gives on purpose — `[ADR 007 reader limit: the port
 # reads <tokens>]` (bayan's filed limits), `[ADR 005 row 11: the port reads <tokens>]` (the port's own error variants)
-# or `[ADR 005 row 14: the port reads <tokens>]` (a ragged stoichiometric matrix) — accepted when, and only when, the
-# port gave exactly those tokens: 7, 5, 14 (row 14's id here), or 0.
+# `[ADR 005 row 14: the port reads <tokens>]` (a ragged stoichiometric matrix) or `[ADR 005 row 16: …]` (a ragged
+# checkerboard grid) — accepted when, and only when, the port gave exactly those tokens: 7, 5, 14 or 16 (the rows' ids
+# here), or 0.
 #must_use
 fn _par_json_mapped(fp, fl): i64 {
     if (_par_starts(fp, fl, "serde_json::from_slice<") == 0) { return 0; }
     var which = 0;
-    while (which < 3) {
+    while (which < 4) {
         var mark = "[ADR 007 reader limit: the port reads ";
         var adr = 7;
         if (which == 1) {
@@ -306,6 +309,10 @@ fn _par_json_mapped(fp, fl): i64 {
         if (which == 2) {
             mark = "[ADR 005 row 14: the port reads ";
             adr = 14;
+        }
+        if (which == 3) {
+            mark = "[ADR 005 row 16: the port reads ";
+            adr = 16;
         }
         var ml = strlen(mark);
         var i = 0;
@@ -1036,7 +1043,7 @@ fn _par_met_network(k, net: *JvnMetabolicNetwork): i64 {
         r = r + 1;
     }
     if (cols < 0) { cols = n_rxn; }
-    var sm: *f64 = _jvn_lp_f64p(alloc(rows * cols * 8 + 8));
+    var sm: *f64 = _jvn_f64p(alloc(rows * cols * 8 + 8));
     r = 0;
     while (r < rows) {
         var ln = _par_in(k);
@@ -1301,7 +1308,7 @@ fn _par_met_flux(fp, fl): i64 {
     if (_par_eq(fp, fl, "serde_json::to_string<FbaResult>") == 1) {
         var fv = _par_met_vec(0);
         var r: JvnFbaResult;
-        r.fluxes = _jvn_lp_f64p(fv);
+        r.fluxes = _jvn_f64p(fv);
         r.n_fluxes = _par_bytes_n;
         var o: f64 = _par_in(_par_met_next);
         r.objective_value = o;
@@ -1803,6 +1810,199 @@ fn _par_pk_json(fp, fl): i64 {
     return _par_epi_got(tr, vr, &w, n);
 }
 
+# ── resistance (M5 part 3) ──────────────────────────────────────────────────────────────────────────────────────────
+
+var _par_res_arena = 0;
+
+# Appends a CheckerboardResult's tokens (`v:rows`, each row `v:cols f:…`, `f:min_fic`, `e:DrugInteraction.<V>`).
+fn _par_res_got(r: *JvnCheckerboardResult) {
+    _par_got_seq(r.fic_rows);
+    var i = 0;
+    while (i < r.fic_rows) {
+        _par_got_seq(r.fic_cols);
+        var j = 0;
+        while (j < r.fic_cols) {
+            var x: f64 = r.fic_grid[i * r.fic_cols + j];
+            _par_got_f(x);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    var lo: f64 = r.min_fic;
+    _par_got_f(lo);
+    _par_got_enum("DrugInteraction", &_JVN_DRUG_INTERACTION_VARIANT_BYTES, &_JVN_DRUG_INTERACTION_VARIANT_OFF,
+        r.interaction);
+}
+
+# The two enums' value and JSON rows. 1 when fn is one, else 0 (-1 when a writer refused).
+fn _par_res_enum(fp, fl): i64 {
+    var ab = &_JVN_ANTIBIOTIC_CLASS_VARIANT_BYTES;
+    var ao = &_JVN_ANTIBIOTIC_CLASS_VARIANT_OFF;
+    var db = &_JVN_DRUG_INTERACTION_VARIANT_BYTES;
+    var dof = &_JVN_DRUG_INTERACTION_VARIANT_OFF;
+    if (_par_eq(fp, fl, "enum AntibioticClass") == 1 || _par_eq(fp, fl, "enum DrugInteraction") == 1) {
+        var nm = _par_blob(db, dof, _par_in(0));
+        if (_par_eq(fp, fl, "enum AntibioticClass") == 1) { nm = _par_blob(ab, ao, _par_in(0)); }
+        _par_got_text(nm, strlen(nm));
+        return 1;
+    }
+    var cls = _par_eq(fp, fl, "serde_json::to_string<AntibioticClass>") | _par_eq(fp, fl,
+        "serde_json::from_slice<AntibioticClass>");
+    var dri = _par_eq(fp, fl, "serde_json::to_string<DrugInteraction>") | _par_eq(fp, fl,
+        "serde_json::from_slice<DrugInteraction>");
+    if (cls == 0 && dri == 0) { return 0; }
+    var ename = "DrugInteraction";
+    var bytes = db;
+    var offs = dof;
+    var count = JVN_DRUG_INTERACTION_COUNT;
+    if (cls == 1) {
+        ename = "AntibioticClass";
+        bytes = ab;
+        offs = ao;
+        count = JVN_ANTIBIOTIC_CLASS_COUNT;
+    }
+    if (_par_starts(fp, fl, "serde_json::to_string<") == 1) {
+        var sb = str_builder_new();
+        var k = _par_in_enum(0, ename, bytes, offs, count);
+        var tw = 0;
+        if (cls == 1) {
+            var t1, v1 = jvn_antibiotic_class_to_json(sb, k);
+            tw = t1;
+        } else {
+            var t2, v2 = jvn_drug_interaction_to_json(sb, k);
+            tw = t2;
+        }
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var tr = 0;
+    var vr = 0;
+    if (cls == 1) {
+        var t3, v3 = jvn_antibiotic_class_from_json(bp, _par_bytes_n);
+        tr = t3;
+        vr = v3;
+    } else {
+        var t4, v4 = jvn_drug_interaction_from_json(bp, _par_bytes_n);
+        tr = t4;
+        vr = v4;
+    }
+    if (is_ok(tr) == 1) { _par_got_enum(ename, bytes, offs, vr); } else { _par_got_err(vr); }
+    return 1;
+}
+
+# CheckerboardResult's JSON rows, each read on an arena reset per row. 1 when fn is one, else 0.
+fn _par_res_json(fp, fl): i64 {
+    if (_par_res_arena == 0) { _par_res_arena = arena_allocator_growable(1048576); }
+    reset_via(_par_res_arena);
+    if (_par_eq(fp, fl, "serde_json::to_string<CheckerboardResult>") == 1) {
+        var rows = _par_in(0);
+        var buf = alloc(_par_in_n * 8 + 8);
+        var cols = 0;
+        var at = 1;
+        var k = 0;
+        var i = 0;
+        while (i < rows) {
+            cols = _par_in(at);
+            var j = 0;
+            while (j < cols) {
+                store64(buf + k * 8, _par_in(at + 1 + j));
+                k = k + 1;
+                j = j + 1;
+            }
+            at = at + 1 + cols;
+            i = i + 1;
+        }
+        var r: JvnCheckerboardResult;
+        r.fic_grid = _jvn_f64p(buf);
+        r.fic_rows = rows;
+        r.fic_cols = cols;
+        var lo: f64 = 0.0;
+        store64(&lo, _par_in(at));
+        r.min_fic = lo;
+        r.interaction = _par_in_enum(at + 1, "DrugInteraction", &_JVN_DRUG_INTERACTION_VARIANT_BYTES,
+            &_JVN_DRUG_INTERACTION_VARIANT_OFF, JVN_DRUG_INTERACTION_COUNT);
+        var sb = str_builder_new();
+        var tw, vw = jvn_checkerboard_result_to_json(sb, &r);
+        if (is_ok(tw) == 0) { return 0 - 1; }
+        _par_got_text(load64(sb), load64(sb + 8));
+        return 1;
+    }
+    if (_par_eq(fp, fl, "serde_json::from_slice<CheckerboardResult>") == 0) { return 0; }
+    var bp = _par_in_bytes(0);
+    if (bp == 0) { return 0 - 1; }
+    var rr: JvnCheckerboardResult;
+    var tr, vr = jvn_checkerboard_result_from_json_a(_par_res_arena, bp, _par_bytes_n, &rr);
+    if (is_ok(tr) == 1) { _par_res_got(&rr); } else { _par_got_err(vr); }
+    return 1;
+}
+
+# The resistance rows: the closed forms, the FIC classes, the checkerboard, the enums and the JSON.
+fn _par_resistance(fp, fl): i64 {
+    var he = _par_res_enum(fp, fl);
+    if (he != 0) { return he; }
+    if (_par_starts(fp, fl, "serde_json::") == 1) { return _par_res_json(fp, fl); }
+    if (_par_eq(fp, fl, "resistance::checkerboard") == 1) {
+        var na = _par_in(0);
+        var ca = alloc(na * 8 + 8);
+        _par_in_f64s(0, ca);
+        var nb = _par_in(1 + na);
+        var cb = alloc(nb * 8 + 8);
+        _par_in_f64s(1 + na, cb);
+        var mics: f64[2];
+        store64(&mics, _par_in(2 + na + nb));
+        store64(&mics + 8, _par_in(3 + na + nb));
+        var grid = alloc(na * nb * 8 + 8);
+        var r: JvnCheckerboardResult;
+        var tc, vc = jvn_checkerboard(ca, na, cb, nb, mics[0], mics[1], &r, grid, na * nb);
+        if (is_ok(tc) == 1) { _par_res_got(&r); } else { _par_got_err(vc); }
+        return 1;
+    }
+    var a: f64[6];
+    var j = 0;
+    while (j < 6 && j < _par_in_n) {
+        store64(&a + j * 8, _par_in(j));
+        j = j + 1;
+    }
+    if (_par_eq(fp, fl, "resistance::kill_curve") == 1) {
+        var tk, vk = jvn_kill_curve(a[0], a[1], a[2]);
+        return _par_got_result_f(tk, vk);
+    }
+    if (_par_eq(fp, fl, "resistance::combination_kill_curve") == 1) {
+        var tb, vb = jvn_combination_kill_curve(a[0], a[1], a[2], a[3], a[4], a[5]);
+        return _par_got_result_f(tb, vb);
+    }
+    if (_par_eq(fp, fl, "resistance::resistance_transfer_rate") == 1) {
+        var tt, vt = jvn_resistance_transfer_rate(a[0], a[1], a[2]);
+        return _par_got_result_f(tt, vt);
+    }
+    if (_par_eq(fp, fl, "resistance::fic_index") == 1) {
+        var tf, vf = jvn_fic_index(a[0], a[1], a[2], a[3]);
+        return _par_got_result_f(tf, vf);
+    }
+    var db = &_JVN_DRUG_INTERACTION_VARIANT_BYTES;
+    var dof = &_JVN_DRUG_INTERACTION_VARIANT_OFF;
+    if (_par_eq(fp, fl, "resistance::classify_interaction") == 1) {
+        var ti, vi = jvn_classify_interaction(a[0]);
+        if (is_ok(ti) == 1) { _par_got_enum("DrugInteraction", db, dof, vi); } else { _par_got_err(vi); }
+        return 1;
+    }
+    if (_par_eq(fp, fl, "resistance::fic_interaction") == 1) {
+        var fic: f64[1];
+        var tx, vx = jvn_fic_interaction(a[0], a[1], a[2], a[3], &fic);
+        if (is_ok(tx) == 1) {
+            _par_got_f(fic[0]);
+            _par_got_enum("DrugInteraction", db, dof, vx);
+        } else {
+            _par_got_err(vx);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 # ── const ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 # 1, appending the f64 x, when [np, np + nl) is `name`.
@@ -2280,6 +2480,7 @@ fn _par_dispatch(mp, ml, fp, fl): i64 {
     if (_par_eq(mp, ml, "genetics") == 1) { return _par_genetics(fp, fl); }
     if (_par_eq(mp, ml, "epidemiology") == 1) { return _par_epidemiology(fp, fl); }
     if (_par_eq(mp, ml, "pharmacokinetics") == 1) { return _par_pharmacokinetics(fp, fl); }
+    if (_par_eq(mp, ml, "resistance") == 1) { return _par_resistance(fp, fl); }
     return 0;
 }
 
@@ -2296,11 +2497,11 @@ fn _par_accepted(fp, fl, ip, il): i64 {
     return _par_json_mapped(fp, fl);
 }
 
-# ADR 007's reader-limit rows and ADR 005 row 14's ragged matrices (14 here) are counted, not printed one by one
-# (scripts/oracle/validate.py checks each against its note).
+# ADR 007's reader-limit rows and ADR 005 rows 14 and 16's ragged matrices (14 and 16 here) are counted, not printed
+# one by one (scripts/oracle/validate.py checks each against its note).
 #must_use
 fn _par_accepted_quiet(adr): i64 {
-    if (adr == 7 || adr == 14) { return 1; }
+    if (adr == 7 || adr == 14 || adr == 16) { return 1; }
     return 0;
 }
 

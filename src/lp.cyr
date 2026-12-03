@@ -20,11 +20,6 @@ const _JVN_LP_OPTIMAL = 0;
 const _JVN_LP_INFEASIBLE = 1;
 const _JVN_LP_UNBOUNDED = 2;
 
-# A word as a typed f64 pointer.
-fn _jvn_lp_f64p(p): *f64 {
-    return p;
-}
-
 # A word as a typed i64 pointer.
 fn _jvn_lp_i64p(p): *i64 {
     return p;
@@ -236,9 +231,9 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
     var w = n + n_art + 1;
     var block = _jvn_lp_zeroed(al, m * w + 2 * w);
     if (block == 0) { return 0 - 2; }
-    var t: *f64 = _jvn_lp_f64p(block);
-    var z: *f64 = _jvn_lp_f64p(block + m * w * 8);
-    var z2: *f64 = _jvn_lp_f64p(block + (m * w + w) * 8);
+    var t: *f64 = _jvn_f64p(block);
+    var z: *f64 = _jvn_f64p(block + m * w * 8);
+    var z2: *f64 = _jvn_f64p(block + (m * w + w) * 8);
     r = 0;
     while (r < m) {
         var c2 = 0;
@@ -400,9 +395,9 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
     # The variable maps (offset, column, sign, split column) and the finite-width slack rows: n each.
     var maps = _jvn_lp_zeroed(a, 6 * n);
     if (maps == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var offset: *f64 = _jvn_lp_f64p(maps);
-    var sign: *f64 = _jvn_lp_f64p(maps + n * 8);
-    var ub_width: *f64 = _jvn_lp_f64p(maps + 2 * n * 8);
+    var offset: *f64 = _jvn_f64p(maps);
+    var sign: *f64 = _jvn_f64p(maps + n * 8);
+    var ub_width: *f64 = _jvn_f64p(maps + 2 * n * 8);
     var col: *i64 = _jvn_lp_i64p(maps + 3 * n * 8);
     var neg: *i64 = _jvn_lp_i64p(maps + 4 * n * 8);
     var ub_col: *i64 = _jvn_lp_i64p(maps + 5 * n * 8);
@@ -440,10 +435,10 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
     var nr = n_rows + n_ub + has_extra;
     var std = _jvn_lp_zeroed(a, nr * n_cols + nr + 2 * n_cols);
     if (std == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
-    var am: *f64 = _jvn_lp_f64p(std);
-    var d: *f64 = _jvn_lp_f64p(std + nr * n_cols * 8);
-    var cost: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr) * 8);
-    var x: *f64 = _jvn_lp_f64p(std + (nr * n_cols + nr + n_cols) * 8);
+    var am: *f64 = _jvn_f64p(std);
+    var d: *f64 = _jvn_f64p(std + nr * n_cols * 8);
+    var cost: *f64 = _jvn_f64p(std + (nr * n_cols + nr) * 8);
+    var x: *f64 = _jvn_f64p(std + (nr * n_cols + nr + n_cols) * 8);
     i = 0;
     while (i < n_rows) {
         var constant: f64 = _jvn_lp_form(am, n_cols, i, rows + i * n, offset, col, sign, neg, n);
