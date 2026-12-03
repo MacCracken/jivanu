@@ -18,7 +18,8 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M1 Foundation | done 2026-12-02 (parts 1–3: errors, primitives, f64/u64 semantics, rng, numerics, JSON, the ledgers) |
 | M2 Growth | done 2026-12-02 (parts 1–3: growth.rs, biofilm.rs, taxonomy.rs) |
 | M3 Metabolism | done 2026-12-02 (parts 1, 2a, 2b: the simplex; metabolism.rs's kinetics, network, FBA and FVA) |
-| M4–M8 | not started |
+| M4 Genetics | done 2026-12-02 (genetics.rs) |
+| M5–M8 | not started |
 
 M0 part 1 (2026-12-02):
 - Step 0: tag `1.1.0` = `3261a0b` on crates.io; hisab 1.4.0 and kimiya 1.2.0 source text in `rust-old/spec/`;
@@ -154,6 +155,15 @@ M3 part 2b (2026-12-02; M3 done):
 - Benchmarks: fba_core_17rxn 70.7 µs, fva_core_17rxn 2.73 ms (Rust 5.15 µs and 195 µs); the pivot's loops rewritten
   (bit-identical) took them from 98 µs and 4.1 ms.
 
+M4 (2026-12-02; M4 done):
+- `src/genetics.cyr`: genetics.rs's 25 public functions (sequences on bytes into caller buffers, chars as scalar
+  values, ADR 005 row 15) and `jvn_dna_invalid_char`, the character the Rust error message names;
+  `src/genetics_data.cyr` with `enum` blocks, codon_degeneracy's counts and a generated base-index table.
+- Golden `genetics.tsv` 2,628 rows (and genetics_tables 303, now through the ported functions), every one replayed;
+  11 of 11 mutations caught. genetics.rs 59 of 59; surface parity 55 of 55; the ledger 243 of 393.
+- Benchmarks: gc_content_32bp 78 ns, translate_codon_to_aa 11 ns, reverse_complement_32bp 155 ns,
+  translate_orf_324bp 1.69 µs (Rust 34, 3.8, 63, 365 ns), from 186 ns, 26 ns, 405 ns, 5.5 µs before the base table.
+
 ## Toolchain
 
 - **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
@@ -168,23 +178,23 @@ M3 part 2b (2026-12-02; M3 done):
   (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
   (M2 part 1), `src/biofilm_data.cyr` and `src/biofilm.cyr` (part 2), `src/taxonomy_data.cyr` and
   `src/taxonomy.cyr` (part 3); `src/lp.cyr` (M3 part 1); the generated `src/metabolism_data.cyr` and
-  `src/metabolism.cyr` (parts 2a–2b); the scaffold's `src/main.cyr`.
+  `src/metabolism.cyr` (parts 2a–2b); `src/genetics.cyr` (M4); the scaffold's `src/main.cyr`.
 
 ## Tests
 
 - Rust spec: 353 unit + 22 integration + 18 validation + 1 doc test (all to be ported). The ledger
-  (`rust-test-ledger.md`): 176 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, taxonomy 14, lp 7,
-  metabolism 52, integration 11, validation 6),
+  (`rust-test-ledger.md`): 243 of 393 `#[test]`s ported (error 7, rng 7, growth 64, biofilm 8, taxonomy 14, lp 7,
+  metabolism 52, genetics 59, integration 15, validation 10),
   0 due unported; the rest at their milestones. lib.rs's doc test is ported too (`tests/growth.tcyr`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62,
-  biofilm 754, genetics_tables 298, growth 5,671 (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math
+  biofilm 754, genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,671 (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math
   15,553 (C 10,643, B 1,148, A 3,762), metabolism 7,622 (C 568, B 5,110, A 1,944), numerics 1,245 (B), rng 324 (A 42, C 282), taxonomy 619 (A);
   `validate.py` agrees on every row.
-- Parity harness: 64,539 ok, 121 accepted (ADR 007's reader limits 93, ADR 005 row 11 1, ADR 005 row 14 27), 0
+- Parity harness: 67,172 ok, 121 accepted (ADR 007's reader limits 93, ADR 005 row 11 1, ADR 005 row 14 27), 0
   failed, 0 pending; the same summary on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu).
 - Ported Rust tests: error.rs 7 of 7, rng.rs 7 of 7, growth.rs 64 of 64, biofilm.rs 8 of 8, taxonomy.rs 14 of 14,
-  lp.rs 7 of 7, metabolism.rs 52 of 52 (`tests/error.tcyr`, `tests/rng.tcyr`, `tests/growth.tcyr`,
-  `tests/biofilm.tcyr`, `tests/taxonomy.tcyr`, `tests/lp.tcyr`, `tests/metabolism.tcyr`);
+  lp.rs 7 of 7, metabolism.rs 52 of 52, genetics.rs 59 of 59 (`tests/error.tcyr`, `tests/rng.tcyr`, `tests/growth.tcyr`,
+  `tests/biofilm.tcyr`, `tests/taxonomy.tcyr`, `tests/lp.tcyr`, `tests/metabolism.tcyr`, `tests/genetics.tcyr`);
   `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
 - Math check: 1,272 probe lines, 0 failures.
@@ -192,8 +202,8 @@ M3 part 2b (2026-12-02; M3 done):
 ## Benchmarks
 
 - Rust record: 27 criterion benchmarks, 1.1.0, 2026-11-19 (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
-- Cyrius: `tests/jivanu.bcyr`, 10 of the 27 twins so far (growth's 5, metabolism's 5), plus the Euler builds beside
-  the RK4 ones (`docs/benchmarks-rust-v-cyrius.md`).
+- Cyrius: `tests/jivanu.bcyr`, 14 of the 27 twins so far (growth's 5, metabolism's 5, genetics' 4), plus the Euler
+  builds beside the RK4 ones (`docs/benchmarks-rust-v-cyrius.md`).
 
 ## Dependencies
 
@@ -211,6 +221,6 @@ crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (
 
 ## Next
 
-M4: genetics.rs — the codon and amino-acid tables already generated (`src/genetics_data.cyr`) wired to the ported
-functions, the sequence readers on bytes (GC content, translation, reverse complement) with caller buffers, the
-genetics enums' and structs' codecs, its tests, the fuzz targets for DNA strings, and the genetics benchmarks.
+M5: epidemiology.rs, pharmacokinetics.rs and resistance.rs — SIR/SEIR/SIRS steps and trajectories (Euler and the RK4
+twins), the PK models (the guarded oral Bateman and Tmax forms), time-kill curves and resistance, their states'
+codecs, their tests and benchmarks. Likely in parts, one module each.

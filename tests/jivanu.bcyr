@@ -14,6 +14,7 @@
 # competition_step and n_strain_step_5 are the `hisab` build's RK4: the `_rk4` twins are their counterparts, and the
 # Euler functions (Rust's default build) run beside them. M3 part 2a: metabolism/michaelis_menten,
 # metabolism/hill_equation and metabolism/net_production; part 2b: metabolism/fba_core_17rxn and fva_core_17rxn.
+# M4: genetics/gc_content_32bp, translate_codon_to_aa, reverse_complement_32bp and translate_orf_324bp.
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -30,6 +31,8 @@ include "src/growth.cyr"
 include "src/lp.cyr"
 include "src/metabolism_data.cyr"
 include "src/metabolism.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics.cyr"
 
 # The sink every benchmark adds its results into, printed at the end.
 var _bn_sink: f64 = 0.0;
@@ -402,6 +405,92 @@ fn bench_fva(n) {
     return 0;
 }
 
+# The benches' 32-base sequence (Rust's "ATGC" × 8).
+var _bn_dna32 = "ATGCATGCATGCATGCATGCATGCATGCATGC";
+
+# genetics/gc_content_32bp: gc_content of the 32-base sequence, as Rust's bench_gc_content.
+fn bench_gc_content(n) {
+    var b = bench_new("genetics/gc_content_32bp");
+    var s: f64 = 0.0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, v = jvn_gc_content(_bn_dna32, 32);
+        var x: f64 = v;
+        s = s + x;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    _bn_sink = _bn_sink + s;
+    return 0;
+}
+
+# genetics/translate_codon_to_aa: translate_codon_to_aa("ATG"), as Rust's bench_translate_codon.
+fn bench_translate_codon(n) {
+    var b = bench_new("genetics/translate_codon_to_aa");
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, aa = jvn_translate_codon_to_aa("ATG", 3);
+        c = c + aa;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
+# genetics/reverse_complement_32bp: the 32-base sequence's reverse complement into one reused buffer (Rust allocates
+# its String per call), as Rust's bench_reverse_complement.
+fn bench_reverse_complement(n) {
+    var out: u8[32];
+    var b = bench_new("genetics/reverse_complement_32bp");
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, k = jvn_reverse_complement(_bn_dna32, 32, &out, 32);
+        c = c + load8(&out + (i & 31));
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
+# genetics/translate_orf_324bp: Rust's 54-base ORF × 6 (no stop: 108 residues) into one reused buffer, as Rust's
+# bench_translate_orf.
+fn bench_translate_orf(n) {
+    var unit = "ATGGCTAAAGGTCTGCGTTCTGAAGATACCCAGTGGATTCACTATTTCAACCCG";
+    var orf = alloc(324 + 8);
+    var k = 0;
+    while (k < 6) {
+        memcpy(orf + 54 * k, unit, 54);
+        k = k + 1;
+    }
+    var out: u8[128];
+    var b = bench_new("genetics/translate_orf_324bp");
+    var c = 0;
+    bench_batch_start(b);
+    var i = 0;
+    while (i < n) {
+        var t, m = jvn_translate_orf(orf, 324, &out, 128);
+        c = c + m;
+        i = i + 1;
+    }
+    bench_batch_stop(b, n);
+    bench_report(b);
+    var cf: f64 = f64_from(c);
+    _bn_sink = _bn_sink + cf;
+    return 0;
+}
+
 # Runs every benchmark and prints its report.
 fn main(): i64 {
     alloc_init();
@@ -426,6 +515,10 @@ fn main(): i64 {
     bench_net_production(1000000);
     bench_fba(20000);
     bench_fva(1000);
+    bench_gc_content(1000000);
+    bench_translate_codon(1000000);
+    bench_reverse_complement(1000000);
+    bench_translate_orf(100000);
     var s: f64 = _bn_sink;
     if (s != s) { println("sink: NaN"); }
     return 0;

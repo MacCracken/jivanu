@@ -1,0 +1,889 @@
+# genetics.tcyr — genetics.rs's tests, ported (M4; scripts/rust_test_ledger.py tracks each).
+#
+# All 59 of genetics.rs's tests, integration.rs's 4 and validation.rs's 4 genetics tests, with the same inputs and
+# tolerances; then the port's own contracts (ADR 005 rows 13 and 15: bytes in, caller buffers out, scalar values for
+# chars, the offending character, values that are no variant). The golden rows (tests/golden/genetics.tsv,
+# genetics_tables.tsv) check every function on its grid besides.
+
+include "src/constants.cyr"
+include "src/mathx_data.cyr"
+include "src/mathx.cyr"
+include "src/f64.cyr"
+include "src/u64.cyr"
+include "src/fmtf.cyr"
+include "src/json.cyr"
+include "src/error.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics.cyr"
+
+# 1 if Result (t, v) is Ok with |v − want| < tol.
+fn ok_near(t, v, want: f64, tol: f64): i64 {
+    if (is_ok(t) == 0) { return 0; }
+    var x: f64 = v;
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# 1 if |x − want| < tol.
+fn near(x: f64, want: f64, tol: f64): i64 {
+    var d: f64 = x - want;
+    var a: f64 = f64_abs(d);
+    return a < tol;
+}
+
+# The Ok f64 of Result (t, v), or NaN on Err.
+fn okf(t, v): f64 {
+    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    var x: f64 = v;
+    return x;
+}
+
+# gc_content of C string s.
+fn gc(s): Result {
+    return jvn_gc_content(s, strlen(s));
+}
+
+# translate_codon_to_aa of C string s.
+fn codon_aa(s): Result {
+    return jvn_translate_codon_to_aa(s, strlen(s));
+}
+
+# translate_codon of C string s.
+fn codon_char(s): Result {
+    return jvn_translate_codon(s, strlen(s));
+}
+
+# protein_molecular_weight of C string s.
+fn pmw(s): Result {
+    return jvn_protein_molecular_weight(s, strlen(s));
+}
+
+# 1 when reverse_complement of C string s is Ok and equals C string want.
+fn rc_is(s, want): i64 {
+    var out = alloc(strlen(s) + 8);
+    var t, n = jvn_reverse_complement(s, strlen(s), out, strlen(s));
+    if (is_ok(t) == 0 || n != strlen(want)) { return 0; }
+    return memeq(out, want, n);
+}
+
+# 1 when translate_orf of C string s is Ok and equals C string want.
+fn orf_is(s, want): i64 {
+    var out = alloc(strlen(s) + 8);
+    var t, n = jvn_translate_orf(s, strlen(s), out, strlen(s));
+    if (is_ok(t) == 0 || n != strlen(want)) { return 0; }
+    return memeq(out, want, n);
+}
+
+# 1 when Result (t, v) is Err(JVN_ERR_COMPUTATION_ERROR).
+fn refused(t, v): i64 {
+    return is_err_result(t) == 1 && v == JVN_ERR_COMPUTATION_ERROR;
+}
+
+# ── genetics.rs ──
+
+# rust src/genetics.rs: test_mutation_rate
+fn test_mutation_rate() {
+    test_group("genetics: mutation rate");
+    var t, v = jvn_mutation_rate(10, 1000, 100);
+    assert_eq(ok_near(t, v, 0.0001, 0.0000000001), 1, "10 / (1000 · 100)");
+    return 0;
+}
+
+# rust src/genetics.rs: test_mutation_rate_zero_bases
+fn test_mutation_rate_zero_bases() {
+    test_group("genetics: mutation rate refuses zero bases");
+    var t, v = jvn_mutation_rate(1, 0, 1);
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_hardy_weinberg_p06
+fn test_hardy_weinberg_p06() {
+    test_group("genetics: Hardy–Weinberg at p = 0.6");
+    var hw: f64[3];
+    var t, v = jvn_hardy_weinberg(0.6, &hw);
+    assert(is_ok(t) == 1, "ok");
+    assert_eq(near(hw[0], 0.36, 0.0000000001), 1, "p² 0.36");
+    assert_eq(near(hw[1], 0.48, 0.0000000001), 1, "2pq 0.48");
+    assert_eq(near(hw[2], 0.16, 0.0000000001), 1, "q² 0.16");
+    return 0;
+}
+
+# rust src/genetics.rs: test_hardy_weinberg_sum_to_one
+fn test_hardy_weinberg_sum_to_one() {
+    test_group("genetics: Hardy–Weinberg frequencies sum to 1");
+    var hw: f64[3];
+    var t, v = jvn_hardy_weinberg(0.3, &hw);
+    var s: f64 = hw[0] + hw[1];
+    var s2: f64 = s + hw[2];
+    assert_eq(near(s2, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/genetics.rs: test_hardy_weinberg_invalid_p
+fn test_hardy_weinberg_invalid_p() {
+    test_group("genetics: Hardy–Weinberg refuses p outside [0, 1]");
+    var hw: f64[3];
+    var t1, v1 = jvn_hardy_weinberg(1.5, &hw);
+    assert_eq(refused(t1, v1), 1, "1.5");
+    var t2, v2 = jvn_hardy_weinberg(-0.1, &hw);
+    assert_eq(refused(t2, v2), 1, "−0.1");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_balanced
+fn test_gc_content_balanced() {
+    test_group("genetics: GC content of ATGC");
+    var t, v = gc("ATGC");
+    assert_eq(ok_near(t, v, 0.5, 0.0000000001), 1, "0.5");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_all_gc
+fn test_gc_content_all_gc() {
+    test_group("genetics: GC content of GGCC");
+    var t, v = gc("GGCC");
+    assert_eq(ok_near(t, v, 1.0, 0.0000000001), 1, "1");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_all_at
+fn test_gc_content_all_at() {
+    test_group("genetics: GC content of AATT");
+    var t, v = gc("AATT");
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "0");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_empty
+fn test_gc_content_empty() {
+    test_group("genetics: GC content refuses an empty sequence");
+    var t, v = gc("");
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_invalid
+fn test_gc_content_invalid() {
+    test_group("genetics: GC content refuses a non-base");
+    var t, v = gc("ATXG");
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_selection_coefficient_neutral
+fn test_selection_coefficient_neutral() {
+    test_group("genetics: a neutral mutation");
+    var t, v = jvn_selection_coefficient(1.0, 1.0);
+    assert_eq(ok_near(t, v, 0.0, 0.0000000001), 1, "s = 0");
+    return 0;
+}
+
+# rust src/genetics.rs: test_selection_coefficient_beneficial
+fn test_selection_coefficient_beneficial() {
+    test_group("genetics: a beneficial mutation");
+    var t, v = jvn_selection_coefficient(1.1, 1.0);
+    assert_eq(ok_near(t, v, 0.1, 0.0000000001), 1, "s = 0.1");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_met
+fn test_translate_codon_met() {
+    test_group("genetics: ATG is M");
+    var t, c = codon_char("ATG");
+    assert(is_ok(t) == 1 && c == 77, "M");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_stop
+fn test_translate_codon_stop() {
+    test_group("genetics: TAA is a stop");
+    var t, c = codon_char("TAA");
+    assert(is_ok(t) == 1 && c == 42, "*");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_invalid
+fn test_translate_codon_invalid() {
+    test_group("genetics: XX is no codon");
+    var t, c = codon_char("XX");
+    assert_eq(refused(t, c), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gene_transfer_serde_roundtrip
+fn test_gene_transfer_serde_roundtrip() {
+    test_group("genetics: GeneTransferMechanism through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_gene_transfer_mechanism_to_json(sb, JVN_GENE_TRANSFER_MECHANISM_CONJUGATION);
+    var tr, vr = jvn_gene_transfer_mechanism_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && vr == JVN_GENE_TRANSFER_MECHANISM_CONJUGATION, "round trip");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_serde_roundtrip_all
+fn test_amino_acid_serde_roundtrip_all() {
+    test_group("genetics: every AminoAcid through JSON");
+    var aa = 0;
+    while (aa < JVN_AMINO_ACID_COUNT) {
+        var sb = str_builder_new();
+        var tw, vw = jvn_amino_acid_to_json(sb, aa);
+        var tr, vr = jvn_amino_acid_from_json(load64(sb), load64(sb + 8));
+        assert(is_ok(tw) == 1 && is_ok(tr) == 1 && vr == aa, "round trip");
+        aa = aa + 1;
+    }
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_one_letter_codes
+fn test_amino_acid_one_letter_codes() {
+    test_group("genetics: one-letter codes");
+    assert_eq(jvn_amino_acid_one_letter(JVN_AMINO_ACID_ALANINE), 65, "A");
+    assert_eq(jvn_amino_acid_one_letter(JVN_AMINO_ACID_TRYPTOPHAN), 87, "W");
+    assert_eq(jvn_amino_acid_one_letter(JVN_AMINO_ACID_STOP), 42, "*");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_three_letter_codes
+fn test_amino_acid_three_letter_codes() {
+    test_group("genetics: three-letter codes");
+    assert_eq(streq(jvn_amino_acid_three_letter(JVN_AMINO_ACID_ALANINE), "Ala"), 1, "Ala");
+    assert_eq(streq(jvn_amino_acid_three_letter(JVN_AMINO_ACID_TRYPTOPHAN), "Trp"), 1, "Trp");
+    assert_eq(streq(jvn_amino_acid_three_letter(JVN_AMINO_ACID_STOP), "Ter"), 1, "Ter");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_full_name
+fn test_amino_acid_full_name() {
+    test_group("genetics: full names");
+    assert_eq(streq(jvn_amino_acid_full_name(JVN_AMINO_ACID_ASPARTIC_ACID), "Aspartic acid"), 1, "Aspartic acid");
+    assert_eq(streq(jvn_amino_acid_full_name(JVN_AMINO_ACID_GLUTAMIC_ACID), "Glutamic acid"), 1, "Glutamic acid");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_molecular_weight_known_values
+fn test_amino_acid_molecular_weight_known_values() {
+    test_group("genetics: amino-acid weights");
+    assert_eq(near(jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_GLYCINE), 75.067, 0.001), 1, "glycine, average");
+    assert_eq(near(jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_TRYPTOPHAN), 204.228, 0.001), 1, "tryptophan");
+    var leu: f64 = jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_LEUCINE);
+    assert_eq(near(leu, jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_ISOLEUCINE), 0.0000000001), 1, "isomers");
+    assert_eq(near(jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_STOP), 0.0, 0.0000000001), 1, "Stop weighs 0");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_from_one_letter_roundtrip
+fn test_amino_acid_from_one_letter_roundtrip() {
+    test_group("genetics: each one-letter code reads back");
+    var codes = "ARNDCEQGHILKMFPSTWYV*";
+    var k = 0;
+    while (k < 21) {
+        var c = load8(codes + k);
+        var t, aa = jvn_amino_acid_from_one_letter(c);
+        assert(is_ok(t) == 1 && jvn_amino_acid_one_letter(aa) == c, "round trip");
+        k = k + 1;
+    }
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_from_one_letter_case_insensitive
+fn test_amino_acid_from_one_letter_case_insensitive() {
+    test_group("genetics: one-letter codes in lower case");
+    var t1, a1 = jvn_amino_acid_from_one_letter(97);
+    assert(is_ok(t1) == 1 && a1 == JVN_AMINO_ACID_ALANINE, "a");
+    var t2, a2 = jvn_amino_acid_from_one_letter(119);
+    assert(is_ok(t2) == 1 && a2 == JVN_AMINO_ACID_TRYPTOPHAN, "w");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_from_one_letter_invalid
+fn test_amino_acid_from_one_letter_invalid() {
+    test_group("genetics: X and Z are no codes");
+    var t1, a1 = jvn_amino_acid_from_one_letter(88);
+    assert_eq(refused(t1, a1), 1, "X");
+    var t2, a2 = jvn_amino_acid_from_one_letter(90);
+    assert_eq(refused(t2, a2), 1, "Z");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_to_aa
+fn test_translate_codon_to_aa() {
+    test_group("genetics: codons to amino acids");
+    var t1, a1 = codon_aa("ATG");
+    assert(is_ok(t1) == 1 && a1 == JVN_AMINO_ACID_METHIONINE, "ATG Met");
+    var t2, a2 = codon_aa("TAA");
+    assert(is_ok(t2) == 1 && a2 == JVN_AMINO_ACID_STOP, "TAA Stop");
+    var t3, a3 = codon_aa("TGG");
+    assert(is_ok(t3) == 1 && a3 == JVN_AMINO_ACID_TRYPTOPHAN, "TGG Trp");
+    var t4, a4 = codon_aa("TTT");
+    assert(is_ok(t4) == 1 && a4 == JVN_AMINO_ACID_PHENYLALANINE, "TTT Phe");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_to_aa_case_insensitive
+fn test_translate_codon_to_aa_case_insensitive() {
+    test_group("genetics: codons in either case");
+    var t1, a1 = codon_aa("atg");
+    assert(is_ok(t1) == 1 && a1 == JVN_AMINO_ACID_METHIONINE, "atg");
+    var t2, a2 = codon_aa("Atg");
+    assert(is_ok(t2) == 1 && a2 == JVN_AMINO_ACID_METHIONINE, "Atg");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_to_aa_invalid
+fn test_translate_codon_to_aa_invalid() {
+    test_group("genetics: no codon of the wrong length");
+    var t1, a1 = codon_aa("XX");
+    assert_eq(refused(t1, a1), 1, "XX");
+    var t2, a2 = codon_aa("ATGC");
+    assert_eq(refused(t2, a2), 1, "ATGC");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_backwards_compat
+fn test_translate_codon_backwards_compat() {
+    test_group("genetics: translate_codon is translate_codon_to_aa's one-letter code");
+    var t1, c = codon_char("ATG");
+    var t2, aa = codon_aa("ATG");
+    assert(is_ok(t1) == 1 && c == 77 && c == jvn_amino_acid_one_letter(aa), "M both ways");
+    return 0;
+}
+
+# rust src/genetics.rs: test_all_64_codons_covered
+fn test_all_64_codons_covered() {
+    test_group("genetics: all 64 codons decode");
+    var bases = "ATGC";
+    var codon[4];
+    var count = 0;
+    var i = 0;
+    while (i < 64) {
+        store8(&codon, load8(bases + i / 16));
+        store8(&codon + 1, load8(bases + (i / 4) % 4));
+        store8(&codon + 2, load8(bases + i % 4));
+        var t, aa = jvn_translate_codon_to_aa(&codon, 3);
+        assert(is_ok(t) == 1, "in the table");
+        count = count + 1;
+        i = i + 1;
+    }
+    assert_eq(count, 64, "64");
+    return 0;
+}
+
+# rust src/genetics.rs: test_codon_degeneracy_known_values
+fn test_codon_degeneracy_known_values() {
+    test_group("genetics: codon degeneracy");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_METHIONINE), 1, "Met 1");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_TRYPTOPHAN), 1, "Trp 1");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_LEUCINE), 6, "Leu 6");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_ARGININE), 6, "Arg 6");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_SERINE), 6, "Ser 6");
+    assert_eq(jvn_codon_degeneracy(JVN_AMINO_ACID_STOP), 3, "Stop 3");
+    return 0;
+}
+
+# rust src/genetics.rs: test_codon_degeneracy_sums_to_64
+fn test_codon_degeneracy_sums_to_64() {
+    test_group("genetics: the degeneracies sum to 64");
+    var total = 0;
+    var aa = 0;
+    while (aa < JVN_AMINO_ACID_COUNT) {
+        total = total + jvn_codon_degeneracy(aa);
+        aa = aa + 1;
+    }
+    assert_eq(total, 64, "64");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_charge_classes
+fn test_amino_acid_charge_classes() {
+    test_group("genetics: charge classes");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_ARGININE), JVN_CHARGE_CLASS_POSITIVE, "Arg +");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_HISTIDINE), JVN_CHARGE_CLASS_POSITIVE, "His +");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_LYSINE), JVN_CHARGE_CLASS_POSITIVE, "Lys +");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_ASPARTIC_ACID), JVN_CHARGE_CLASS_NEGATIVE, "Asp −");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_GLUTAMIC_ACID), JVN_CHARGE_CLASS_NEGATIVE, "Glu −");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_SERINE), JVN_CHARGE_CLASS_POLAR, "Ser polar");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_ALANINE), JVN_CHARGE_CLASS_NONPOLAR, "Ala nonpolar");
+    assert_eq(jvn_amino_acid_charge_class(JVN_AMINO_ACID_ISOLEUCINE), JVN_CHARGE_CLASS_NONPOLAR, "Ile nonpolar");
+    return 0;
+}
+
+# rust src/genetics.rs: test_hydrophobicity_extremes
+fn test_hydrophobicity_extremes() {
+    test_group("genetics: the hydrophobicity extremes");
+    assert_eq(near(jvn_amino_acid_hydrophobicity(JVN_AMINO_ACID_ISOLEUCINE), 4.5, 0.0000000001), 1, "Ile 4.5");
+    assert_eq(near(jvn_amino_acid_hydrophobicity(JVN_AMINO_ACID_ARGININE), -4.5, 0.0000000001), 1, "Arg −4.5");
+    return 0;
+}
+
+# rust src/genetics.rs: test_hydrophobicity_scale_range
+fn test_hydrophobicity_scale_range() {
+    test_group("genetics: every hydrophobicity on the Kyte–Doolittle scale");
+    var aa = 0;
+    while (aa < JVN_AMINO_ACID_STOP) {
+        var h: f64 = jvn_amino_acid_hydrophobicity(aa);
+        assert(h >= -4.5 && h <= 4.5, "in [−4.5, 4.5]");
+        aa = aa + 1;
+    }
+    return 0;
+}
+
+# rust src/genetics.rs: test_isoelectric_point_known_values
+fn test_isoelectric_point_known_values() {
+    test_group("genetics: isoelectric points");
+    var asp: f64 = jvn_amino_acid_isoelectric_point(JVN_AMINO_ACID_ASPARTIC_ACID);
+    var glu: f64 = jvn_amino_acid_isoelectric_point(JVN_AMINO_ACID_GLUTAMIC_ACID);
+    var arg: f64 = jvn_amino_acid_isoelectric_point(JVN_AMINO_ACID_ARGININE);
+    var lys: f64 = jvn_amino_acid_isoelectric_point(JVN_AMINO_ACID_LYSINE);
+    assert(asp < 4.0 && glu < 4.0, "acidic below 4");
+    assert(arg > 9.0 && lys > 9.0, "basic above 9");
+    assert_eq(near(jvn_amino_acid_isoelectric_point(JVN_AMINO_ACID_HISTIDINE), 7.59, 0.01), 1, "His ~7.6");
+    return 0;
+}
+
+# rust src/genetics.rs: test_charge_class_serde_roundtrip
+fn test_charge_class_serde_roundtrip() {
+    test_group("genetics: ChargeClass through JSON");
+    var sb = str_builder_new();
+    var tw, vw = jvn_charge_class_to_json(sb, JVN_CHARGE_CLASS_POSITIVE);
+    var tr, vr = jvn_charge_class_from_json(load64(sb), load64(sb + 8));
+    assert(is_ok(tw) == 1 && is_ok(tr) == 1 && vr == JVN_CHARGE_CLASS_POSITIVE, "round trip");
+    return 0;
+}
+
+# rust src/genetics.rs: test_reverse_complement_simple
+fn test_reverse_complement_simple() {
+    test_group("genetics: reverse complement of ATGC");
+    assert_eq(rc_is("ATGC", "GCAT"), 1, "GCAT");
+    return 0;
+}
+
+# rust src/genetics.rs: test_reverse_complement_palindrome
+fn test_reverse_complement_palindrome() {
+    test_group("genetics: a palindromic reverse complement");
+    assert_eq(rc_is("ATAT", "ATAT"), 1, "ATAT");
+    return 0;
+}
+
+# rust src/genetics.rs: test_reverse_complement_case_insensitive
+fn test_reverse_complement_case_insensitive() {
+    test_group("genetics: reverse complement in lower case");
+    assert_eq(rc_is("atgc", "GCAT"), 1, "upper-case GCAT");
+    return 0;
+}
+
+# rust src/genetics.rs: test_reverse_complement_invalid
+fn test_reverse_complement_invalid() {
+    test_group("genetics: reverse complement refuses a non-base");
+    var out: u8[8];
+    var t, v = jvn_reverse_complement("ATXG", 4, &out, 8);
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_met_only
+fn test_translate_orf_met_only() {
+    test_group("genetics: ORF ATG");
+    assert_eq(orf_is("ATG", "M"), 1, "M");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_with_stop
+fn test_translate_orf_with_stop() {
+    test_group("genetics: an ORF stops at its stop codon");
+    assert_eq(orf_is("ATGGCTTAA", "MA"), 1, "MA");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_no_stop
+fn test_translate_orf_no_stop() {
+    test_group("genetics: an ORF without a stop reads to the end");
+    assert_eq(orf_is("ATGGCTGCT", "MAA"), 1, "MAA");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_partial_codon_ignored
+fn test_translate_orf_partial_codon_ignored() {
+    test_group("genetics: a trailing partial codon is ignored");
+    assert_eq(orf_is("ATGGC", "M"), 1, "M");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_empty
+fn test_translate_orf_empty() {
+    test_group("genetics: an empty ORF");
+    assert_eq(orf_is("", ""), 1, "empty");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_invalid
+fn test_translate_orf_invalid() {
+    test_group("genetics: an ORF refuses a non-base codon");
+    var out: u8[8];
+    var t, v = jvn_translate_orf("XYZ", 3, &out, 8);
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_protein_molecular_weight_single_aa
+fn test_protein_molecular_weight_single_aa() {
+    test_group("genetics: one glycine, no peptide bond");
+    var t, v = pmw("G");
+    assert_eq(ok_near(t, v, 75.067, 0.001), 1, "75.067");
+    return 0;
+}
+
+# rust src/genetics.rs: test_protein_molecular_weight_dipeptide
+fn test_protein_molecular_weight_dipeptide() {
+    test_group("genetics: Gly-Ala");
+    var t, v = pmw("GA");
+    assert_eq(ok_near(t, v, 146.146, 0.001), 1, "75.067 + 89.094 − 18.015");
+    return 0;
+}
+
+# rust src/genetics.rs: test_protein_molecular_weight_ignores_stop
+fn test_protein_molecular_weight_ignores_stop() {
+    test_group("genetics: a stop adds no weight");
+    var t1, v1 = pmw("GA*");
+    var t2, v2 = pmw("GA");
+    assert_eq(near(okf(t1, v1), okf(t2, v2), 0.0000000001), 1, "equal");
+    return 0;
+}
+
+# rust src/genetics.rs: test_protein_molecular_weight_empty
+fn test_protein_molecular_weight_empty() {
+    test_group("genetics: protein weight refuses an empty sequence");
+    var t, v = pmw("");
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_protein_molecular_weight_invalid
+fn test_protein_molecular_weight_invalid() {
+    test_group("genetics: protein weight refuses X");
+    var t, v = pmw("GXA");
+    assert_eq(refused(t, v), 1, "refused");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_to_protein_mw_pipeline
+fn test_translate_orf_to_protein_mw_pipeline() {
+    test_group("genetics: DNA to protein to weight");
+    var out: u8[16];
+    var t, n = jvn_translate_orf("ATGGCTTAA", 9, &out, 16);
+    var tw, w = jvn_protein_molecular_weight(&out, n);
+    assert_eq(ok_near(tw, w, 220.287, 0.001), 1, "M + A − water");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_ordering
+fn test_amino_acid_ordering() {
+    test_group("genetics: AminoAcid's declaration order");
+    assert(JVN_AMINO_ACID_ALANINE < JVN_AMINO_ACID_ARGININE, "Ala < Arg");
+    assert(JVN_AMINO_ACID_VALINE < JVN_AMINO_ACID_STOP, "Val < Stop");
+    return 0;
+}
+
+# rust src/genetics.rs: test_amino_acid_count
+fn test_amino_acid_count() {
+    test_group("genetics: 21 distinct amino-acid values");
+    assert_eq(JVN_AMINO_ACID_COUNT, 21, "20 and Stop");
+    var aa = 0;
+    var distinct = 1;
+    while (aa < JVN_AMINO_ACID_COUNT) {
+        var bb = aa + 1;
+        while (bb < JVN_AMINO_ACID_COUNT) {
+            if (streq(jvn_amino_acid_name(aa), jvn_amino_acid_name(bb)) == 1) { distinct = 0; }
+            bb = bb + 1;
+        }
+        aa = aa + 1;
+    }
+    assert_eq(distinct, 1, "all unique");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_non_ascii_is_error_not_panic
+fn test_translate_orf_non_ascii_is_error_not_panic() {
+    test_group("genetics: a non-ASCII ORF is an error, not a crash");
+    var out: u8[16];
+    var t1, v1 = jvn_translate_orf("ATG\xc3\x89AA", 7, &out, 16);
+    assert_eq(refused(t1, v1), 1, "ATGÉAA");
+    var t2, v2 = jvn_translate_orf("A\xc3\x89TGGG", 7, &out, 16);
+    assert_eq(refused(t2, v2), 1, "AÉTGGG");
+    var t3, v3 = jvn_translate_orf("\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e", 9, &out, 16);
+    assert_eq(refused(t3, v3), 1, "日本語");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_orf_case_insensitive_and_partial_codon
+fn test_translate_orf_case_insensitive_and_partial_codon() {
+    test_group("genetics: a mixed-case ORF with a partial codon");
+    assert_eq(orf_is("atgGCCtg", "MA"), 1, "MA");
+    return 0;
+}
+
+# rust src/genetics.rs: test_gc_content_reports_offending_char
+fn test_gc_content_reports_offending_char() {
+    test_group("genetics: the offending character of a refused GC content");
+    var s = "ACGT\xc3\xa9";
+    var t, v = jvn_gc_content(s, 6);
+    assert_eq(refused(t, v), 1, "refused");
+    assert_eq(jvn_dna_invalid_char(s, 6), 233, "é (U+00E9), what Rust's message names");
+    var t2, v2 = gc("gcGC");
+    assert_eq(ok_near(t2, v2, 1.0, 0.000000000001), 1, "gcGC is 1");
+    return 0;
+}
+
+# rust src/genetics.rs: test_reverse_complement_reports_offending_char
+fn test_reverse_complement_reports_offending_char() {
+    test_group("genetics: the offending character of a refused reverse complement");
+    var out: u8[8];
+    var t, v = jvn_reverse_complement("ACGXT", 5, &out, 8);
+    assert_eq(refused(t, v), 1, "refused");
+    assert_eq(jvn_dna_invalid_char("ACGXT", 5), 88, "X");
+    return 0;
+}
+
+# rust src/genetics.rs: test_translate_codon_wrong_length
+fn test_translate_codon_wrong_length() {
+    test_group("genetics: codons of the wrong byte length");
+    var t1, v1 = codon_aa("AT");
+    assert_eq(refused(t1, v1), 1, "AT");
+    var t2, v2 = codon_aa("ATGA");
+    assert_eq(refused(t2, v2), 1, "ATGA");
+    var t3, v3 = jvn_translate_codon_to_aa("\xc3\xa9", 2);
+    assert_eq(refused(t3, v3), 1, "é is 2 bytes");
+    return 0;
+}
+
+# ── integration.rs ──
+
+# rust tests/integration.rs: test_hardy_weinberg_p06
+fn test_integration_hardy_weinberg_p06() {
+    test_group("integration: Hardy–Weinberg at p = 0.6");
+    var hw: f64[3];
+    var t, v = jvn_hardy_weinberg(0.6, &hw);
+    assert(is_ok(t) == 1 && near(hw[0], 0.36, 0.0000000001) == 1 && near(hw[1], 0.48, 0.0000000001) == 1 &&
+        near(hw[2], 0.16, 0.0000000001) == 1, "0.36, 0.48, 0.16");
+    return 0;
+}
+
+# rust tests/integration.rs: test_gc_content_50_percent
+fn test_integration_gc_content_50_percent() {
+    test_group("integration: ATGC is 50 % GC");
+    var t, v = gc("ATGC");
+    assert_eq(ok_near(t, v, 0.5, 0.0000000001), 1, "0.5");
+    return 0;
+}
+
+# rust tests/integration.rs: test_dna_to_protein_pipeline
+fn test_integration_dna_to_protein_pipeline() {
+    test_group("integration: DNA to protein to weight");
+    var out: u8[16];
+    var t, n = jvn_translate_orf("ATGGCTTGGTAA", 12, &out, 16);
+    assert(is_ok(t) == 1 && n == 3 && memeq(&out, "MAW", 3) == 1, "MAW");
+    var tw, w = jvn_protein_molecular_weight(&out, n);
+    var x: f64 = okf(tw, w);
+    assert(x > 0.0, "a positive weight");
+    return 0;
+}
+
+# rust tests/integration.rs: test_reverse_complement_involution
+fn test_integration_reverse_complement_involution() {
+    test_group("integration: the reverse complement is an involution");
+    var once: u8[16];
+    var twice: u8[16];
+    var t1, n1 = jvn_reverse_complement("ATGCGATCGA", 10, &once, 16);
+    var t2, n2 = jvn_reverse_complement(&once, n1, &twice, 16);
+    assert(is_ok(t2) == 1 && memeq(&twice, "ATGCGATCGA", 10) == 1, "back to the (upper-case) start");
+    return 0;
+}
+
+# ── validation.rs ──
+
+# rust tests/validation.rs: validate_ecoli_gc_range
+fn test_validate_ecoli_gc_range() {
+    test_group("validation: an E. coli-like sequence near 50 % GC (Blattner 1997)");
+    var t, v = gc("ATGCATGCATGC");
+    assert_eq(ok_near(t, v, 0.5, 0.01), 1, "0.5");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_standard_genetic_code
+fn test_validate_standard_genetic_code() {
+    test_group("validation: the standard code's start and stops (Crick 1968)");
+    var t1, a1 = codon_aa("ATG");
+    assert(is_ok(t1) == 1 && a1 == JVN_AMINO_ACID_METHIONINE, "ATG Met");
+    var t2, a2 = codon_aa("TAA");
+    var t3, a3 = codon_aa("TAG");
+    var t4, a4 = codon_aa("TGA");
+    assert(a2 == JVN_AMINO_ACID_STOP && a3 == JVN_AMINO_ACID_STOP && a4 == JVN_AMINO_ACID_STOP, "three stops");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_amino_acid_mw_extremes
+fn test_validate_amino_acid_mw_extremes() {
+    test_group("validation: glycine the lightest, tryptophan the heaviest (NIST)");
+    var gly: f64 = jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_GLYCINE);
+    var trp: f64 = jvn_amino_acid_molecular_weight(JVN_AMINO_ACID_TRYPTOPHAN);
+    assert_eq(near(gly, 75.067, 0.005), 1, "glycine");
+    assert_eq(near(trp, 204.228, 0.01), 1, "tryptophan");
+    assert(gly < trp, "Gly < Trp");
+    return 0;
+}
+
+# rust tests/validation.rs: validate_kyte_doolittle_extremes
+fn test_validate_kyte_doolittle_extremes() {
+    test_group("validation: the Kyte–Doolittle extremes (1982)");
+    assert_eq(near(jvn_amino_acid_hydrophobicity(JVN_AMINO_ACID_ISOLEUCINE), 4.5, 0.0000000001), 1, "Ile");
+    assert_eq(near(jvn_amino_acid_hydrophobicity(JVN_AMINO_ACID_ARGININE), -4.5, 0.0000000001), 1, "Arg");
+    return 0;
+}
+
+# ── the port's contracts (ADR 005 rows 13 and 15) ──
+
+# Caller buffers: reverse_complement's and translate_orf's capacity, translate_orf's counting call, an empty input.
+fn test_port_buffers() {
+    test_group("port: the sequence buffers");
+    var out: u8[8];
+    var t1, e1 = jvn_reverse_complement("ATGC", 4, &out, 3);
+    assert(is_err_result(t1) == 1 && e1 == JVN_ERR_BUFFER_TOO_SMALL, "4 bases into 3: BufferTooSmall");
+    var t2, e2 = jvn_reverse_complement("ATXC", 4, &out, 3);
+    assert_eq(refused(t2, e2), 1, "an invalid base is refused before the capacity is checked");
+    var t3, n3 = jvn_translate_orf("ATGGCTGCTTAA", 12, 0, 0);
+    assert(is_ok(t3) == 1 && n3 == 3, "out = 0 counts: 3");
+    var t4, e4 = jvn_translate_orf("ATGGCTGCTTAA", 12, &out, 2);
+    assert(is_err_result(t4) == 1 && e4 == JVN_ERR_BUFFER_TOO_SMALL, "3 residues into 2: BufferTooSmall");
+    var t5, n5 = jvn_translate_orf("ATGTAAXYZ", 9, &out, 8);
+    assert(is_ok(t5) == 1 && n5 == 1, "a codon after the stop is never read");
+    var t6, n6 = jvn_reverse_complement("", 0, &out, 0);
+    assert(is_ok(t6) == 1 && n6 == 0, "an empty sequence reverse-complements to nothing");
+    return 0;
+}
+
+# The offending character: ASCII, multi-byte UTF-8, bytes that are no UTF-8 (U+FFFD), none.
+fn test_port_invalid_char() {
+    test_group("port: jvn_dna_invalid_char");
+    assert_eq(jvn_dna_invalid_char("ACGT", 4), 0 - 1, "none");
+    assert_eq(jvn_dna_invalid_char("acgtN", 5), 78, "N");
+    assert_eq(jvn_dna_invalid_char("A\xe6\x97\xa5", 4), 26085, "日 (U+65E5)");
+    assert_eq(jvn_dna_invalid_char("A\xf0\x9f\x98\x80", 5), 128512, "😀 (U+1F600)");
+    assert_eq(jvn_dna_invalid_char("AC\xff", 3), 65533, "0xFF: U+FFFD");
+    assert_eq(jvn_dna_invalid_char("AC\xc3", 3), 65533, "a cut sequence: U+FFFD");
+    assert_eq(jvn_dna_invalid_char("A\xed\xa0\x80", 4), 65533, "a surrogate: U+FFFD");
+    var z[2];
+    store8(&z, 65);
+    store8(&z + 1, 0);
+    assert_eq(jvn_dna_invalid_char(&z, 2), 0, "NUL");
+    return 0;
+}
+
+# Values that are no variant (ADR 005 row 13), a char that is no amino acid code, the u64 counts read unsigned.
+fn test_port_out_of_range() {
+    test_group("port: out-of-range amino acids, chars and counts");
+    assert_eq(jvn_amino_acid_one_letter(21), 0, "one_letter 0");
+    assert_eq(jvn_amino_acid_three_letter(0 - 1), 0, "three_letter 0");
+    assert_eq(jvn_amino_acid_full_name(99), 0, "full_name 0");
+    var w: f64 = jvn_amino_acid_molecular_weight(21);
+    assert(w != w, "molecular_weight NaN");
+    var h: f64 = jvn_amino_acid_hydrophobicity(21);
+    var pi: f64 = jvn_amino_acid_isoelectric_point(21);
+    assert(h != h && pi != pi, "hydrophobicity, isoelectric_point NaN");
+    assert_eq(jvn_amino_acid_charge_class(21), 0 - 1, "charge_class -1");
+    assert_eq(jvn_codon_degeneracy(21), 0, "codon_degeneracy 0");
+    var sb = str_builder_new();
+    var tj, ej = jvn_amino_acid_to_json(sb, 21);
+    assert(is_err_result(tj) == 1 && ej == JVN_ERR_COMPUTATION_ERROR && load64(sb + 8) == 0, "no JSON");
+    var t1, a1 = jvn_amino_acid_from_one_letter(233);
+    assert_eq(refused(t1, a1), 1, "é");
+    var t2, a2 = jvn_amino_acid_from_one_letter(383);
+    assert_eq(refused(t2, a2), 1, "ſ: to_ascii_uppercase leaves it (Unicode would make it S)");
+    var t3, a3 = jvn_amino_acid_from_one_letter(0 - 1);
+    assert_eq(refused(t3, a3), 1, "-1 is no char");
+    var t4, a4 = jvn_amino_acid_from_one_letter(1114112 + 65);
+    assert_eq(refused(t4, a4), 1, "past U+10FFFF is no char");
+    var t5, v5 = jvn_mutation_rate(0 - 1, 1, 1);
+    assert_eq(ok_near(t5, v5, 18446744073709551616.0, 1.0), 1, "u64::MAX mutations, read unsigned: 2^64");
+    return 0;
+}
+
+# Runs every test and reports.
+fn main() {
+    alloc_init();
+    test_mutation_rate();
+    test_mutation_rate_zero_bases();
+    test_hardy_weinberg_p06();
+    test_hardy_weinberg_sum_to_one();
+    test_hardy_weinberg_invalid_p();
+    test_gc_content_balanced();
+    test_gc_content_all_gc();
+    test_gc_content_all_at();
+    test_gc_content_empty();
+    test_gc_content_invalid();
+    test_selection_coefficient_neutral();
+    test_selection_coefficient_beneficial();
+    test_translate_codon_met();
+    test_translate_codon_stop();
+    test_translate_codon_invalid();
+    test_gene_transfer_serde_roundtrip();
+    test_amino_acid_serde_roundtrip_all();
+    test_amino_acid_one_letter_codes();
+    test_amino_acid_three_letter_codes();
+    test_amino_acid_full_name();
+    test_amino_acid_molecular_weight_known_values();
+    test_amino_acid_from_one_letter_roundtrip();
+    test_amino_acid_from_one_letter_case_insensitive();
+    test_amino_acid_from_one_letter_invalid();
+    test_translate_codon_to_aa();
+    test_translate_codon_to_aa_case_insensitive();
+    test_translate_codon_to_aa_invalid();
+    test_translate_codon_backwards_compat();
+    test_all_64_codons_covered();
+    test_codon_degeneracy_known_values();
+    test_codon_degeneracy_sums_to_64();
+    test_amino_acid_charge_classes();
+    test_hydrophobicity_extremes();
+    test_hydrophobicity_scale_range();
+    test_isoelectric_point_known_values();
+    test_charge_class_serde_roundtrip();
+    test_reverse_complement_simple();
+    test_reverse_complement_palindrome();
+    test_reverse_complement_case_insensitive();
+    test_reverse_complement_invalid();
+    test_translate_orf_met_only();
+    test_translate_orf_with_stop();
+    test_translate_orf_no_stop();
+    test_translate_orf_partial_codon_ignored();
+    test_translate_orf_empty();
+    test_translate_orf_invalid();
+    test_protein_molecular_weight_single_aa();
+    test_protein_molecular_weight_dipeptide();
+    test_protein_molecular_weight_ignores_stop();
+    test_protein_molecular_weight_empty();
+    test_protein_molecular_weight_invalid();
+    test_translate_orf_to_protein_mw_pipeline();
+    test_amino_acid_ordering();
+    test_amino_acid_count();
+    test_translate_orf_non_ascii_is_error_not_panic();
+    test_translate_orf_case_insensitive_and_partial_codon();
+    test_gc_content_reports_offending_char();
+    test_reverse_complement_reports_offending_char();
+    test_translate_codon_wrong_length();
+    test_integration_hardy_weinberg_p06();
+    test_integration_gc_content_50_percent();
+    test_integration_dna_to_protein_pipeline();
+    test_integration_reverse_complement_involution();
+    test_validate_ecoli_gc_range();
+    test_validate_standard_genetic_code();
+    test_validate_amino_acid_mw_extremes();
+    test_validate_kyte_doolittle_extremes();
+    test_port_buffers();
+    test_port_invalid_char();
+    test_port_out_of_range();
+    return assert_summary();
+}
+
+var exit_code = main();
+if (exit_code > 0) { exit_code = 1; }
+sys_exit_group(exit_code);

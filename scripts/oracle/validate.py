@@ -83,6 +83,12 @@ CLASS.update({"metabolism::hill_equation": "C", "metabolism::emax_model": "C", "
 CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
               for ty in ("InhibitionType", "FermentationType", "Reaction", "MetabolicNetwork", "FbaResult")})
 CLASS.update({"metabolism::flux_balance_analysis": "B", "metabolism::flux_variability_analysis": "B"})
+CLASS.update({f"genetics::{fn}": "B" for fn in ("mutation_rate", "hardy_weinberg", "selection_coefficient", "gc_content",
+                                                "protein_molecular_weight")})
+CLASS.update({f"genetics::{fn}": "A" for fn in ("invalid_dna_char", "translate_codon_to_aa", "translate_codon",
+                                                "codon_degeneracy", "reverse_complement", "translate_orf")})
+CLASS.update({f"serde_json::{op}<{ty}>": "A" for op in ("to_string", "from_slice")
+              for ty in ("AminoAcid", "ChargeClass", "GeneTransferMechanism")})
 
 
 # ── binary64 from its bits, and exact rounding to binary64 ─────────────────────────────────────────────────────────
@@ -588,7 +594,7 @@ def check_genetics_tables(root, rows):
         elif fn == "AminoAcid::from_one_letter":
             ch = g.unpct(ins[0][2:]).decode()
             arms = t["from_one_letter"]
-            hit = arms.get(ch.upper())
+            hit = arms.get(ch.upper() if ch.isascii() else ch)     # Rust's to_ascii_uppercase: ASCII letters only
             ok = outs == (["e:AminoAcid." + hit.removeprefix("Ok(Self::").rstrip(")")] if hit else ["E:ComputationError"])
         else:
             ok = False
@@ -691,6 +697,21 @@ def check_data_files(root):
             bad.append(f"from_letter {ch}")
     if chr(int(d["_JVN_AMINO_ACID_STOP_CODE"])) != "*" or arms.get("*") != "Ok(Self::Stop)":
         bad.append("STOP_CODE")
+    order = [d_ for d_ in "TCAG"]
+    if [chr(int(x)) for x in d["_JVN_BASE_LETTER"]] != order:
+        bad.append("_JVN_BASE_LETTER")
+    codon_bases = {ch for k_ in t["decode_codon"] if len(k_) == 3 and k_.isupper() for ch in k_}
+    for byte in range(256):
+        up = chr(byte).upper() if byte < 128 else chr(byte)
+        want = order.index(up) if up in codon_bases else 255
+        if int(d["_JVN_BASE_INDEX"][byte]) != want:
+            bad.append(f"_JVN_BASE_INDEX[{byte}]")
+    deg = {k.removeprefix("AminoAcid::"): int(v) for k, v in t["codon_degeneracy"].items()}
+    for k, v in enumerate(aa):
+        n_codons = sum(1 for k_, c in t["decode_codon"].items()
+                       if len(k_) == 3 and set(k_) <= set("TCAG") and c == f"Ok(AminoAcid::{v})")
+        if int(d["_JVN_AMINO_ACID_CODON_DEGENERACY"][k]) != deg.get(v) or deg.get(v) != n_codons:
+            bad.append(f"codon_degeneracy {v}: generated, the source's match and the codon table must agree")
     for b in bad:
         print("  FAILED data file:", b)
     print(f"data files: src/constants.cyr ({len(c)} consts), src/genetics_data.cyr ({len(d)} items): "
@@ -2059,6 +2080,151 @@ def _mb_flux_row(fn, structs, ins, outs, fx):
         return False
 
 
+# ── genetics (M4): genetics.rs's behaviour a second time ──
+#
+# On genetics_spec's line scan of the source (not rustsrc.py's readers): the codon table, the one-letter arms, the
+# one-letter codes, the weights and codon_degeneracy; every + − × ÷ an exact rational rounded once, a u64 as f64 by
+# u64_as_f64's hand rounding; sequences as byte loops written again; a character's scalar value by its UTF-8 lead
+# byte and check_json.utf8_valid.
+
+def _gn_upper(b):
+    return b - 32 if 97 <= b <= 122 else b
+
+
+def _gn_codon(t, codon):
+    """decode_codon on 3 bytes: the variant, or raises _Refused."""
+    key = bytes(_gn_upper(b) for b in codon)
+    if len(key) != 3 or any(b not in b"TCAG" for b in key):
+        raise _Refused("ComputationError")
+    return t["decode_codon"][key.decode()].removeprefix("Ok(AminoAcid::").rstrip(")")
+
+
+def _gn_scalar(b, i):
+    """The scalar value of the character starting at byte i (U+FFFD where the bytes there are no UTF-8)."""
+    lead = b[i]
+    n = 1 if lead < 0x80 else 2 if lead >> 5 == 6 else 3 if lead >> 4 == 14 else 4 if lead >> 3 == 30 else 0
+    piece = b[i:i + n]
+    if n == 0 or len(piece) != n or not check_json.utf8_valid(piece):
+        return 0xFFFD
+    if n == 1:
+        return lead
+    v = lead & (0x7F >> n)
+    for c in piece[1:]:
+        v = (v << 6) | (c & 0x3F)
+    return v
+
+
+def _gn_eval(fn, ins, t):
+    """genetics::<fn> on its input tokens: the expected output tokens, or raises _Refused."""
+    if fn == "mutation_rate":
+        mu, b, gens = (tok_i(x) for x in ins)
+        if b == 0 or gens == 0:
+            raise _Refused("ComputationError")
+        return ["f", x_div(u64_as_f64(mu), x_mul(u64_as_f64(b), u64_as_f64(gens)))]
+    if fn == "hardy_weinberg":
+        p = fbits(tok_f(ins[0]))
+        _fin(p)
+        if p < 0.0 or p > 1.0:
+            raise _Refused("ComputationError")
+        q = x_sub(1.0, p)
+        return ["f", x_mul(p, p), x_mul(x_mul(2.0, p), q), x_mul(q, q)]
+    if fn == "selection_coefficient":
+        fm, fw = (fbits(tok_f(x)) for x in ins)
+        _fin(fm)
+        _pos(fw)
+        return ["f", x_div(x_sub(fm, fw), fw)]
+    b = check_json.unpct(ins[0][2:]) if ins and ins[0].startswith("s:") else b""
+    if fn == "gc_content":
+        if not b:
+            raise _Refused("ComputationError")
+        gc = 0
+        for c in b:
+            if _gn_upper(c) in b"GC":
+                gc += 1
+            elif _gn_upper(c) not in b"AT":
+                raise _Refused("ComputationError")
+        return ["f", x_div(u64_as_f64(gc), u64_as_f64(len(b)))]
+    if fn == "invalid_dna_char":
+        for i, c in enumerate(b):
+            if _gn_upper(c) not in b"ACGT":
+                return [f"i:{_gn_scalar(b, i)}"]
+        return ["i:-1"]
+    if fn == "reverse_complement":
+        pairs = {65: 84, 84: 65, 71: 67, 67: 71}
+        out = bytearray()
+        for k in range(len(b) - 1, -1, -1):
+            u = _gn_upper(b[k])
+            if u not in pairs:
+                raise _Refused("ComputationError")
+            out.append(pairs[u])
+        return ["s:" + g.pct_bytes(bytes(out))]
+    if fn in ("translate_codon_to_aa", "translate_codon"):
+        if len(b) != 3:
+            raise _Refused("ComputationError")
+        v = _gn_codon(t, b)
+        return [f"e:AminoAcid.{v}"] if fn == "translate_codon_to_aa" else ["s:" + g.pct_bytes(
+            t["one_letter"][v].strip("'").encode())]
+    if fn == "translate_orf":
+        out = ""
+        k = 0
+        while k + 3 <= len(b):
+            v = _gn_codon(t, b[k:k + 3])
+            if v == "Stop":
+                break
+            out += t["one_letter"][v].strip("'")
+            k += 3
+        return ["s:" + g.pct_bytes(out.encode())]
+    if fn == "protein_molecular_weight":
+        if not b:
+            raise _Refused("ComputationError")
+        total, count = 0.0, 0
+        arms = t["from_one_letter"]
+        for c in b:
+            if c == 42:
+                continue
+            hit = arms.get(chr(_gn_upper(c))) if c < 128 else None
+            if hit is None:
+                raise _Refused("ComputationError")
+            total = x_add(total, float(t["molecular_weight"][hit.removeprefix("Ok(Self::").rstrip(")")]))
+            count += 1
+        if count == 0:
+            raise _Refused("ComputationError")
+        if count > 1:
+            total = x_sub(total, x_mul(u64_as_f64(count - 1), 18.015))
+        return ["f", total]
+    if fn == "codon_degeneracy":
+        v = ins[0].split(".", 1)[1]
+        return [f"i:{t['codon_degeneracy']['AminoAcid::' + v]}"]
+    raise KeyError(fn)
+
+
+def check_genetics(root, rows):
+    enums, t = genetics_spec(root)
+    bad = 0
+    for fn, cls, ins, outs in rows:
+        if fn.startswith("serde_json::to_string<"):
+            ty = fn[len("serde_json::to_string<"):-1]
+            v = ins[0].split(".", 1)[1]
+            ok = v in enums[ty] and outs == ["s:" + g.pct_bytes(check_json.text_str(v.encode()))]
+        elif fn.startswith("serde_json::from_slice<"):
+            ty = fn[len("serde_json::from_slice<"):-1]
+            ok = outs == _unit_read(check_json.unpct(ins[0][2:]), enums[ty], ty)
+        else:
+            try:
+                want = _gn_eval(fn.split("::", 1)[1], ins, t)
+                if want[0] == "f":
+                    ok = len(outs) == len(want) - 1 and all(same_f(o, x) for o, x in zip(outs, want[1:]))
+                else:
+                    ok = outs == want
+            except _Refused as e:
+                ok = outs == [f"E:{e.variant}"]
+        if not ok:
+            bad += 1
+            if bad <= 5:
+                print(f"  FAILED genetics: {fn} {' '.join(ins)[:100]} -> {' '.join(outs)[:80]}")
+    return bad
+
+
 def check_metabolism(root, rows):
     fx = _FluxExact()
     structs = metabolism_structs(root)
@@ -2196,6 +2362,8 @@ def main(argv):
             bad += check_lp(rows)
         if name == "metabolism":
             bad += check_metabolism(root, rows)
+        if name == "genetics":
+            bad += check_genetics(root, rows)
         if name == "json":
             n_json, b_json, lim = check_json.check(root, gold / "json.tsv")
             bad += b_json

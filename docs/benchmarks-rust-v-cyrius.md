@@ -24,6 +24,10 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 | metabolism/net_production | 19.34 ns | 59 ns | 3.1× | M3 part 2a |
 | metabolism/fba_core_17rxn | 5.15 µs | 70.7 µs | 13.7× | M3 part 2b |
 | metabolism/fva_core_17rxn | 195.2 µs | 2.73 ms | 14.0× | M3 part 2b |
+| genetics/gc_content_32bp | 34.04 ns | 78 ns | 2.3× | M4 |
+| genetics/translate_codon_to_aa | 3.81 ns | 11 ns | 2.9× | M4 |
+| genetics/reverse_complement_32bp | 62.78 ns | 155 ns | 2.5× | M4 |
+| genetics/translate_orf_324bp | 364.6 ns | 1.69 µs | 4.6× | M4 |
 
 Rust's record ran `cargo bench --all-features` (`rust-old/scripts/bench-history.sh`), so its competition_step and
 n_strain_step_5 are the `hisab` build's RK4: the rows above compare the Cyrius `_rk4` twins. The Euler functions (Rust's
@@ -84,3 +88,19 @@ Three runs alone (the table gives the median; 66.6–72.5 µs and 2.60–2.94 ms
 - **FVA** is 35 solves (FBA, then a min and a max per reaction), 38 FBAs' time, as in Rust (195 / 5.15 = 38): the
   shared scratch region costs nothing measurable, and the arena holds two blocks per call where Rust allocates a
   tableau per solve.
+
+## M4 (2026-12-02): genetics
+
+Three runs each, within 2 ns (1.684–1.686 µs for the ORF).
+- **The first port** measured gc_content_32bp at 186 ns, translate_codon_to_aa 26 ns, reverse_complement_32bp 405 ns
+  and translate_orf_324bp 5.5 µs: each base went through two calls the compiler cannot inline (`_jvn_upper` and a
+  four-way base test, branches both), about 5 ns each, six per codon.
+- **A generated base table:** `_JVN_BASE_INDEX` (256 cells: T, C, A, G and their lower case to the codon table's
+  index, every other byte 255; generated from the codon arms' bases and Rust's ASCII case folding, checked by
+  validate.py and compiled by probe_tables.py) makes a base one load: GC is the odd indices, the complement is
+  `index ^ 2`, a codon three loads and the table cell. `_jvn_upper`, branch-free, inlines for the protein path.
+  Every genetics and genetics_tables row unchanged; **gc_content 186 → 78 ns, translate_codon 26 → 11 ns,
+  reverse_complement 405 → 155 ns, translate_orf 5.5 → 1.69 µs**.
+- **What remains** is the loop itself (a load, a table load, a compare and an add per base, the loop's locals in
+  memory) and the Result; Rust's is vectorised or unrolled. reverse_complement and translate_orf write into reused
+  caller buffers where Rust allocates a `String` per call; translate_orf reads its codons twice (count, then write).

@@ -414,3 +414,32 @@ CLAUDE.md's f64 rules stand as written.
 - **The pivot, faster and the same:** `_jvn_lp_pivot`'s loops rewritten (a walking row pointer, one expression per
   update): FBA 98 → 71 µs, FVA 4.1 → 2.7 ms, all 1,103 lp rows and every metabolism row unchanged
   (`docs/benchmarks-rust-v-cyrius.md`).
+
+## 7. M4 Genetics
+
+### 7a. genetics.rs (2026-12-02; M4 done)
+
+- `src/genetics.cyr`: mutation_rate, hardy_weinberg, selection_coefficient (class B); gc_content,
+  reverse_complement, translate_orf and protein_molecular_weight on bytes; translate_codon_to_aa, translate_codon,
+  codon_degeneracy; AminoAcid's eight functions; the three enums' codecs; and `jvn_dna_invalid_char`, the character
+  genetics.rs's error message names (ADR 005 row 15: no payload travels with a code). `src/genetics_data.cyr` (M0)
+  now writes its enums as `enum` blocks (datafile.py's form, which surface parity checks) and adds two generated
+  tables: codon_degeneracy's counts (from its `match aa`; validate.py checks them against the source's match and a
+  count of the codon table) and `_JVN_BASE_INDEX`, each byte's base index.
+- **Golden rows:** `genetics.tsv`, 2,628 (B 1,004, A 1,624) — the closed forms over seeded points, specials and
+  edges (u64 counts past 2⁵³ and at u64::MAX); sequences of every length 0–40, 10³–10⁵-base inputs, every kind of
+  invalid byte (letters, NUL, space, non-ASCII characters, bytes that are no UTF-8, surrogates, overlong forms); all 64
+  codons in all 8 case patterns and every wrong length; ORFs with stops anywhere, invalid codons before and after the
+  first stop, partial codons, the bench's 324-base ORF and a 10⁵-base one; proteins with stops, both cases, invalid
+  codes and 10⁵ residues; the enums' JSON. `genetics_tables.tsv` (303 now: four non-ASCII characters added to
+  from_one_letter, where Unicode upper-casing would wrongly map `ſ` to S and `ı` to I) answers every cell through the
+  ported functions rather than the data columns.
+- **Model 2:** its own line-scan tables, exact rationals and hand-rounded u64 → f64, a UTF-8 lead-byte decoder;
+  11 of 11 planted mutations caught. **Replay: every row on the first run**, at 0 ulp.
+- **Tests:** all 59 of genetics.rs's tests (the two that read the offending character from an error message read
+  `jvn_dna_invalid_char`), integration.rs's 4 and validation.rs's 4, and the port's contracts; 265 assertions. The
+  ledger: 243 of 393; genetics PORTED, surface parity 55 of 55. The fuzz harness runs every sequence function on its
+  50,000 inputs and checks they agree on what a base is, that the reverse complement is an involution, and that an
+  ORF's letters are codes.
+- **Benchmarks:** the generated base table made the four genetics benches 2.4–3.3× faster
+  (`docs/benchmarks-rust-v-cyrius.md`).

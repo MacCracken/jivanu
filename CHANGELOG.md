@@ -76,6 +76,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   on three targets and checked against exact rational arithmetic: FVA's endpoints within 9.7·10⁻¹⁴, now
   [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s fixed bound (10⁻¹¹). metabolism.rs's 52 tests
   all ported; the FBA and FVA benchmarks against the Rust record.
+- M4: genetics.rs (`src/genetics.cyr`) — mutation rate, Hardy–Weinberg, selection coefficient, GC content, reverse
+  complement, ORF translation and protein weight on bytes, the codon functions and codon degeneracy, AminoAcid's
+  properties and the JSON codecs of AminoAcid, ChargeClass and GeneTransferMechanism. Sequences are byte ranges and
+  their results go into caller buffers; a char is its Unicode scalar value; the character the Rust error message named
+  is `jvn_dna_invalid_char`'s answer ([ADR 005](docs/adr/005-port-api-divergences.md) row 15; row 13 covers
+  AminoAcid's out-of-range values). `src/genetics_data.cyr` writes its enums as `enum` blocks and adds the generated
+  codon-degeneracy and base-index tables. 2,628 golden rows checked by two models and replayed on three targets;
+  genetics.rs's 59 tests, integration.rs's 4 and validation.rs's 4.
 
 ### Fixed
 
@@ -85,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- genetics' sequence loops look each base up in a generated 256-entry table instead of calling two case and base
+  tests per byte: genetics/gc_content_32bp 186 → 78 ns, translate_codon_to_aa 26 → 11 ns, reverse_complement_32bp
+  405 → 155 ns, translate_orf_324bp 5.5 → 1.69 µs (Rust 1.1.0: 34, 3.8, 63 and 365 ns), every result unchanged.
 - The simplex's pivot (`src/lp.cyr`) updates each tableau row through a walking row pointer, one expression per
   element, with the same operations in the same order (all 1,103 lp and every FBA/FVA golden row unchanged):
   metabolism/fba_core_17rxn 98 → 71 µs and fva_core_17rxn 4.1 → 2.7 ms (Rust 1.1.0: 5.15 µs and 195 µs).

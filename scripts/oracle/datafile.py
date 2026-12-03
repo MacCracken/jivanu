@@ -5,7 +5,7 @@ Each enum (public; ADR 005 row 6) is `enum Jvn<Enum>` with members JVN_<ENUM>_<V
 and append-only (Rust's derived Ord is this order), then JVN_<ENUM>_COUNT and the serde variant names as a
 NUL-terminated blob with u16 offsets. A struct's field names are one NUL-separated byte list in declaration order.
 validate.py reads every generated item back (its own reading of the source), probe_tables.py compiles every cell.
-genetics_data.cyr (M0) keeps its const-list form until genetics ports (M4)."""
+genetics_data.cyr (M0) took this enum form at M4."""
 
 
 def snake(name):

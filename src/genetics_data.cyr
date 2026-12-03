@@ -4,35 +4,39 @@
 # scripts/oracle/gen.py (emit/m_genetics_tables.py). Do not edit. Checked by validate.py (every value against the
 # source), probe_tables.py (every cell, compiled) and the parity harness (tests/golden/genetics_tables.tsv).
 #
-# Enums (public; ADR 005 row 6): JVN_<ENUM>_<VARIANT> in declaration order, explicit and append-only, with
-# JVN_<ENUM>_COUNT and the serde variant names as a NUL-terminated blob with u16 offsets (for the JSON codecs).
+# Enums (public; ADR 005 row 6): `enum Jvn<Enum>` with JVN_<ENUM>_<VARIANT> in declaration order, explicit and
+# append-only (Rust's derived Ord is this order), JVN_<ENUM>_COUNT and the serde variant names as a
+# NUL-terminated blob with u16 offsets (for the JSON codecs; datafile.py's form, since M4).
 # Tables (private _JVN_AMINO_ACID_*): one column per AminoAcid method, indexed by JVN_AMINO_ACID_*. A char is its
 # ASCII byte, a string a blob with offsets, an f64 a positional decimal (literals are correctly rounded), a
 # ChargeClass its JVN_CHARGE_CLASS_* value.
 
 # genetics::AminoAcid: 21 variants.
+enum JvnAminoAcid {
+    JVN_AMINO_ACID_ALANINE = 0;
+    JVN_AMINO_ACID_ARGININE = 1;
+    JVN_AMINO_ACID_ASPARAGINE = 2;
+    JVN_AMINO_ACID_ASPARTIC_ACID = 3;
+    JVN_AMINO_ACID_CYSTEINE = 4;
+    JVN_AMINO_ACID_GLUTAMIC_ACID = 5;
+    JVN_AMINO_ACID_GLUTAMINE = 6;
+    JVN_AMINO_ACID_GLYCINE = 7;
+    JVN_AMINO_ACID_HISTIDINE = 8;
+    JVN_AMINO_ACID_ISOLEUCINE = 9;
+    JVN_AMINO_ACID_LEUCINE = 10;
+    JVN_AMINO_ACID_LYSINE = 11;
+    JVN_AMINO_ACID_METHIONINE = 12;
+    JVN_AMINO_ACID_PHENYLALANINE = 13;
+    JVN_AMINO_ACID_PROLINE = 14;
+    JVN_AMINO_ACID_SERINE = 15;
+    JVN_AMINO_ACID_THREONINE = 16;
+    JVN_AMINO_ACID_TRYPTOPHAN = 17;
+    JVN_AMINO_ACID_TYROSINE = 18;
+    JVN_AMINO_ACID_VALINE = 19;
+    JVN_AMINO_ACID_STOP = 20;
+}
+
 const JVN_AMINO_ACID_COUNT = 21;
-const JVN_AMINO_ACID_ALANINE = 0;
-const JVN_AMINO_ACID_ARGININE = 1;
-const JVN_AMINO_ACID_ASPARAGINE = 2;
-const JVN_AMINO_ACID_ASPARTIC_ACID = 3;
-const JVN_AMINO_ACID_CYSTEINE = 4;
-const JVN_AMINO_ACID_GLUTAMIC_ACID = 5;
-const JVN_AMINO_ACID_GLUTAMINE = 6;
-const JVN_AMINO_ACID_GLYCINE = 7;
-const JVN_AMINO_ACID_HISTIDINE = 8;
-const JVN_AMINO_ACID_ISOLEUCINE = 9;
-const JVN_AMINO_ACID_LEUCINE = 10;
-const JVN_AMINO_ACID_LYSINE = 11;
-const JVN_AMINO_ACID_METHIONINE = 12;
-const JVN_AMINO_ACID_PHENYLALANINE = 13;
-const JVN_AMINO_ACID_PROLINE = 14;
-const JVN_AMINO_ACID_SERINE = 15;
-const JVN_AMINO_ACID_THREONINE = 16;
-const JVN_AMINO_ACID_TRYPTOPHAN = 17;
-const JVN_AMINO_ACID_TYROSINE = 18;
-const JVN_AMINO_ACID_VALINE = 19;
-const JVN_AMINO_ACID_STOP = 20;
 
 # AminoAcid's serde variant names:
 # the offset of each row's C string in _JVN_AMINO_ACID_VARIANT_BYTES.
@@ -86,11 +90,14 @@ var _JVN_AMINO_ACID_VARIANT_BYTES: u8[199] = {
 };
 
 # genetics::ChargeClass: 4 variants.
+enum JvnChargeClass {
+    JVN_CHARGE_CLASS_POSITIVE = 0;
+    JVN_CHARGE_CLASS_NEGATIVE = 1;
+    JVN_CHARGE_CLASS_POLAR = 2;
+    JVN_CHARGE_CLASS_NONPOLAR = 3;
+}
+
 const JVN_CHARGE_CLASS_COUNT = 4;
-const JVN_CHARGE_CLASS_POSITIVE = 0;
-const JVN_CHARGE_CLASS_NEGATIVE = 1;
-const JVN_CHARGE_CLASS_POLAR = 2;
-const JVN_CHARGE_CLASS_NONPOLAR = 3;
 
 # ChargeClass's serde variant names:
 # the offset of each row's C string in _JVN_CHARGE_CLASS_VARIANT_BYTES.
@@ -110,10 +117,13 @@ var _JVN_CHARGE_CLASS_VARIANT_BYTES: u8[33] = {
 };
 
 # genetics::GeneTransferMechanism: 3 variants.
+enum JvnGeneTransferMechanism {
+    JVN_GENE_TRANSFER_MECHANISM_CONJUGATION = 0;
+    JVN_GENE_TRANSFER_MECHANISM_TRANSDUCTION = 1;
+    JVN_GENE_TRANSFER_MECHANISM_TRANSFORMATION = 2;
+}
+
 const JVN_GENE_TRANSFER_MECHANISM_COUNT = 3;
-const JVN_GENE_TRANSFER_MECHANISM_CONJUGATION = 0;
-const JVN_GENE_TRANSFER_MECHANISM_TRANSDUCTION = 1;
-const JVN_GENE_TRANSFER_MECHANISM_TRANSFORMATION = 2;
 
 # GeneTransferMechanism's serde variant names:
 # the offset of each row's C string in _JVN_GENE_TRANSFER_MECHANISM_VARIANT_BYTES.
@@ -462,3 +472,57 @@ var _JVN_AMINO_ACID_FROM_LETTER: u8[26] = {
 
 # The one non-letter code from_one_letter accepts, as its ASCII byte.
 const _JVN_AMINO_ACID_STOP_CODE = 42;
+
+# The base each byte names for decode_codon (after to_ascii_uppercase): its index in the codon table's order
+# (T 0, C 1, A 2, G 3), or 255 for a byte that is no base. Generated from the codon arms' bases.
+var _JVN_BASE_INDEX: u8[256] = {
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x00
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x10
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x20
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x30
+    255, 2, 255, 1, 255, 255, 255, 3, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x40
+    255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x50
+    255, 2, 255, 1, 255, 255, 255, 3, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x60
+    255, 255, 255, 255, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x70
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x80
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0x90
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xa0
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xb0
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xc0
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xd0
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xe0
+    255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,  # 0xf0
+};
+
+# Each base index's letter, upper case: the codon table's base order.
+var _JVN_BASE_LETTER: u8[4] = {
+    84,  # 0 T
+    67,  # 1 C
+    65,  # 2 A
+    71,  # 3 G
+};
+
+# codon_degeneracy: the number of codons of each amino acid (Stop's three included), from its `match aa`.
+var _JVN_AMINO_ACID_CODON_DEGENERACY: u8[21] = {
+    4,  # Alanine
+    6,  # Arginine
+    2,  # Asparagine
+    2,  # AsparticAcid
+    2,  # Cysteine
+    2,  # GlutamicAcid
+    2,  # Glutamine
+    4,  # Glycine
+    2,  # Histidine
+    3,  # Isoleucine
+    6,  # Leucine
+    2,  # Lysine
+    1,  # Methionine
+    2,  # Phenylalanine
+    4,  # Proline
+    6,  # Serine
+    4,  # Threonine
+    1,  # Tryptophan
+    2,  # Tyrosine
+    4,  # Valine
+    3,  # Stop
+};

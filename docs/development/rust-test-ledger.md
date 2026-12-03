@@ -7,7 +7,7 @@
 > Outside it: lib.rs's doc test, ported in `tests/growth.tcyr` (`doc_example`, M2 part 1a), and
 > `examples/basic.rs`, ported at M8 as `docs/examples/basic.cyr`, its output gated against `basic.expected`.
 
-**393 Rust tests:** 176 ported; 67 at M4, 95 at M5, 17 at M6, 38 at M7.
+**393 Rust tests:** 243 ported; 95 at M5, 17 at M6, 38 at M7.
 
 | Rust file | Tests | Ported | Due, unported | Later (milestone) |
 |---|---:|---:|---:|---|
@@ -15,7 +15,7 @@
 | `src/bridge.rs` | 37 | 0 | 0 | 37 (M7) |
 | `src/epidemiology.rs` | 31 | 0 | 0 | 31 (M5) |
 | `src/error.rs` | 7 | 7 | 0 | — |
-| `src/genetics.rs` | 59 | 0 | 0 | 59 (M4) |
+| `src/genetics.rs` | 59 | 59 | 0 | — |
 | `src/growth.rs` | 64 | 64 | 0 | — |
 | `src/lp.rs` | 7 | 7 | 0 | — |
 | `src/metabolism.rs` | 52 | 52 | 0 | — |
@@ -24,9 +24,9 @@
 | `src/rng.rs` | 7 | 7 | 0 | — |
 | `src/stochastic.rs` | 17 | 0 | 0 | 17 (M6) |
 | `src/taxonomy.rs` | 14 | 14 | 0 | — |
-| `tests/integration.rs` | 22 | 11 | 0 | 4 (M4), 7 (M5) |
-| `tests/validation.rs` | 18 | 6 | 0 | 4 (M4), 7 (M5), 1 (M7) |
-| **Total** | **393** | **176** | **0** | |
+| `tests/integration.rs` | 22 | 15 | 0 | 7 (M5) |
+| `tests/validation.rs` | 18 | 10 | 0 | 7 (M5), 1 (M7) |
+| **Total** | **393** | **243** | **0** | |
 
 ## Where each is ported
 
@@ -47,6 +47,65 @@
 | `src/error.rs` `test_validate_finite` | `tests/error.tcyr` `test_validate_finite` |
 | `src/error.rs` `test_validate_non_negative` | `tests/error.tcyr` `test_validate_non_negative` |
 | `src/error.rs` `test_validate_positive` | `tests/error.tcyr` `test_validate_positive` |
+| `src/genetics.rs` `test_all_64_codons_covered` | `tests/genetics.tcyr` `test_all_64_codons_covered` |
+| `src/genetics.rs` `test_amino_acid_charge_classes` | `tests/genetics.tcyr` `test_amino_acid_charge_classes` |
+| `src/genetics.rs` `test_amino_acid_count` | `tests/genetics.tcyr` `test_amino_acid_count` |
+| `src/genetics.rs` `test_amino_acid_from_one_letter_case_insensitive` | `tests/genetics.tcyr` `test_amino_acid_from_one_letter_case_insensitive` |
+| `src/genetics.rs` `test_amino_acid_from_one_letter_invalid` | `tests/genetics.tcyr` `test_amino_acid_from_one_letter_invalid` |
+| `src/genetics.rs` `test_amino_acid_from_one_letter_roundtrip` | `tests/genetics.tcyr` `test_amino_acid_from_one_letter_roundtrip` |
+| `src/genetics.rs` `test_amino_acid_full_name` | `tests/genetics.tcyr` `test_amino_acid_full_name` |
+| `src/genetics.rs` `test_amino_acid_molecular_weight_known_values` | `tests/genetics.tcyr` `test_amino_acid_molecular_weight_known_values` |
+| `src/genetics.rs` `test_amino_acid_one_letter_codes` | `tests/genetics.tcyr` `test_amino_acid_one_letter_codes` |
+| `src/genetics.rs` `test_amino_acid_ordering` | `tests/genetics.tcyr` `test_amino_acid_ordering` |
+| `src/genetics.rs` `test_amino_acid_serde_roundtrip_all` | `tests/genetics.tcyr` `test_amino_acid_serde_roundtrip_all` |
+| `src/genetics.rs` `test_amino_acid_three_letter_codes` | `tests/genetics.tcyr` `test_amino_acid_three_letter_codes` |
+| `src/genetics.rs` `test_charge_class_serde_roundtrip` | `tests/genetics.tcyr` `test_charge_class_serde_roundtrip` |
+| `src/genetics.rs` `test_codon_degeneracy_known_values` | `tests/genetics.tcyr` `test_codon_degeneracy_known_values` |
+| `src/genetics.rs` `test_codon_degeneracy_sums_to_64` | `tests/genetics.tcyr` `test_codon_degeneracy_sums_to_64` |
+| `src/genetics.rs` `test_gc_content_all_at` | `tests/genetics.tcyr` `test_gc_content_all_at` |
+| `src/genetics.rs` `test_gc_content_all_gc` | `tests/genetics.tcyr` `test_gc_content_all_gc` |
+| `src/genetics.rs` `test_gc_content_balanced` | `tests/genetics.tcyr` `test_gc_content_balanced` |
+| `src/genetics.rs` `test_gc_content_empty` | `tests/genetics.tcyr` `test_gc_content_empty` |
+| `src/genetics.rs` `test_gc_content_invalid` | `tests/genetics.tcyr` `test_gc_content_invalid` |
+| `src/genetics.rs` `test_gc_content_reports_offending_char` | `tests/genetics.tcyr` `test_gc_content_reports_offending_char` |
+| `src/genetics.rs` `test_gene_transfer_serde_roundtrip` | `tests/genetics.tcyr` `test_gene_transfer_serde_roundtrip` |
+| `src/genetics.rs` `test_hardy_weinberg_invalid_p` | `tests/genetics.tcyr` `test_hardy_weinberg_invalid_p` |
+| `src/genetics.rs` `test_hardy_weinberg_p06` | `tests/genetics.tcyr` `test_hardy_weinberg_p06` |
+| `src/genetics.rs` `test_hardy_weinberg_sum_to_one` | `tests/genetics.tcyr` `test_hardy_weinberg_sum_to_one` |
+| `src/genetics.rs` `test_hydrophobicity_extremes` | `tests/genetics.tcyr` `test_hydrophobicity_extremes` |
+| `src/genetics.rs` `test_hydrophobicity_scale_range` | `tests/genetics.tcyr` `test_hydrophobicity_scale_range` |
+| `src/genetics.rs` `test_isoelectric_point_known_values` | `tests/genetics.tcyr` `test_isoelectric_point_known_values` |
+| `src/genetics.rs` `test_mutation_rate` | `tests/genetics.tcyr` `test_mutation_rate` |
+| `src/genetics.rs` `test_mutation_rate_zero_bases` | `tests/genetics.tcyr` `test_mutation_rate_zero_bases` |
+| `src/genetics.rs` `test_protein_molecular_weight_dipeptide` | `tests/genetics.tcyr` `test_protein_molecular_weight_dipeptide` |
+| `src/genetics.rs` `test_protein_molecular_weight_empty` | `tests/genetics.tcyr` `test_protein_molecular_weight_empty` |
+| `src/genetics.rs` `test_protein_molecular_weight_ignores_stop` | `tests/genetics.tcyr` `test_protein_molecular_weight_ignores_stop` |
+| `src/genetics.rs` `test_protein_molecular_weight_invalid` | `tests/genetics.tcyr` `test_protein_molecular_weight_invalid` |
+| `src/genetics.rs` `test_protein_molecular_weight_single_aa` | `tests/genetics.tcyr` `test_protein_molecular_weight_single_aa` |
+| `src/genetics.rs` `test_reverse_complement_case_insensitive` | `tests/genetics.tcyr` `test_reverse_complement_case_insensitive` |
+| `src/genetics.rs` `test_reverse_complement_invalid` | `tests/genetics.tcyr` `test_reverse_complement_invalid` |
+| `src/genetics.rs` `test_reverse_complement_palindrome` | `tests/genetics.tcyr` `test_reverse_complement_palindrome` |
+| `src/genetics.rs` `test_reverse_complement_reports_offending_char` | `tests/genetics.tcyr` `test_reverse_complement_reports_offending_char` |
+| `src/genetics.rs` `test_reverse_complement_simple` | `tests/genetics.tcyr` `test_reverse_complement_simple` |
+| `src/genetics.rs` `test_selection_coefficient_beneficial` | `tests/genetics.tcyr` `test_selection_coefficient_beneficial` |
+| `src/genetics.rs` `test_selection_coefficient_neutral` | `tests/genetics.tcyr` `test_selection_coefficient_neutral` |
+| `src/genetics.rs` `test_translate_codon_backwards_compat` | `tests/genetics.tcyr` `test_translate_codon_backwards_compat` |
+| `src/genetics.rs` `test_translate_codon_invalid` | `tests/genetics.tcyr` `test_translate_codon_invalid` |
+| `src/genetics.rs` `test_translate_codon_met` | `tests/genetics.tcyr` `test_translate_codon_met` |
+| `src/genetics.rs` `test_translate_codon_stop` | `tests/genetics.tcyr` `test_translate_codon_stop` |
+| `src/genetics.rs` `test_translate_codon_to_aa` | `tests/genetics.tcyr` `test_translate_codon_to_aa` |
+| `src/genetics.rs` `test_translate_codon_to_aa_case_insensitive` | `tests/genetics.tcyr` `test_translate_codon_to_aa_case_insensitive` |
+| `src/genetics.rs` `test_translate_codon_to_aa_invalid` | `tests/genetics.tcyr` `test_translate_codon_to_aa_invalid` |
+| `src/genetics.rs` `test_translate_codon_wrong_length` | `tests/genetics.tcyr` `test_translate_codon_wrong_length` |
+| `src/genetics.rs` `test_translate_orf_case_insensitive_and_partial_codon` | `tests/genetics.tcyr` `test_translate_orf_case_insensitive_and_partial_codon` |
+| `src/genetics.rs` `test_translate_orf_empty` | `tests/genetics.tcyr` `test_translate_orf_empty` |
+| `src/genetics.rs` `test_translate_orf_invalid` | `tests/genetics.tcyr` `test_translate_orf_invalid` |
+| `src/genetics.rs` `test_translate_orf_met_only` | `tests/genetics.tcyr` `test_translate_orf_met_only` |
+| `src/genetics.rs` `test_translate_orf_no_stop` | `tests/genetics.tcyr` `test_translate_orf_no_stop` |
+| `src/genetics.rs` `test_translate_orf_non_ascii_is_error_not_panic` | `tests/genetics.tcyr` `test_translate_orf_non_ascii_is_error_not_panic` |
+| `src/genetics.rs` `test_translate_orf_partial_codon_ignored` | `tests/genetics.tcyr` `test_translate_orf_partial_codon_ignored` |
+| `src/genetics.rs` `test_translate_orf_to_protein_mw_pipeline` | `tests/genetics.tcyr` `test_translate_orf_to_protein_mw_pipeline` |
+| `src/genetics.rs` `test_translate_orf_with_stop` | `tests/genetics.tcyr` `test_translate_orf_with_stop` |
 | `src/growth.rs` `test_apparent_yield_no_maintenance` | `tests/growth.tcyr` `test_apparent_yield_no_maintenance` |
 | `src/growth.rs` `test_apparent_yield_with_maintenance` | `tests/growth.tcyr` `test_apparent_yield_with_maintenance` |
 | `src/growth.rs` `test_baranyi_roberts_after_lag` | `tests/growth.tcyr` `test_baranyi_roberts_after_lag` |
@@ -193,18 +252,26 @@
 | `src/taxonomy.rs` `test_oxygen_tolerates` | `tests/taxonomy.tcyr` `test_oxygen_tolerates` |
 | `tests/integration.rs` `test_competition_outcome_coexistence` | `tests/growth.tcyr` `integration_competition_outcome_coexistence` |
 | `tests/integration.rs` `test_diffusion_proportional_to_nutrient` | `tests/biofilm.tcyr` `integration_diffusion_proportional_to_nutrient` |
+| `tests/integration.rs` `test_dna_to_protein_pipeline` | `tests/genetics.tcyr` `test_integration_dna_to_protein_pipeline` |
 | `tests/integration.rs` `test_doubling_time_1hr` | `tests/growth.tcyr` `integration_doubling_time_1hr` |
 | `tests/integration.rs` `test_exponential_growth_doubles` | `tests/growth.tcyr` `integration_exponential_growth_doubles` |
+| `tests/integration.rs` `test_gc_content_50_percent` | `tests/genetics.tcyr` `test_integration_gc_content_50_percent` |
 | `tests/integration.rs` `test_glycolysis_2_atp` | `tests/metabolism.tcyr` `test_integration_glycolysis_2_atp` |
+| `tests/integration.rs` `test_hardy_weinberg_p06` | `tests/genetics.tcyr` `test_integration_hardy_weinberg_p06` |
 | `tests/integration.rs` `test_inhibition_reduces_rate` | `tests/metabolism.tcyr` `test_integration_inhibition_reduces_rate` |
 | `tests/integration.rs` `test_metabolic_network_steady_state` | `tests/metabolism.tcyr` `test_integration_metabolic_network_steady_state` |
 | `tests/integration.rs` `test_michaelis_menten_at_km` | `tests/metabolism.tcyr` `test_integration_michaelis_menten_at_km` |
 | `tests/integration.rs` `test_monod_at_high_substrate` | `tests/growth.tcyr` `integration_monod_at_high_substrate` |
 | `tests/integration.rs` `test_quorum_sensing_threshold` | `tests/biofilm.tcyr` `integration_quorum_sensing_threshold` |
+| `tests/integration.rs` `test_reverse_complement_involution` | `tests/genetics.tcyr` `test_integration_reverse_complement_involution` |
 | `tests/integration.rs` `test_taxonomy_serde_roundtrip` | `tests/taxonomy.tcyr` `integration_taxonomy_serde_roundtrip` |
 | `tests/validation.rs` `validate_aerobic_atp_yield` | `tests/metabolism.tcyr` `test_validate_aerobic_atp_yield` |
+| `tests/validation.rs` `validate_amino_acid_mw_extremes` | `tests/genetics.tcyr` `test_validate_amino_acid_mw_extremes` |
 | `tests/validation.rs` `validate_competitive_inhibition_vmax_unchanged` | `tests/metabolism.tcyr` `test_validate_competitive_inhibition_vmax_unchanged` |
 | `tests/validation.rs` `validate_ecoli_doubling_time` | `tests/growth.tcyr` `validate_ecoli_doubling_time` |
+| `tests/validation.rs` `validate_ecoli_gc_range` | `tests/genetics.tcyr` `test_validate_ecoli_gc_range` |
+| `tests/validation.rs` `validate_kyte_doolittle_extremes` | `tests/genetics.tcyr` `test_validate_kyte_doolittle_extremes` |
 | `tests/validation.rs` `validate_michaelis_menten_identity` | `tests/metabolism.tcyr` `test_validate_michaelis_menten_identity` |
 | `tests/validation.rs` `validate_monod_half_saturation` | `tests/growth.tcyr` `validate_monod_half_saturation` |
 | `tests/validation.rs` `validate_noncompetitive_reduces_vmax` | `tests/metabolism.tcyr` `test_validate_noncompetitive_reduces_vmax` |
+| `tests/validation.rs` `validate_standard_genetic_code` | `tests/genetics.tcyr` `test_validate_standard_genetic_code` |

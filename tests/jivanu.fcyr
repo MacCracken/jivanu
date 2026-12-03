@@ -5,8 +5,9 @@
 # deletions, truncations, case flips). M1 part 3: the JSON readers (src/json.cyr) and the error codec, on a document
 # parsed on an arena reset per input. M2 part 1a: GrowthPhase's codec; part 1b: TwoStrainState's, CompetitionParams's,
 # GillespieEvent's and CompetitionOutcome's; part 2: BiofilmStage's; part 3: taxonomy's five. M3 part 2a: Reaction's,
-# MetabolicNetwork's and metabolism's two enums; part 2b: FbaResult's. Each type's codec joins with its milestone
-# (M5 the states and parameters; M6 the stochastic types), and the DNA readers at M4.
+# MetabolicNetwork's and metabolism's two enums; part 2b: FbaResult's. M4: the DNA and protein readers (gc_content,
+# reverse_complement, translate_orf, protein_molecular_weight, the codons, the offending character) and the three
+# genetics enums. Each type's codec joins with its milestone (M5 the states and parameters; M6 the stochastic types).
 
 include "src/constants.cyr"
 include "src/mathx_data.cyr"
@@ -27,6 +28,8 @@ include "src/taxonomy.cyr"
 include "src/lp.cyr"
 include "src/metabolism_data.cyr"
 include "src/metabolism.cyr"
+include "src/genetics_data.cyr"
+include "src/genetics.cyr"
 
 var _fz_state = 0x2545F4914F6CDD1D;
 var _fz_bad = 0;
@@ -40,6 +43,7 @@ var _fz_phases = 0;
 var _fz_structs = 0;
 var _fz_taxa = 0;
 var _fz_networks = 0;
+var _fz_dna = 0;
 
 # xorshift64*: the next pseudo-random word.
 fn fz_next(): i64 {
@@ -327,6 +331,67 @@ fn fuzz_metabolism(data, len) {
     return 0;
 }
 
+# genetics on one input as a sequence: gc_content, reverse_complement and jvn_dna_invalid_char agree on what is a
+# base (each refuses exactly when the offending character is not -1); an accepted GC fraction is in [0, 1]; the
+# reverse complement is uppercase bases and an involution; translate_orf's count and its letters agree and every
+# letter is a code; a protein weight is finite; a codon decodes to an amino acid or is refused; the enum readers
+# give a variant.
+fn fuzz_genetics(data, len) {
+    reset_via(_fz_arena);
+    var bad = jvn_dna_invalid_char(data, len);
+    var t1, v1 = jvn_gc_content(data, len);
+    if (is_ok(t1) == 1) {
+        _fz_dna = _fz_dna + 1;
+        var gcf: f64 = v1;
+        if (bad != 0 - 1 || (gcf >= 0.0 && gcf <= 1.0) == 0) { _fz_bad = _fz_bad + 1; }
+    } elif (len > 0 && bad == 0 - 1) {
+        _fz_bad = _fz_bad + 1;
+    }
+    var out = alloc_via(_fz_arena, len + 8);
+    var back = alloc_via(_fz_arena, len + 8);
+    var t2, n2 = jvn_reverse_complement(data, len, out, len);
+    if ((is_ok(t2) == 1) != (bad == 0 - 1)) { _fz_bad = _fz_bad + 1; }
+    if (is_ok(t2) == 1) {
+        var t3, n3 = jvn_reverse_complement(out, n2, back, len);
+        var k = 0;
+        while (k < len) {
+            var u = _jvn_upper(load8(data + k));
+            if (load8(back + k) != u || jvn_dna_invalid_char(out + k, 1) != 0 - 1) { _fz_bad = _fz_bad + 1; }
+            k = k + 1;
+        }
+    }
+    var t4, n4 = jvn_translate_orf(data, len, 0, 0);
+    if (is_ok(t4) == 1) {
+        var t5, n5 = jvn_translate_orf(data, len, out, len);
+        if (is_ok(t5) == 0 || n5 != n4 || n4 > len / 3) { _fz_bad = _fz_bad + 1; }
+        var j = 0;
+        while (j < n5) {
+            var ta, va = jvn_amino_acid_from_one_letter(load8(out + j));
+            if (is_ok(ta) == 0 || va == JVN_AMINO_ACID_STOP) { _fz_bad = _fz_bad + 1; }
+            j = j + 1;
+        }
+        if (n5 > 0) {
+            var tw, w = jvn_protein_molecular_weight(out, n5);
+            var wf: f64 = w;
+            if (is_ok(tw) == 0 || _jvn_is_finite(wf) == 0) { _fz_bad = _fz_bad + 1; }
+        }
+    }
+    var t6, w6 = jvn_protein_molecular_weight(data, len);
+    var w6f: f64 = w6;
+    if (is_ok(t6) == 1 && _jvn_is_finite(w6f) == 0) { _fz_bad = _fz_bad + 1; }
+    if (len >= 3) {
+        var t7, aa = jvn_translate_codon_to_aa(data, 3);
+        if (is_ok(t7) == 1 && (aa < 0 || aa >= JVN_AMINO_ACID_COUNT)) { _fz_bad = _fz_bad + 1; }
+    }
+    var t8, a8 = jvn_amino_acid_from_json_a(_fz_arena, data, len);
+    if (is_ok(t8) == 1 && jvn_amino_acid_name(a8) == 0) { _fz_bad = _fz_bad + 1; }
+    var t9, c9 = jvn_charge_class_from_json_a(_fz_arena, data, len);
+    if (is_ok(t9) == 1 && jvn_charge_class_name(c9) == 0) { _fz_bad = _fz_bad + 1; }
+    var ta2, m10 = jvn_gene_transfer_mechanism_from_json_a(_fz_arena, data, len);
+    if (is_ok(ta2) == 1 && jvn_gene_transfer_mechanism_name(m10) == 0) { _fz_bad = _fz_bad + 1; }
+    return 0;
+}
+
 # The fuzz target: one input of len bytes at data.
 fn fuzz_main(data, len) {
     fuzz_json(data, len);
@@ -335,6 +400,7 @@ fn fuzz_main(data, len) {
     fuzz_growth_structs(data, len);
     fuzz_taxonomy(data, len);
     fuzz_metabolism(data, len);
+    fuzz_genetics(data, len);
     return 0;
 }
 
@@ -385,7 +451,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 33;
+    var nseeds = 39;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -420,6 +486,12 @@ fn main() {
     store64(seeds + 240, "{\"Lactic\":null}");
     store64(seeds + 248, "{\"fluxes\":[1.0,-0.0,1e2],\"objective_value\":5e-324,\"feasible\":true}");
     store64(seeds + 256, "[[],-0,false]");
+    store64(seeds + 264, "ATGGCTAAAGGTCTGCGTTCTGAAGATACCCAGTGGATTCACTATTTCAACCCGTAA");
+    store64(seeds + 272, "acgtACGTacgtNNNN");
+    store64(seeds + 280, "ATG\xc3\x89AA\xe6\x97\xa5");
+    store64(seeds + 288, "MAWGKLVFS*acdefghiklmnpqrstvwy");
+    store64(seeds + 296, "\"AsparticAcid\"");
+    store64(seeds + 304, "{\"Transduction\":null}");
     var i = 0;
     while (i < 50000) {
         var n = 0;
@@ -459,6 +531,8 @@ fn main() {
     fmt_int(_fz_taxa);
     print(", as a Reaction, MetabolicNetwork or FbaResult, written and read back: ", 71);
     fmt_int(_fz_networks);
+    print(", as a DNA sequence: ", 21);
+    fmt_int(_fz_dna);
     println(")");
     return 0;
 }
