@@ -45,6 +45,28 @@ def nxt(x, k=1):
     return g.from_bits(g.bits(x) + k)
 
 
+# bhava's call shapes (port plan step 14; jivanu 2.0.3): the 22 inputs of the Rust bhava 2.1.0's microbiology bridge,
+# its doc and test calls, with which bhava's Cyrius port calls jivanu's [lib]. Rows of their own, after each function's
+# edges, so jivanu's gate pins the exact values bhava depends on (its error paths included). An input already among
+# the edges is not repeated (compared bit for bit). NaN is Rust's f64::NAN.
+_BHAVA_NAN = g.from_bits(0x7FF8000000000000)
+BHAVA = {
+    "epidemiology::r_naught": [(1.5, 0.2), (5.0, 0.2), (0.5, 0.3)],
+    "epidemiology::herd_immunity_threshold": [(3.0,), (2.0,), (0.8,), (0.0,), (-2.0,), (_BHAVA_NAN,), (math.inf,)],
+    "growth::cardinal_temperature": [(37.0, 15.0, 37.0, 45.0), (20.0, 15.0, 37.0, 45.0), (18.0, 15.0, 37.0, 45.0),
+                                     (50.0, 15.0, 37.0, 45.0), (37.0, 45.0, 37.0, 15.0),
+                                     (_BHAVA_NAN, 15.0, 37.0, 45.0)],
+    "metabolism::emax_model": [(0.5, 1.0, 5.0, 1.0), (5.0, 1.0, 5.0, 1.0), (1e200, 1.0, 1e200, 2.0),
+                               (5.0, 1.0, _BHAVA_NAN, 1.0), (3.0, 1.0, 7.0, 2.5), (0.0, 1.0, 5.0, 1.0)],
+}
+
+
+def bhava_inputs(name, edges):
+    """bhava's inputs to `name` (BHAVA) that are not among its edges already."""
+    seen = {tuple(g.bits(x) for x in p) for p in edges}
+    return [p for p in BHAVA.get(name, []) if tuple(g.bits(x) for x in p) not in seen]
+
+
 class Ranges:
     """Seeded argument generators: ('u', lo, hi) uniform, ('l', lo, hi) log-uniform, ('z', lo, hi) log-uniform or 0."""
 
@@ -174,7 +196,7 @@ def emit():
         name = f"growth::{fn}"
         r = Ranges(hash_seed(fn))
         base = [r.draw(s) for s in ranges]
-        pts = [tuple(r.draw(s) for s in ranges) for _ in range(N_TYPICAL)] + EDGES[fn]
+        pts = [tuple(r.draw(s) for s in ranges) for _ in range(N_TYPICAL)] + EDGES[fn] + bhava_inputs(name, EDGES[fn])
         for j in range(len(ranges)):
             for b in SPECIAL:
                 args = list(base)

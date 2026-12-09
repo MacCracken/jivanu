@@ -2,7 +2,7 @@
 
 > **Jivanu** (Hindi: जीवाणु — microbe, bacterium) — microbiology engine for AGNOS
 
-> **Cyrius 2.0.2.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, which stays on
+> **Cyrius 2.0.3.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, which stays on
 > [crates.io](https://crates.io/crates/jivanu) for Rust consumers (its source at the tag `1.1.0`; the spec the port
 > was checked against is kept as recorded facts, [ADR 008](docs/adr/008-the-reference-without-rust-old.md)). Every Rust module, public function, test, benchmark and example has a Cyrius counterpart: the
 > [migration guide](docs/guides/migration-2.0.md) maps the API, and the [state](docs/development/state.md) and
@@ -11,9 +11,10 @@
 Computational models of microbiology: growth kinetics, metabolism and flux balance, genetics, epidemiology,
 pharmacokinetics, antibiotic resistance, biofilms, taxonomy and stochastic simulation.
 
-Part of the [AGNOS](https://github.com/MacCracken/agnosticos) science ecosystem. The Rust crate is used by
-[bhava](https://github.com/MacCracken/bhava) and [kiran](https://github.com/MacCracken/kiran); sangha (epidemiological
-models) and joshua (ecosystem simulation, disease) are expected consumers, with medical and health applications.
+Part of the [AGNOS](https://github.com/MacCracken/agnosticos) science ecosystem. The Cyrius library is used by
+[bhava](https://github.com/MacCracken/bhava)'s Cyrius port (its `microbiology` feature, on `[lib]`), and the Rust
+crate by [kiran](https://github.com/MacCracken/kiran) and the Rust bhava; sangha (epidemiological models) and joshua
+(ecosystem simulation, disease) are expected consumers, with medical and health applications.
 
 ## Modules
 
@@ -54,7 +55,7 @@ Declare jivanu in `cyrius.cyml`; `cyrius deps` vendors the bundle and `cyrius bu
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.2"
+tag = "2.0.3"
 modules = ["dist/jivanu.cyr"]
 ```
 

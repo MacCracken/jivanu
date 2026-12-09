@@ -3,4 +3,4 @@
 # module and row counts are pinned: a module no harness replays, a row dropped, failing, pending or measured changes a
 # line. A change to the golden corpus that adds or removes rows updates this file in the same commit.
 === parity summary: 1 modules, 0 failing | rows: 1064 ok, 0 failed, 0 measured, 0 pending, 0 accepted ===
-=== parity summary: 18 modules, 0 failing | rows: 78902 ok, 0 failed, 0 measured, 0 pending, 144 accepted ===
+=== parity summary: 18 modules, 0 failing | rows: 78923 ok, 0 failed, 0 measured, 0 pending, 144 accepted ===

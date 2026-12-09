@@ -7,6 +7,94 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-08
+
+A patch for bhava's Cyrius port, which consumes `[lib]` and re-pins this release (the sibling repairs of
+2026-12-08). The correctly rounded primitives are re-vendored from kimiya 2.0.2 and pramana 2.0.2, which fixed at
+the source what jivanu needed. The tables are kimiya 2.0.2's `const` literals, which a program stores once however
+many libraries carry them, and which count as no static data. No API changes. Every call of a vendored primitive whose
+arguments are no NaN gives 2.0.2's bits, on x86_64 ELF, PE and aarch64; what changes is what a signaling NaN gives.
+The golden corpus gains bhava's 22 inputs, and three of its NaN rows are corrected.
+
+### Changed
+
+- **kimiya 2.0.2 and pramana 2.0.2, re-vendored** (`src/mathx_data.cyr`, `src/mathx.cyr`;
+  [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s 2.0.3 amendment).
+  - The four tables (`_JVN_KM_CR_EXP_T`, `_JVN_KM_CR_EXP_ACC`, `_JVN_KM_CR_LN_T`, `_JVN_KM_CR_LN_ACC`: 33,512 bytes)
+    are `const` string literals, each line kimiya's byte for byte with only its name renamed. The 28 scalars stay
+    `var`s. A table is read as `load64(T + o)`, with no `&`.
+  - Static data on x86_64 ELF (`.bss`, cyrius 6.7.18): a program that includes only `dist/jivanu.cyr` and its stdlib
+    leaves, 45,960 → 12,424 bytes (aarch64: 45,640 → 12,128); probe 6, which links `dist/jivanu-kimiya.cyr` and
+    kimiya, 138,888 → 51,960 bytes.
+    The literals live in the string section: probe 6's grew by 53,354 bytes, kimiya's ten tables once, because
+    jivanu's four share kimiya's.
+  - `scripts/vendor_mathx.py` takes the `const` items of kimiya's data file with its `var`s, copies each `const` line
+    byte for byte, and pins the tags `2.0.2` of both (`OUTPUT_SHA256` updated). It refuses to write a file in which an
+    `&` precedes a const table, which would not compile.
+  - log1p is pramana 2.0.2's. kimiya's migration note lists one table read in jivanu's own code,
+    `_jvn_pmn_log1p_td`; jivanu has none. That read is pramana's `_pmn_log1p_td`, which jivanu copies from pramana's
+    tag: pramana 2.0.1's read `&_PMN_KM_CR_LN_ACC` (6 reads), the 2.0.1 array form, and pramana 2.0.2 reads the const
+    itself. jivanu waited for that tag rather than edit pramana's text.
+- **`[deps.kimiya]` is kimiya 2.0.2** (`[lib.kimiya]`). `lib/kimiya.cyr` is its `dist/kimiya.cyr`, and `cyrius.lock`
+  changes only in kimiya's commit and hash. Its public functions are unchanged: probe 6's 2,018 lines are 2.0.2's.
+- **Probe 6 is held to the no-warning rule** (`scripts/probes/run.sh`). It had been allowed the 128 KiB static-data
+  advisory, which no build reaches now. `scripts/check_logs.py`'s `--allow` stays, unused.
+  [`docs/architecture/001`](docs/architecture/001-the-static-data-advisory-and-kimiya.md) is rewritten with the
+  measurements. The separate kimiya parity harness stays, so `tests/parity.tcyr` remains a plain `[lib]` build.
+- **bhava is a Cyrius consumer.** bhava's port of its Rust crate 2.1.0 (shipping as 3.0.0 and 3.1.0) declares
+  `[lib]` at tag `2.0.2` under its optional feature `microbiology` and calls `jvn_r_naught`,
+  `jvn_herd_immunity_threshold`, `jvn_cardinal_temperature` and `jvn_emax_model`. CLAUDE.md, the README, the port
+  plan's Dependents row, `state.md` and the migration guide said no Cyrius consumer existed. kiran stays a Rust
+  consumer.
+
+### Fixed
+
+- **A signaling NaN argument gives a quiet NaN** in exp, expm1, ln and pow (kimiya 2.0.2) and log1p (pramana 2.0.2).
+  Each NaN branch returns `x + x`, or `x + y` for pow: the NaN quieted, its sign and payload kept, as glibc's libm
+  does (IEEE 754-2019 §6.2). `pow(sNaN, ±0)` and `pow(+1, sNaN)` are a quiet NaN, not 1; §9.2.1 gives 1 for a quiet
+  NaN only.
+  - Where both of pow's operands are NaN, the target picks the payload: x86 keeps the first operand, aarch64 the first
+    signaling one. 2.0.2 returned the first on both.
+  - No public function passes pow a signaling NaN: each validates the exponent, and the base it computes is already
+    quiet. A public result therefore changes, if at all, only in a NaN's quiet bit.
+  - Measured with a seeded probe of 12 million calls (both of pow's argument orders; raw bit patterns, NaN, ±∞ and
+    subnormals included) on 2.0.2's code and 2.0.3's, on x86_64 ELF, PE and aarch64. Every call whose arguments are
+    no NaN gives 2.0.2's bits. Up to a NaN's bits, every result is 2.0.2's but 18, each a `pow(sNaN, ±0)` or a
+    `pow(+1, sNaN)`.
+- **The oracle's pow on a signaling NaN** (`scripts/oracle/mpfr.py`, and `validate.py`'s own model independently).
+  MPFR has no signaling NaN, so its `pow(NaN, 0) = 1` had put 1 in three `math` rows, `powf(sNaN, +0)`,
+  `powf(sNaN, −0)` and `powf(+1, sNaN)`, which the re-vendored pow fails. They are NaN now, the value glibc's pow,
+  which Rust's `powf` calls, gives. `math.tsv`'s digest changes; its row count does not.
+
+### Added
+
+- **bhava's call shapes as golden rows** (port plan step 14, closed). The 22 inputs of the Rust bhava 2.1.0's
+  microbiology bridge (its doc and test calls) are rows of their own after each function's edges:
+  `r_naught` 3, `herd_immunity_threshold` 7, `cardinal_temperature` 6 and `emax_model` 6, the refusals among them
+  (`scripts/oracle/emit/m_growth.py`'s `BHAVA`). That is 21 new rows: `herd_immunity_threshold(3)` was an edge
+  already. Each equals the bits the sibling survey measured. The seeded ranges, the edges and the special values
+  already reached every path these inputs take; the rows pin the exact values. The digests of `epidemiology.tsv`,
+  `growth.tsv` and `metabolism.tsv` change, and `tests/parity.tcyr` replays 78,923 rows (was 78,902).
+
+### Performance
+
+- No change. Only NaN branches and the tables' form changed; a table read is the same load from a constant address.
+  Interleaved A/B runs of `cyrius bench` on 2.0.2's tree and 2.0.3's (an unpinned host at load average 10–13) agree
+  within the noise: growth/exponential 78 → 69 ns, metabolism/hill 194 → 197 ns, pharmacokinetics/iv_bolus
+  77 → 80 ns, oral_tmax 89 → 86 ns, bridge/iv_time_kill 30.4 → 29.5 µs.
+
+### Migration (bhava, re-pinning)
+
+- `[deps.jivanu]` `tag = "2.0.3"`. At cyrius 6.7.18 `cyrius deps` keeps a dependency's old commit pin while
+  `cyrius.lock` holds it, and adds the new one beside it ("cyrius.lock keeps kimiya@2.0.1's pin … fail-closed; delete
+  cyrius.lock to re-pin", when this release moved `[deps.kimiya]`). Delete `cyrius.lock`, run `cyrius deps` with the
+  features you lock with, check that the new lock differs only in jivanu's commit and `lib/jivanu.cyr`'s hash, and
+  that `cyrius deps --locked` passes.
+- Nothing in bhava's code changes for jivanu: the four functions keep their names, signatures and every non-NaN bit
+  (their NaN inputs are refused, as before).
+- The static-data saving is shared only with copies made from the same kimiya 2.0.2 text: bhava's own vendored
+  tables, re-vendored from kimiya 2.0.2, then share these bytes too.
+
 ## [2.0.2] - 2026-12-03
 
 The first 2.0.x upkeep release. The library is unchanged: no API, no value and no generated source differs from 2.0.1

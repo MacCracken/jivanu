@@ -1,10 +1,11 @@
 """tests/golden/bridge_kimiya.tsv: bridge.rs's four kimiya bridges (M7 part 2; the [lib.kimiya] profile), read from
 rust-old's text, on kimiya 1.2.0 as rust-old/spec/kimiya-1.2.0 writes it.
 
-A module of its own, beside bridge.tsv, because its harness links kimiya (tests/parity_kimiya.tcyr): a program holding
-kimiya's bundle and jivanu's [lib] in full carries two copies of the correctly rounded tables and passes the compiler's
-128 KiB static-data advisory (port-parity.md §4a), so the main harness stays [lib] and this one links only what the four
-bridges call. Rows (model written here, kimiya's three functions as 1.2.0 writes them — its expressions asserted,
+A module of its own, beside bridge.tsv, because its harness links kimiya (tests/parity_kimiya.tcyr), so the main
+harness stays [lib] and this one links only what the four bridges call. (Until jivanu 2.0.3 a program holding kimiya's
+bundle and jivanu's [lib] in full also carried two copies of the correctly rounded tables and passed the compiler's
+128 KiB static-data advisory, port-parity.md §4a; kimiya 2.0.2's const literals are one stored copy.)
+Rows (model written here, kimiya's three functions as 1.2.0 writes them — its expressions asserted,
 GAS_CONSTANT read from element.rs —, exp and log10 correctly rounded from MPFR; what the bridges call in jivanu is its
 module's model, imported; every kimiya error is Rust's ComputationError):
 - `arrhenius_growth_modifier`, `h_concentration_to_growth_modifier` and `temperature_adjusted_michaelis_menten` (C),

@@ -205,6 +205,31 @@ bound the algorithm itself.
 - **Checked.** Four shared misreadings each fail it alone: GAS_CONSTANT read as 8.314, the pH as −ln[H⁺], the half-life
   as 1/k, the scaled V_max with the modifier inverted.
 
+## Amendment (2.0.3, 2026-12-08): kimiya 2.0.2 and pramana 2.0.2
+
+- **Source.** The primitives are re-vendored from **kimiya 2.0.2** (tag `2.0.2`, `a4e70e2`) and log1p from
+  **pramana 2.0.2**, which re-vendored the same kimiya. The same 38 functions and 32 data items. kimiya's contract for
+  what vendors copy is its `docs/architecture/001-vendored-mathx.md`.
+- **The tables are `const` string literals**, copied byte for byte with only the name renamed, so a program stores
+  each once across every vendor's copy and counts none as static data (`docs/architecture/001`). A const takes no `&`:
+  pramana 2.0.1's `_pmn_log1p_td` read `&_PMN_KM_CR_LN_ACC` (6 reads), and pramana 2.0.2 reads the const itself. The
+  script copies the tags' text as it is (a sibling's code is fixed at its source) and refuses to write a file with an
+  `&` before a const table.
+- **Signaling NaN.** kimiya's NaN branches return `x + x` (`x + y` for pow), a quiet NaN with the argument's sign and
+  payload, as glibc's libm and IEEE 754-2019 §6.2; pow tests for a signaling operand before `pow(x, ±0) = 1` and
+  `pow(+1, y) = 1`, which §9.2.1 gives for a quiet NaN only. The oracle's pow follows (`mpfr.py`, and `validate.py`
+  independently): MPFR has no signaling NaN, so its `pow(NaN, 0) = 1` had put 1 in three `math` rows, `powf(sNaN, ±0)`
+  and `powf(+1, sNaN)`; they are NaN now. No public function reaches them (each validates its exponent, and a base it
+  computes is already quiet), so no public result changes beyond a NaN's quiet bit. pramana 2.0.2's log1p quiets a
+  signaling NaN the same way.
+- **Where both operands are NaN**, the payload `x + y` keeps is the target's rule (x86 the first operand, aarch64 the
+  first signaling one), so pow of two NaNs can give different NaN bits on x86_64 and aarch64; 2.0.2 returned x on
+  both. Any NaN still matches any NaN in the parity rule.
+- **Verified.** A seeded probe of 12 million calls of exp, expm1, ln, log1p and pow (both argument orders; raw bit
+  patterns, NaN, ±∞ and subnormals included), on 2.0.2's code and 2.0.3's, on x86_64 ELF, PE and aarch64: every call
+  whose arguments are no NaN gives 2.0.2's bits exactly; every result is 2.0.2's up to a NaN's bits except 18, each a
+  `pow(sNaN, ±0)` or `pow(+1, sNaN)`. Every class-C row at 0 ulp on all three.
+
 ## Consequences
 
 - **Positive** — results are the best binary64 can hold and identical on every target; the references show the

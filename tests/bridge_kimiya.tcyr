@@ -1,7 +1,7 @@
 # bridge_kimiya.tcyr — bridge.rs's kimiya tests, ported (M7 part 2; scripts/rust_test_ledger.py tracks each).
 #
 # The six tests behind bridge.rs's `kimiya` feature, with the same inputs and tolerances, on src/bridge_kimiya.cyr and
-# kimiya 2.0.1 (lib/kimiya.cyr, committed, as `[deps.kimiya]` resolves it). Then the contracts: every kimiya refusal is
+# kimiya 2.0.2 (lib/kimiya.cyr, committed, as `[deps.kimiya]` resolves it). Then the contracts: every kimiya refusal is
 # JVN_ERR_COMPUTATION_ERROR (Rust's map_err), the guard of a zero reference rate, a scaled V_max that
 # michaelis_menten refuses, a half-life that overflows.
 

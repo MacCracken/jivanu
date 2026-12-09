@@ -27,9 +27,13 @@ balance, genetics, epidemiology, pharmacokinetics, antibiotic resistance, stocha
 
 ## Consumers
 
-bhava and kiran depend on the Rust crate (optional, `jivanu = "^1"`); sangha (epidemiological models) and joshua
-(ecosystem simulation, disease) are expected consumers, with medical and health applications. None consumes the
-Cyrius port yet. The current list is in `state.md`.
+bhava's Cyrius port (of its Rust crate 2.1.0, shipping as 3.0.0 and 3.1.0) consumes `[lib]` (`dist/jivanu.cyr`)
+under its optional feature `microbiology` and calls four functions: `jvn_r_naught`, `jvn_herd_immunity_threshold`,
+`jvn_cardinal_temperature` and `jvn_emax_model`. A change to their values or errors changes bhava's results against
+its own Rust spec (a row in bhava's ADR 009), so the CHANGELOG says so and bhava re-pins knowingly. kiran depends on the
+Rust crate (optional, `jivanu = "^1"`), as the Rust bhava does; sangha (epidemiological models) and joshua (ecosystem
+simulation, disease) are expected consumers, with medical and health applications. The current list, with each
+consumer's pin, is in `state.md`.
 
 ## Quick Start
 

@@ -34,7 +34,7 @@
 | Cyrius libraries | stdlib `math`, `result`, `vec`, `fnptr`, `alloc`, `str`/`string`/`fmt`, `overflow`, **bayan** (JSON reads); vendored: correctly rounded primitives (P5), the shortest-digit printer `fmtf` (P9), hisab 1.4.0's RK4 (P6); optional **kimiya 2.0.1** (P7) | `~/.cyrius/lib`, sibling repos |
 | Spec's math | Rust std → glibc: `exp` (14 call sites), `ln` (15), `exp_m1` (1), `ln_1p` (1), `powf` (1), `powi` (2), `sqrt` (1), `floor` (1); `min`/`max`/`clamp` (3/46/5, NaN semantics load-bearing); `is_finite`/`is_nan` (8/2); `abs` (10); `.sum()` (2, folds from −0.0); f64 → u64 casts (2). No trig, no `mul_add`. Through kimiya 1.2.0 (`[lib.kimiya]`): `exp` (Arrhenius), `log10` (pH) | `grep` of non-test `src/`; `rust-old/spec/` |
 | Spec's dependencies | **hisab 1.4.0** `num::rk4` / `num::rk4_trajectory` (8 call sites: growth 2, epidemiology 5, pharmacokinetics 1); **kimiya 1.2.0** `arrhenius_rate`, `ph_from_h_concentration`, `kinetics::half_life_first_order` (4 call sites, `bridge`) | `Cargo.lock`, `src/` |
-| Dependents | crates.io (M0 step 0, 2026-12-02): **bhava 2.0.0** (`jivanu = "^1"`, optional; its `microbiology` feature) and **kiran 1.0.0** (`"^1.0"`, optional). `CLAUDE.md` also names sangha and joshua (no dependency found). **No Cyrius consumer yet.** | crates.io reverse dependencies, `~/Repos/*/Cargo.toml` |
+| Dependents | crates.io (M0 step 0, 2026-12-02): **bhava 2.0.0** (`jivanu = "^1"`, optional; its `microbiology` feature) and **kiran 1.0.0** (`"^1.0"`, optional). `CLAUDE.md` also names sangha and joshua (no dependency found). Cyrius (2026-12-08): **bhava**'s port of its Rust 2.1.0 (shipping as 3.0.0 and 3.1.0) pins `[lib]` (`dist/jivanu.cyr`) at tag `2.0.2` under its optional `microbiology` feature and calls `jvn_r_naught`, `jvn_herd_immunity_threshold`, `jvn_cardinal_temperature` and `jvn_emax_model`; it re-pins 2.0.3. kiran stays a Rust consumer. | crates.io reverse dependencies, `~/Repos/*/Cargo.toml` |
 | Benchmarks | 27 criterion benchmarks; the Rust column is 1.1.0's recorded run (2026-11-19, rustc 1.100.0, this host) — never rerun | `bench-history.csv`, `benchmarks.md` |
 | Target | jivanu **2.0.0**, Cyrius | this document |
 
@@ -169,7 +169,12 @@
     - `derive-debug-and-shortest-float-digits` → P9's vendored printer;
     - `cyrius-port-clobbers-project-docs-and-omits-bench` → M0 step 2.
 14. **Consumers**: bhava's `microbiology` calls get their own golden rows (its call shapes), so bhava can port onto
-    2.0.0 later without surprises.
+    2.0.0 later without surprises. ✅ Closed in 2.0.3 (2026-12-08): bhava's Cyrius port calls four functions, and the
+    22 inputs of the Rust bhava 2.1.0's microbiology bridge (its doc and test calls) are rows of their own after the
+    edges — `r_naught` 3, `herd_immunity_threshold` 7, `cardinal_temperature` 6 (the misordered and NaN refusals
+    among them), `emax_model` 6 (`scripts/oracle/emit/m_growth.py`'s `BHAVA`; 21 new rows, `herd_immunity_threshold(3)`
+    was an edge already). The seeded ranges, the edges and every special value in each argument already reached every
+    path they take; the rows pin the exact values. Each equals the bits the sibling survey measured for bhava.
 
 ---
 
@@ -354,7 +359,7 @@ one module and ends with a summary and a request to commit.
 | **M4 Genetics** | genetics | the generated codon and amino-acid tables; GC content, reverse complement, codon translation, ORFs; mutation rates, Hardy–Weinberg | every codon × case; every residue × field; non-ASCII, partial codons, stop codons, 10⁵-base inputs |
 | **M5 Epidemiology & PK** | epidemiology, pharmacokinetics, resistance | SIR/SEIR/SIRS (Euler + `_rk4`), R₀, herd immunity, vaccination; IV/oral/two-compartment PK, AUC; kill curves, MIC, FIC, checkerboard | trajectories at several dt; the oral and Tmax switches; equal rates; flip-flop kinetics; checkerboard grids |
 | **M6 Stochastic** | stochastic | SSA and tau-leaping on the callback form (P12), validation of propensities and reactions | streams per seed; the fallback; zero-propensity reactions; populations near `u64::MAX`; λ across the PTRS threshold |
-| **M7 Bridges** | bridge (+ bridge_kimiya) | PK-driven time-kill (trapezoid), PK/PD indices, biofilm bridges, multi-dose; the four kimiya bridges in `[lib.kimiya]` | time-kill trajectories; multi-dose superposition; bhava's call shapes; the kimiya error paths |
+| **M7 Bridges** | bridge (+ bridge_kimiya) | PK-driven time-kill (trapezoid), PK/PD indices, biofilm bridges, multi-dose; the four kimiya bridges in `[lib.kimiya]` | time-kill trajectories; multi-dose superposition; bhava's call shapes (step 14, rows added in 2.0.3); the kimiya error paths |
 | **M8 Release 2.0.0** | all | Rust-test ledger (every unit, integration, validation and doc test ported or folded into golden rows); surface parity; `docs/benchmarks-rust-v-cyrius.md`; the example as `docs/examples/basic.cyr` + `.expected`; `docs/guides/migration-2.0.md` (§3.3, P6, P8, P11, profiles); README; `VERSION` 2.0.0 | full corpus green on ELF, PE, aarch64, both profiles |
 
 Order: M1 → M8. M3 gets its own milestone for the simplex. M6 follows M2 because `gillespie_birth_death` proves the

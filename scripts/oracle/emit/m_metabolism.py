@@ -35,7 +35,7 @@ import model_json as J
 import model_lp
 import mpfr
 import rustsrc
-from m_growth import SPECIAL, Ranges, hash_seed, nxt
+from m_growth import SPECIAL, Ranges, bhava_inputs, hash_seed, nxt
 
 INF = math.inf
 NAN = math.nan
@@ -419,7 +419,8 @@ def kinetics_rows(m):
     for fn, (model, ranges, cls) in KINETICS.items():
         r = Ranges(hash_seed("metabolism::" + fn))
         base = [r.draw(s) for s in ranges]
-        pts = [tuple(r.draw(s) for s in ranges) for _ in range(200)] + EDGES[fn]
+        pts = [tuple(r.draw(s) for s in ranges) for _ in range(200)] + EDGES[fn] + bhava_inputs("metabolism::" + fn,
+                                                                                                EDGES[fn])
         for j in range(len(ranges)):
             for b in SPECIAL:
                 a = list(base)

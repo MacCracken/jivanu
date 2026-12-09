@@ -1,8 +1,8 @@
 # bridge_kimiya.cyr — the four chemistry bridges (port of rust-old/src/bridge.rs's `kimiya` feature; M7 part 2): the
 # Arrhenius growth modifier, the pH growth modifier from [H⁺], the temperature-adjusted Michaelis–Menten rate and a
 # chemical half-life as a PK elimination rate. In the [lib.kimiya] bundle only (P7: dist/jivanu-kimiya.cyr is [lib]
-# and this file), on kimiya 2.0.1's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order`, which a
-# consumer resolves with `[deps.kimiya]` (`cyrius deps --features chemistry`; probe 6: kimiya 2.0.1 equals kimiya
+# and this file), on kimiya 2.0.2's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order`, which a
+# consumer resolves with `[deps.kimiya]` (`cyrius deps --features chemistry`; probe 6: kimiya 2.0.2 equals kimiya
 # 1.2.0's formulas, correctly rounded).
 #
 # Each function is bridge.rs's in its operation order. A kimiya error becomes JVN_ERR_COMPUTATION_ERROR, as Rust's

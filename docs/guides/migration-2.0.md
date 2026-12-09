@@ -4,7 +4,7 @@ jivanu 2.0.0 is the Cyrius port of the Rust crate 1.1.0. It has the same models,
 same seeded streams, and every Rust test is ported (`docs/development/rust-test-ledger.md`: 393 of 393, with the doc
 test and the example). This guide maps the Rust API onto the Cyrius one. [ADR 005](../adr/005-port-api-divergences.md)
 lists every deliberate difference, row by row; the rows are cited below. The Rust crate stays on crates.io at 1.1.0 for
-Rust consumers (bhava, kiran); it gets no further releases.
+Rust consumers (kiran, and the Rust bhava; bhava's Cyrius port uses this library); it gets no further releases.
 
 ## Getting the library
 
@@ -15,7 +15,7 @@ program: no `include` is needed.
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.2"
+tag = "2.0.3"
 modules = ["dist/jivanu.cyr"]
 ```
 
@@ -37,10 +37,10 @@ fn main(): i64 {
 
 [`docs/examples/basic.cyr`](../examples/basic.cyr) is Rust's `examples/basic.rs` in Cyrius, and prints its output.
 
-A program on `[lib.kimiya]` holds kimiya's bundle beside jivanu's, and each carries its own copy of the correctly
-rounded tables, so the compiler prints `warning: large static data (… bytes) — consider alloc() for buffers >4KB`.
-It is advice on layout, not a defect; it goes away when a shared module holds one copy
-(`docs/development/issues/`). A `[lib]` program does not reach it.
+A program on `[lib.kimiya]` holds kimiya's bundle beside jivanu's, and each carries a copy of the correctly rounded
+tables. Since jivanu 2.0.3, with kimiya 2.0.2, both copies are `const` string literals, which the compiler stores once
+and does not count as static data, so neither profile reaches its `warning: large static data` advisory (128 KiB).
+With jivanu 2.0.0–2.0.2 or kimiya 2.0.1, a `[lib.kimiya]` program printed it: advice on layout, not a defect.
 
 ## Names (P8, ADR 004)
 

@@ -5,10 +5,12 @@
 
 ## Version
 
-**2.0.2** (`VERSION`): the first 2.0.x upkeep release, after 2.0.1 (the P(-1) audit of 2.0.0, released 2026-12-03,
-tag `2.0.1` on `2b87c95`). jivanu is the Cyrius port of the Rust crate 1.1.0, which stays on crates.io; its source left
-this tree on 2026-12-03 (`b8ce9b2`), and the spec is kept as recorded facts (ADR 008). `cyrius.cyml` reads
-`${file:VERSION}`; the bundles' headers carry it. Tagging is the maintainer's.
+**2.0.3** (`VERSION`): a patch for bhava's Cyrius port, after 2.0.2 (the first 2.0.x upkeep release, tag `2.0.2` on
+`eeb92a1`): kimiya 2.0.2 and pramana 2.0.2 re-vendored, the tables as `const` literals; bhava recorded as a Cyrius
+consumer; port plan step 14 closed. Before it, 2.0.1 (the P(-1) audit of 2.0.0, released 2026-12-03, tag `2.0.1` on
+`2b87c95`). jivanu is the Cyrius port of the Rust crate 1.1.0, which stays on crates.io; its source left this tree on
+2026-12-03 (`b8ce9b2`), and the spec is kept as recorded facts (ADR 008). `cyrius.cyml` reads `${file:VERSION}`; the
+bundles' headers carry it. Tagging is the maintainer's.
 
 ## Port progress
 
@@ -23,7 +25,7 @@ Plan of record: [`jivanu-port-plan.md`](jivanu-port-plan.md); decisions P1–P12
 | M4 Genetics | done 2026-12-02 (genetics.rs) |
 | M5 Epidemiology, PK, resistance | done 2026-12-02 (parts 1–4: epidemiology.rs, pharmacokinetics.rs, resistance.rs, ADR 006's closed-form accuracy reference) |
 | M6 Stochastic | done 2026-12-02 (parts 1–2: stochastic.rs, ADR 006's sampler and SSA reference) |
-| M7 Bridges | done 2026-12-02 (parts 1–2: bridge.rs's base bridges; the kimiya bridges in `[lib.kimiya]`) |
+| M7 Bridges | done 2026-12-02 (parts 1–2: bridge.rs's base bridges; the kimiya bridges in `[lib.kimiya]`); step 14, bhava's call shapes, closed in 2.0.3 |
 | M8 Release 2.0.0 | done 2026-12-03 (parts 1–3: the example; the documents; `VERSION`, the CHANGELOG's 2.0.0 section, the release workflow, rehearsed) |
 
 M0 part 1 (2026-12-02):
@@ -246,7 +248,9 @@ M7 part 2 (2026-12-02; M7 done):
   every value at 0 ulp, replayed by a second harness, `tests/parity_kimiya.tcyr`, that links kimiya and only what the
   bridges call: kimiya and jivanu's full [lib] together pass the compiler's 128 KiB static-data advisory (the two copies
   of the correctly rounded tables, M0), so the main harness stays [lib] and skips this module. The gates and CI require
-  one clean summary per harness, the same on every target. 8 golden, 4 shared and 7 port mutations caught.
+  one clean summary per harness, the same on every target. 8 golden, 4 shared and 7 port mutations caught. (2.0.3: as
+  kimiya 2.0.2's const literals the two copies are one stored copy and the advisory is gone; the split stays, so the
+  main harness is a plain [lib] build.)
 - ADR 006: the four closed forms (879 values within their bounds, worst c 0.869); the Arrhenius ratio of two
   exponentials gives 0 at T = T_ref when k(T_ref) underflows, NaN when both overflow (a 2.1.x candidate).
 - bridge.rs 37 of 37 — the ledger 393 of 393; surface parity checks a feature's functions live only in its profile's
@@ -315,12 +319,14 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
   bounds), and the samplers' and SSA's 17 histograms against their exact laws (`stats.py`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754, bridge
   3,357 (C 2,260, B 1,047, A 50), bridge_kimiya 1,064 (C 838, B 226),
-  epidemiology 2,918 (B 2,814, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,671
-  (C 1,155, B 3,744, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
-  7,622 (C 568, B 5,110, A 1,944), numerics 1,245 (B), pharmacokinetics 2,893 (B 1,672, C 1,178, A 43), resistance
+  epidemiology 2,927 (B 2,823, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,677
+  (C 1,155, B 3,750, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
+  7,628 (C 574, B 5,110, A 1,944), numerics 1,245 (B), pharmacokinetics 2,893 (B 1,672, C 1,178, A 43), resistance
   2,019 (C 585, B 976, A 458), rng 336 (A 42, C 294), stochastic 554 (C 228, A 326), taxonomy 619 (A); `validate.py`
-  agrees on every row.
-- Parity harnesses: `tests/parity.tcyr` ([lib]) 78,902 ok, 144 accepted (ADR 007's reader limits 111, ADR 005 row
+  agrees on every row. Since 2.0.3 epidemiology, growth and metabolism hold bhava's 22 inputs as rows of their own
+  (21 new; `herd_immunity_threshold(3)` was an edge already): port plan step 14, `emit/m_growth.py`'s `BHAVA`. math's
+  `powf(sNaN, ±0)` and `powf(+1, sNaN)` rows are NaN since 2.0.3 (they were 1, MPFR having no signaling NaN).
+- Parity harnesses: `tests/parity.tcyr` ([lib]) 78,923 ok, 144 accepted (ADR 007's reader limits 111, ADR 005 row
   11 1, row 14 27, row 16 5), 0 failed, 0 pending; `tests/parity_kimiya.tcyr` ([lib.kimiya]'s bridges, linking kimiya)
   1,064 ok; the same two summaries on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu), pinned in
   `tests/parity.expected` (a pending or measured row fails the run).
@@ -346,13 +352,20 @@ Declared in `cyrius.cyml`:
 
 - stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result, bayan (1.11.1, the JSON readers; it
   brings fnptr, slice, hashseed, atomic, chrono and the unicode tables into `lib/`)
-- optional — kimiya 2.0.1 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
+- optional — kimiya 2.0.2 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
 - test stdlib — assert, bench, overflow
 
 ## Consumers
 
-crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (`^1`, optional) and **kiran** 1.0.0
-(`^1.0`, optional). Expected: sangha, joshua. No Cyrius consumer yet.
+- Cyrius (2026-12-08): **bhava**'s port of its Rust crate 2.1.0 (shipping as 3.0.0, the f32 tier, and 3.1.0, the f64
+  tier) declares `[deps.jivanu]` tag `2.0.2` (`eeb92a1`), `dist/jivanu.cyr`, optional under its feature
+  `microbiology`, and calls four functions: `jvn_r_naught`, `jvn_herd_immunity_threshold`, `jvn_cardinal_temperature`
+  and `jvn_emax_model` (from f64 code, narrowing for its f32 tier). It re-pins 2.0.3. A change to those four's values
+  or errors changes bhava's results against its Rust spec (a row in bhava's ADR 009). Their inputs are in jivanu's
+  golden corpus (port plan step 14, below).
+- Rust: crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (`^1`, optional; the Rust
+  bhava, which its Cyrius port replaces) and **kiran** 1.0.0 (`^1.0`, optional), which stays a Rust consumer.
+- Expected: sangha, joshua.
 
 ## Next
 
@@ -381,4 +394,14 @@ GitHub, the published bundles and sidecars byte-identical to `dist/` at the tag.
 - CLAUDE.md and the docs updated to match.
 
 No upstream fix had shipped by then. Next, from the roadmap: the upstream adoptions as they ship, then 2.1.0, accuracy.
+
+2.0.3, a patch for bhava's Cyrius port (the sibling repairs of 2026-12-08, bhava's `dependency-watch.md`):
+- kimiya 2.0.2 and pramana 2.0.2 (log1p) re-vendored (`scripts/vendor_mathx.py`), each fixed at its source for
+  this: the four tables in `src/mathx_data.cyr` are `const` string
+  literals, byte for byte kimiya's, so a program stores them once however many vendors carry them and counts them as no
+  static data. A program on `dist/jivanu.cyr` alone holds 12,424 B of static data on x86_64 ELF (2.0.2: 45,960 B).
+  `[deps.kimiya]` is kimiya 2.0.2 too: probe 6, both bundles linked, falls from 138,888 B (the 128 KiB advisory) to
+  51,960 B, and is now held to the no-warning rule. Every vendored NaN branch quiets a signaling NaN.
+- The oracle's pow follows IEEE 754-2019 on a signaling NaN (both models): three math rows changed from 1 to NaN.
+- bhava's call shapes as golden rows (port plan step 14, closed); bhava recorded as a Cyrius consumer (Consumers).
 

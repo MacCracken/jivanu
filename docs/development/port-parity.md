@@ -812,3 +812,48 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   every log. A CI runner runs one job, so CI needs no such prefix; it creates its prefix before the tests, so wine's
   first-run messages stay out of the test log.
 
+
+## 12. 2.0.3: kimiya 2.0.2's const tables, pramana 2.0.2's log1p (2026-12-08)
+
+- `scripts/vendor_mathx.py` copies kimiya 2.0.2's closure (tag `2.0.2`, `a4e70e2`): the same 38 functions and 32 data
+  items, the four tables now `const` string literals (each line kimiya's byte for byte, only the name renamed; checked
+  line by line against `git show 2.0.2:src/mathx_data.cyr`), the 28 scalars `var`s. log1p is pramana 2.0.2's, whose
+  `_pmn_log1p_td` reads the const table without `&` (pramana 2.0.1's took its address 6 times, which no longer
+  compiles). The measurements below were first taken on an interim tree with pramana 2.0.1's log1p (its `&` removed
+  in a scratch build) and repeated at pramana's tag (`1b34d37`, 2026-12-09), whose `src/mathx.cyr` differs from the
+  interim one only in log1p's NaN branch. `[deps.kimiya]` is kimiya 2.0.2 (`lib/kimiya.cyr`
+  byte-identical to its `dist/kimiya.cyr`; `cyrius.lock` changes only in kimiya's commit and hash).
+- Static data, x86_64 ELF `.bss` (cyrius 6.7.18; section sizes from `readelf -S`):
+
+  | Program | 2.0.2 | 2.0.3 |
+  |---|---|---|
+  | `include "dist/jivanu.cyr"` and an empty `main`, built from this repository (its stdlib leaves) | 45,960 B (strings 365,192) | 12,424 B (strings 398,708) |
+  | the same on aarch64 | 45,640 B | 12,128 B |
+  | probe 6 (`dist/jivanu-kimiya.cyr` with kimiya 2.0.1, then 2.0.2) | 138,888 B, the advisory | 51,960 B (strings +53,354) |
+
+  The strings grow by the literals: 33,516 bytes for `[lib]`'s four tables, and in probe 6 by 53,354, kimiya's ten
+  tables stored once, jivanu's four among them. Probe 6's 2,018 output lines are 2.0.2's.
+- Bit-identity, a seeded probe (scratch, not committed) of 2,000,000 calls each of exp, expm1, ln, log1p, pow(x, y)
+  and pow(y, x), a fifth of the arguments raw bit patterns and a fifth special patterns (signaling and quiet NaNs of
+  both signs, ±∞, ±0, ±1, subnormals), on 2.0.2's code and 2.0.3's, on x86_64 ELF, PE (wine) and aarch64 (qemu): the
+  full bits of every call whose arguments are no NaN are 2.0.2's on all three; up to a NaN's bits every result is
+  2.0.2's except 18 calls of pow(y, x), each `pow(sNaN, ±0)` or `pow(+1, sNaN)` (1 before, a quiet NaN now). 2.0.3
+  returns no signaling NaN from any of them (2.0.2: exp 99,867, expm1 99,890, ln 100,809, log1p 100,852, pow
+  199,502 and 200,569). pow(y, x)'s full NaN bits now differ between x86_64 and aarch64 (two NaN operands: the
+  target's rule), where 2.0.2's agreed.
+- The golden corpus: `math.tsv`'s three `powf(sNaN, ±0)` / `powf(+1, sNaN)` rows are NaN (the oracle's pow and
+  `validate.py`'s now quiet a signaling operand first); without that change the parity harness fails exactly those
+  three against the re-vendored pow. bhava's 22 inputs add 21 rows (epidemiology 9, growth 6, metabolism 6), each
+  equal to the bits the sibling survey measured; `tests/parity.tcyr` replays 78,923 rows.
+- Gates (`scripts/gates.sh`, interim tree, 2026-12-08; repeated at the tags, below): every step exited 0 in 393 s; the four test runs (ELF,
+  `--bounds`, PE, aarch64) line for line identical (817 gated lines), both parity summaries as pinned. Against 2.0.2's
+  ELF test log, timings aside, the only differing lines are the four functions' row counts and the parity total.
+  Probe 6 builds with no warning line.
+- Benchmarks, interleaved A/B on 2.0.2's tree and 2.0.3's (two alternations, an unpinned host at load average
+  10–13): no change beyond the noise. Second alternation, 2.0.2 → 2.0.3: growth/exponential 78 → 69 ns,
+  metabolism/hill 194 → 197 ns, pharmacokinetics/iv_bolus 77 → 80 ns, oral_concentration 154 → 157 ns, oral_tmax
+  89 → 86 ns, resistance/kill_curve 79 → 82 ns, bridge/iv_time_kill 30.4 → 29.5 µs.
+- At the tags (kimiya 2.0.2 `a4e70e2`, pramana 2.0.2 `1b34d37`; 2026-12-09): `vendor_mathx.py . --check` ok; the
+  seeded probe again gives 2.0.2's bits for every call whose arguments are no NaN on all three targets, and no
+  signaling NaN from any of the five primitives; `scripts/gates.sh` exited 0 on every step in 361 s, the four test
+  runs line for line identical, the ELF test log 2.0.2's but for the 21 new rows' counts.

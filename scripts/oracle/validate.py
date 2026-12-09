@@ -319,6 +319,11 @@ def iroot(n, j):
 
 
 def cr_pow(x, y):
+    # IEEE 754-2019 §6.2: a signaling NaN operand gives a quiet NaN, ahead of §9.2.1's pow(x, ±0) = 1 and
+    # pow(+1, y) = 1, which hold for a quiet NaN only (glibc's pow; jivanu 2.0.3, with kimiya 2.0.2's pow).
+    for b in (tobits(x), tobits(y)):
+        if is_nan_bits(b) and not (b >> 51) & 1:
+            return math.nan
     if y == 0.0 or x == 1.0:
         return 1.0
     if x != x or y != y:

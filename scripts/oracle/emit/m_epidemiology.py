@@ -3,7 +3,8 @@
 Rows (model written here: Rust's expressions in its grouping on Python's binary64 operators; the RK4 twins on
 model_rk4.py, hisab 1.4.0's rk4 / rk4_trajectory transcribed; `.max(0.0)` with Rust's NaN rule):
 - the closed forms `r_naught`, `herd_immunity_threshold`, `case_fatality_rate` (u64 deaths and cases),
-  `effective_r`, `critical_vaccination_coverage` — 200 seeded points each, every special value, the edges (class B);
+  `effective_r`, `critical_vaccination_coverage` — 200 seeded points each, every special value, the edges and, for
+  `r_naught` and `herd_immunity_threshold`, bhava's inputs (m_growth.BHAVA; class B);
 - `sir_step`, `seir_step`, `sirs_step` (Euler, Rust's default build) and their `[hisab]` rows (RK4, one step), over
   seeded points and the edges — overflow to inf, NaN derivatives clamped to 0 by `max`, a zero compartment — (B);
 - `sir_trajectory` and `seir_trajectory` with their `[hisab]` rows: out `v:steps+1` then each state's fields. Euler
@@ -20,7 +21,7 @@ import golden as g
 import model_json as J
 import model_rk4 as R
 import rustsrc
-from m_growth import SPECIAL, Ranges, hash_seed, nxt, struct_docs
+from m_growth import SPECIAL, Ranges, bhava_inputs, hash_seed, nxt, struct_docs
 
 INF = math.inf
 M64 = (1 << 64) - 1
@@ -240,7 +241,8 @@ def emit():
     for fn, (model, ranges) in CLOSED.items():
         r = Ranges(hash_seed("epidemiology::" + fn))
         base = [r.draw(s) for s in ranges]
-        pts = [tuple(r.draw(s) for s in ranges) for _ in range(200)] + CLOSED_EDGES[fn]
+        pts = ([tuple(r.draw(s) for s in ranges) for _ in range(200)] + CLOSED_EDGES[fn]
+               + bhava_inputs("epidemiology::" + fn, CLOSED_EDGES[fn]))
         for j in range(len(ranges)):
             for b in SPECIAL:
                 a = list(base)

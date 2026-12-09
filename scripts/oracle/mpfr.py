@@ -5,7 +5,9 @@
 Each primitive returns the IEEE-754 binary64 round-to-nearest-even value of the exact mathematical result: MPFR at 53
 bits with binary64's exponent range (emin = -1073, emax = 1024) and `mpfr_subnormalize`, so subnormal results,
 overflow to infinity and exact ties (pow(3·2^-215, 5)) round exactly as IEEE round-to-nearest does. Special values
-follow ISO C99 Annex F, as glibc's do (pow(-1, ±inf) = 1, pow(x, ±0) = 1, expm1(-inf) = -1, log1p(-1) = -inf).
+follow ISO C99 Annex F, as glibc's do (pow(-1, ±inf) = 1, pow(x, ±0) = 1, expm1(-inf) = -1, log1p(-1) = -inf), and a
+signaling NaN operand of pow gives a quiet NaN ahead of those rules, as glibc's pow and IEEE 754-2019 do (jivanu 2.0.3:
+MPFR has no signaling NaN, so pow tests its operands' bits).
 
 The binding is rasayan's scripts/oracle/mpfr_ref.py (ushma's, kimiya's originally), extended to every primitive
 jivanu's spec calls (port plan §7.1): exp, expm1, log (`ln`), log1p (`ln_1p`), pow (`powf`), sqrt, and log10 (kimiya
@@ -91,7 +93,21 @@ def log(x): return cr("log", x)
 def log1p(x): return cr("log1p", x)
 def log10(x): return cr("log10", x)
 def sqrt(x): return cr("sqrt", x)
-def pow(x, y): return cr2("pow", x, y)
+
+
+def _snan(x):
+    """Whether x is a signaling NaN: exponent all ones, mantissa nonzero, its quiet bit (2^51) clear."""
+    b = bits(x) & 0x7FFFFFFFFFFFFFFF
+    return 0x7FF0000000000000 < b < 0x7FF8000000000000
+
+
+def pow(x, y):
+    """RN(x^y). A signaling NaN operand gives a quiet NaN (IEEE 754-2019 §6.2) before C99's pow(x, ±0) = 1 and
+    pow(+1, y) = 1, which §9.2.1 gives for a quiet NaN only; glibc's pow, which Rust's powf calls, does the same, and
+    so do kimiya 2.0.2's _km_cr_pow and jivanu's copy of it (src/mathx.cyr)."""
+    if _snan(x) or _snan(y):
+        return math.nan
+    return cr2("pow", x, y)
 
 
 def self_checks():
@@ -115,6 +131,9 @@ def self_checks():
     # C99 Annex F special cases of pow.
     assert pow(-1.0, math.inf) == 1.0 and pow(-1.0, from_bits(0x7FEFFFFFFFFFFFFF)) == 1.0
     assert pow(math.nan, 0.0) == 1.0 and pow(1.0, math.nan) == 1.0 and pow(2.0, 0.5) == math.sqrt(2.0)
+    snan = from_bits(0x7FF0000000000001)
+    assert bits(snan) == 0x7FF0000000000001, "this Python quiets a signaling NaN in a float"
+    assert math.isnan(pow(snan, 0.0)) and math.isnan(pow(snan, -0.0)) and math.isnan(pow(1.0, snan))
     assert bits(pow(-0.0, 3.0)) == bits(-0.0) and pow(-0.0, -1.0) == -math.inf and math.isnan(pow(-1.0, 0.5))
     # sqrt is IEEE's correctly rounded square root, as math.sqrt; pow(x, 0.5) agrees with it.
     for x in (3.0, 10.0, 1e-300, 5e-324, 1.7976931348623157e308, 30.0, 1e12):

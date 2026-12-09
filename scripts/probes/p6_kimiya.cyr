@@ -1,11 +1,11 @@
-# Probe 6 (port plan §4 step 9, P7): the [lib.kimiya] bundle against kimiya 2.0.1. jivanu 1.1.0's four chemistry
+# Probe 6 (port plan §4 step 9, P7): the [lib.kimiya] bundle against kimiya 2.0.2. jivanu 1.1.0's four chemistry
 # bridges call kimiya 1.2.0's arrhenius_rate, ph_from_h_concentration and kinetics::half_life_first_order; the port
-# calls kimiya 2.0.1's Cyrius functions of the same names. Built with `--features chemistry` (kimiya and its own
+# calls kimiya 2.0.2's Cyrius functions of the same names. Built with `--features chemistry` (kimiya and its own
 # dependencies prepended) and including dist/jivanu-kimiya.cyr, so the build itself shows the two bundles link without a
 # duplicate name (any duplicate warns, and the probe gate allows no warning). Each line is `<fn> <args> = <tag> 0x<v>`
 # (tag 0: Ok with v the f64's bits; else Err with v kimiya's code). scripts/probes/probe_kimiya.py computes the same
 # lines from 1.2.0's formulas evaluated with MPFR (rust-old/spec/kimiya-1.2.0, read as text) and its error variants
-# mapped to kimiya 2.0.1's codes.
+# mapped to kimiya 2.0.2's codes.
 #
 #   cyrius build --features chemistry scripts/probes/p6_kimiya.cyr build/p6 && ./build/p6
 include "dist/jivanu-kimiya.cyr"

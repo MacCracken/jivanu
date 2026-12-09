@@ -18,7 +18,7 @@ output = "build/jivanu"
 stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "math", "result", "bayan"]
 
 # kimiya for [lib.kimiya] (port plan P7; rasayan's optional-dependency pattern for bote): the four chemistry bridges
-# call arrhenius_rate, ph_from_h_concentration and half_life_first_order (kimiya 2.0.1's Cyrius names, unprefixed,
+# call arrhenius_rate, ph_from_h_concentration and half_life_first_order (kimiya 2.0.2's Cyrius names, unprefixed,
 # each returning a Result). Only `cyrius deps --features chemistry` resolves it (it is resolved and locked in the
 # committed lib/, as rasayan's bote), and a [lib] build never compiles it; its own dependencies (hisab 3.4.1,
 # sakshi 2.5.10, the ganita and tagged leaves) resolve and lock with it.
@@ -26,7 +26,7 @@ stdlib = ["string", "fmt", "alloc", "vec", "str", "syscalls", "io", "args", "mat
 # activates it ("skip optional dep (no active feature)"; docs/development/issues/2026-12-02-deps-feature-named-like-its-optional-dep-never-activates-it.md).
 [deps.kimiya]
 git = "https://github.com/MacCracken/kimiya.git"
-tag = "2.0.1"
+tag = "2.0.2"
 modules = ["dist/kimiya.cyr"]
 optional = true
 

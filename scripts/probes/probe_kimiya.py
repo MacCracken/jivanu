@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Probe 6's reference: kimiya 1.2.0's three bridged functions (rust-old/spec/kimiya-1.2.0, read as text) evaluated
-with MPFR in their operation order, and their error variants mapped to kimiya 2.0.1's codes (lib/kimiya.cyr's
+with MPFR in their operation order, and their error variants mapped to kimiya 2.0.2's codes (lib/kimiya.cyr's
 KM_ERR_* values, read as text). Prints the lines scripts/probes/p6_kimiya.cyr prints. No Rust is run (ADR 004).
 
     python3 -I -B scripts/probes/probe_kimiya.py > build/probes/p6.ref"""

@@ -95,7 +95,7 @@ PAT='check:|differs|missing' run python3 -I -B scripts/oracle/gen.py --check .
 PAT='rows|disagree|validate:' TAILN=6 run python3 -I -B scripts/oracle/validate.py .
 PAT='digest|differs|missing' run python3 -I -B scripts/oracle/gen.py --digests .
 PAT='cells|differ|failed' run python3 -I -B scripts/oracle/probe_tables.py . --all-targets
-# The vendored primitives are kimiya 2.0.1's and pramana 2.0.1's, renamed (src/mathx*.cyr; ADR 006); against the tags
+# The vendored primitives are kimiya 2.0.2's and pramana 2.0.2's, renamed (src/mathx*.cyr; ADR 006); against the tags
 # where the siblings are checked out, against the recorded sha256 where not (as in CI; audit T6).
 PAT='vendor_mathx|stale|differ' run python3 -I -B scripts/vendor_mathx.py . --check
 # The shortest-digit printer is impetus 2.0.0's JSON form, renamed, and the same code as rasayan's (src/fmtf.cyr; ADR 007).

@@ -3,13 +3,13 @@
 ## Using the library
 
 Declare jivanu in your `cyrius.cyml` with the bundle of the profile you need — `dist/jivanu.cyr` for the science,
-`dist/jivanu-kimiya.cyr` with the chemistry bridges (declare kimiya 2.0.1 beside it) — and run `cyrius deps`: the
+`dist/jivanu-kimiya.cyr` with the chemistry bridges (declare kimiya 2.0.2 beside it) — and run `cyrius deps`: the
 bundle is vendored into `lib/` and prepended to your builds.
 
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.2"
+tag = "2.0.3"
 modules = ["dist/jivanu.cyr"]
 ```
 

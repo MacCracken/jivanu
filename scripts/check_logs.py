@@ -9,7 +9,8 @@ two can't drift into different rules (the M7 CI failures were a check written tw
     python3 -I -B scripts/check_logs.py vet LOG...                         # `cyrius vet`: nothing untrusted or missing
 
 - warnings: any line carrying `warning:` fails, wherever it comes from (lib/ included): a compiler warning is a bug
-  (CLAUDE.md). `--allow` exempts the lines one probe is known to carry (p6's static-data advisory, run.sh).
+  (CLAUDE.md). `--allow` exempts the lines one probe is known to carry; none uses it since jivanu 2.0.3 (p6's
+  static-data advisory, which kimiya 2.0.2's const tables took away).
 - test: no warning line; one "N passed, 0 failed (N total)" line for each test file that asserts (every tests/*.tcyr
   but the parity harnesses) and the run's own "F passed, 0 failed" with F the number of test files — a wine or qemu run
   cut short under load can exit 0 without them; and the parity summary lines exactly tests/parity.expected's.

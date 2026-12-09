@@ -2,8 +2,9 @@
 
 > Open work only, by release. What shipped is in the [CHANGELOG](../../CHANGELOG.md): 2.0.0, the Cyrius port of the
 > Rust crate 1.1.0 (its record is the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md)), and 2.0.1, the
-> P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)), and 2.0.2, whose upkeep made the reference independent of the
-> Rust source ([ADR 008](../adr/008-the-reference-without-rust-old.md)). Live state is in [`state.md`](state.md).
+> P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)), 2.0.2, whose upkeep made the reference independent of the
+> Rust source ([ADR 008](../adr/008-the-reference-without-rust-old.md)), and 2.0.3, kimiya's and pramana's 2.0.2
+> (`const` tables, quiet NaNs) for bhava's Cyrius port. Live state is in [`state.md`](state.md).
 
 ## What every release keeps
 
@@ -38,7 +39,8 @@
   - hisab's system integrators replace the transcribed RK4 wherever they give the same bits.
   - bayan's reader fixes lift ADR 007's reader limits: an integer at or past 2⁶³, a repeated key, an integer `-0`.
     Documents serde reads then read, and the golden rows' reader-limit notes go.
-- **Consumers.** bhava and kiran move from the Rust 1.x to 2.0; what they find is fixed in 2.0.x.
+- **Consumers.** bhava's Cyrius port consumes `[lib]` (four functions, since 2.0.2; 2.0.3 is its repair release);
+  kiran stays on the Rust 1.x. What they find is fixed in 2.0.x.
 
 ## 2.1.0 — accuracy (values change)
 

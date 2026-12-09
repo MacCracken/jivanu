@@ -1,10 +1,11 @@
 # parity_kimiya.tcyr — replays tests/golden/bridge_kimiya.tsv: the [lib.kimiya] profile's four bridges (M7 part 2).
 #
-# The second harness on tests/parity_core.cyr. It links kimiya 2.0.1 (lib/kimiya.cyr, committed as `[deps.kimiya]`
-# resolves it) and only the modules the four bridges call: kimiya's bundle and jivanu's [lib] in full each carry the
-# correctly rounded tables, and the two copies together pass the compiler's 128 KiB static-data advisory
-# (port-parity.md §4a; ADR 006's accepted duplication until a shared tier hosts them), so tests/parity.tcyr replays
-# every other module and skips this one, and this harness skips the rest. Rules and outcomes: tests/parity.tcyr.
+# The second harness on tests/parity_core.cyr. It links kimiya 2.0.2 (lib/kimiya.cyr, committed as `[deps.kimiya]`
+# resolves it) and only the modules the four bridges call, so tests/parity.tcyr stays a [lib] build, as a [lib]
+# consumer builds it: it replays every other module and skips this one, and this harness skips the rest. Rules and
+# outcomes: tests/parity.tcyr. (Until jivanu 2.0.3 the split was also forced: kimiya's bundle and jivanu's [lib] each
+# carried the correctly rounded tables as arrays, and the two copies together passed the compiler's 128 KiB
+# static-data advisory. As kimiya 2.0.2's const literals they are one stored copy: docs/architecture/001.)
 
 include "tests/ulp.cyr"
 include "lib/kimiya.cyr"

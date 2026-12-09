@@ -9,9 +9,10 @@
 # The references are Python (1.1.0's spec as recorded facts, ADR 008; nothing run in Rust): probe_u64.py (p1), probe_poisson.py (p2,
 # Python only), probe_lp.py (p3, Python only), probe_kimiya.py (p6), probe_json.py (p7, M1 part 3). Checks:
 # - every probe builds, on every target it runs on, with no warning line (scripts/check_logs.py, the rule the gates and
-#   CI apply), except p8, which holds the f64 traps on purpose and must give exactly its 8 diagnostics, and p6, which
-#   may carry the compiler's 128 KiB static-data advisory (kimiya's and jivanu's copies of the correctly rounded tables
-#   together) and nothing else; p8's exponent-literal trap (-D P8_EXPONENT) must be that compile error;
+#   CI apply), except p8, which holds the f64 traps on purpose and must give exactly its 8 diagnostics; p8's
+#   exponent-literal trap (-D P8_EXPONENT) must be that compile error. p6 links both bundles and is held to the same
+#   rule: until jivanu 2.0.3 it was allowed the compiler's 128 KiB static-data advisory, from kimiya's and jivanu's
+#   copies of the correctly rounded tables as arrays; as kimiya 2.0.2's const literals they are one stored copy;
 # - p1 (u64 streams) must equal its reference on x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time;
 # - p3 (the simplex against exact rationals) must report no status mismatch beyond lp.rs's own tolerances;
 # - p4 (callbacks), p5 (trajectory buffers) check their own claims and exit 1 if one fails;
@@ -68,17 +69,6 @@ for p in p1_u64_stream p4_callbacks p5_buffers p6_kimiya p7_json p8_f64_hygiene;
             w=$(grep -c 'warning:' "$OUT/$p.build" || true)
             echo "build $p: $w warning line(s) (expected 8)"
             [ "$w" -eq 8 ] || FAILED+=("build $p ($w warnings, expected 8)")
-            ;;
-        p6_kimiya)
-            # kimiya's bundle and jivanu's each carry their copy of the correctly rounded tables (ADR 006's accepted
-            # duplication until ganita hosts them), which puts a program linking both just past the compiler's 128 KiB
-            # static-data advisory; an advisory on layout, not a defect, allowed here alone. Any other warning fails.
-            if python3 -I -B scripts/check_logs.py warnings "$OUT/$p.build" --allow '^warning: large static data' \
-                > /dev/null; then
-                echo "build $p: no warning line but the 128 KiB static-data advisory (ADR 006)"
-            else
-                FAILED+=("build $p (warning lines)")
-            fi
             ;;
         *)
             if python3 -I -B scripts/check_logs.py warnings "$OUT/$p.build" > /dev/null; then
@@ -176,7 +166,7 @@ else
 fi
 calls=$(wc -l < "$OUT/p6.ref")
 if [ "$calls" -eq "$P6_CALLS" ] && cmp -s "$OUT/p6.out" "$OUT/p6.ref"; then
-    echo "p6: $calls kimiya 2.0.1 calls, identical to kimiya 1.2.0's formulas with correct rounding"
+    echo "p6: $calls kimiya 2.0.2 calls, identical to kimiya 1.2.0's formulas with correct rounding"
 else
     FAILED+=("p6: $(wc -l < "$OUT/p6.out") lines against a reference of $calls (expected $P6_CALLS), or they differ")
 fi
