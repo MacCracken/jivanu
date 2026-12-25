@@ -3,13 +3,13 @@
 ## Using the library
 
 Declare jivanu in your `cyrius.cyml` with the bundle of the profile you need — `dist/jivanu.cyr` for the science,
-`dist/jivanu-kimiya.cyr` with the chemistry bridges (declare kimiya 2.0.2 beside it) — and run `cyrius deps`: the
+`dist/jivanu-kimiya.cyr` with the chemistry bridges (declare kimiya 2.1.0 beside it) — and run `cyrius deps`: the
 bundle is vendored into `lib/` and prepended to your builds.
 
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.3"
+tag = "2.1.0"
 modules = ["dist/jivanu.cyr"]
 ```
 
@@ -37,8 +37,8 @@ bash scripts/gates.sh                           # every gate, on x86_64 ELF, PE 
 ## Layout
 
 - `src/` — one file per Rust module (`src/growth.cyr`), its generated enums, field names and tables beside it
-  (`src/growth_data.cyr`), listed in dependency order in `cyrius.cyml`'s profiles; the vendored correctly rounded
-  primitives (`src/mathx*.cyr`) and JSON printer (`src/fmtf.cyr`); `src/main.cyr` is the scaffold.
+  (`src/growth_data.cyr`), listed in dependency order in `cyrius.cyml`'s profiles; the shared helpers (`src/f64.cyr`,
+  `src/u64.cyr`, `src/json.cyr`, `src/numerics.cyr`); `src/main.cyr` is the scaffold.
 - `tests/` — the Rust tests, ported (`tests/<module>.tcyr`, each `# rust …` marker naming the Rust test it ports); the
   golden corpus (`tests/golden/*.tsv`, generated) and its replays (`tests/parity.tcyr` for `[lib]`,
   `tests/parity_kimiya.tcyr` for the kimiya bridges); the fuzz (`*.fcyr`) and benchmark (`*.bcyr`) harnesses.

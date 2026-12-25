@@ -6,11 +6,8 @@
 # callback call per event with no heap growth, saturation, and the JSON codecs' refusals.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -61,7 +58,7 @@ fn birth_death() {
 
 # birth_death_propensity(b, d): [b·x0, d·x0], the rates at ctx (two f64).
 fn prop_bd(ctx: *f64, state, n_species, props: *f64, n_reactions): i64 {
-    var x: f64 = _jvn_u64_to_f64(load64(state));
+    var x: f64 = f64_from_u64(load64(state));
     var b: f64 = ctx[0];
     var d: f64 = ctx[1];
     if (n_reactions >= 2) {
@@ -79,8 +76,8 @@ fn prop_bd_counted(ctx, state, n_species, props: *f64, n_reactions): i64 {
 
 # The predator-prey test's closure: [0.5·prey, 0.01·prey·predators, 0.3·predators].
 fn prop_pp(ctx, state, n_species, props: *f64, n_reactions): i64 {
-    var x0: f64 = _jvn_u64_to_f64(load64(state));
-    var x1: f64 = _jvn_u64_to_f64(load64(state + 8));
+    var x0: f64 = f64_from_u64(load64(state));
+    var x1: f64 = f64_from_u64(load64(state + 8));
     if (n_reactions >= 3) {
         props[0] = 0.5 * x0;
         var a: f64 = 0.01 * x0;
@@ -103,7 +100,7 @@ fn prop_const(ctx, state, n_species, props, n_reactions): i64 {
 
 # The zero-propensity test's closure: [0.0, x0].
 fn prop_zero_birth(ctx, state, n_species, props: *f64, n_reactions): i64 {
-    var x: f64 = _jvn_u64_to_f64(load64(state));
+    var x: f64 = f64_from_u64(load64(state));
     if (n_reactions >= 2) {
         props[0] = 0.0;
         props[1] = x;
@@ -355,12 +352,12 @@ fn test_ssa_pure_death_mean_matches_analytic() {
     var seed = 0;
     while (seed < 400) {
         var t, v = ssa_bd(100, 0.0, 1.0, 1.0, 10000, seed);
-        var n: f64 = _jvn_u64_to_f64(last_pop(OUT, v));
+        var n: f64 = f64_from_u64(last_pop(OUT, v));
         total = total + n;
         seed = seed + 1;
     }
     var mean: f64 = total / 400.0;
-    var e: f64 = _jvn_km_cr_exp(-1.0);
+    var e: f64 = ganita_f64_exp_cr(-1.0);
     var expected: f64 = 100.0 * e;
     var d: f64 = mean - expected;
     var ad: f64 = f64_abs(d);
@@ -372,8 +369,8 @@ fn test_ssa_pure_death_mean_matches_analytic() {
 fn test_tau_leaping_large_population_mean() {
     test_group("stochastic: tau-leaping at N0 = 1e6 tracks the mean");
     var t, v = tau_bd(1000000, 0.0, 1.0, 0.001, 1.0, 9, OUT);
-    var n: f64 = _jvn_u64_to_f64(last_pop(OUT, v));
-    var e: f64 = _jvn_km_cr_exp(-1.0);
+    var n: f64 = f64_from_u64(last_pop(OUT, v));
+    var e: f64 = ganita_f64_exp_cr(-1.0);
     var expected: f64 = 1000000.0 * e;
     var d: f64 = n - expected;
     var ad: f64 = f64_abs(d);
@@ -477,7 +474,7 @@ fn test_port_contracts() {
     st.n_populations = 0 - 1;
     var tw2, vw2 = jvn_stochastic_state_to_json(sb, &st);
     assert_eq(refused(tw2, vw2), 1, "a negative population count");
-    var nan: f64 = _jvn_km_nan();
+    var nan: f64 = F64_NAN;
     st.time = nan;
     st.n_populations = 1;
     var sb2 = str_builder_new();
@@ -487,7 +484,8 @@ fn test_port_contracts() {
     var back: JvnStochasticReaction;
     var doc = "{\"id\":\"a\",\"state_change\":[[9223372036854775808,1]]}";
     var tr1, vr1 = jvn_stochastic_reaction_from_json(doc, strlen(doc), &back);
-    assert(is_err_result(tr1) == 1 && vr1 == JVN_ERR_DESERIALIZE, "a species at 2^63: ADR 007's reader limit");
+    var c1: *JvnStateChange = back.state_change;
+    assert(is_ok(tr1) == 1 && c1.species == 0x8000000000000000 && c1.change == 1, "a species at 2^63");
     var doc2 = "[\"a\",[[2,-9223372036854775808]]]";
     var tr2, vr2 = jvn_stochastic_reaction_from_json(doc2, strlen(doc2), &back);
     var c0: *JvnStateChange = back.state_change;

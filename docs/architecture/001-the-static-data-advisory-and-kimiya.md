@@ -6,30 +6,29 @@ is `totvar > 131072`). Module-level data counts; a function-local array is on th
 per-function frame budget of about 120 KB, past which the compiler makes it static and says so). A string literal does
 not count, and the compiler stores identical literals once: a `const` naming a literal has no storage of its own.
 
-## Since 2.0.3: the tables are `const` literals
+## Since 2.1.0: ganita's tables, held once
 
-jivanu's correctly rounded primitives read four tables (`src/mathx_data.cyr`, 33,512 bytes: 2^(j/512), ln's, and their
-accurate series), vendored from kimiya under `_JVN_KM_` names (ADR 006). Since kimiya 2.0.2 each is a `const` string
-literal, `const _KM_CR_EXP_T = "\x00…";   #skip-lint`, its 64-bit words little-endian, word i = `load64(NAME + 8·i)`
-with no `&` (kimiya's `docs/architecture/001-vendored-mathx.md`). `scripts/vendor_mathx.py` copies each line byte for
-byte and renames only the name, so jivanu's literals are kimiya's, and every other vendor's copied from the same tag:
-however many copies a program includes — kimiya's bundle, jivanu's, bhava's own, jantu's — the bytes are stored once
-and count as no static data. The 28 scalars stay `var`s (8 bytes each).
+jivanu's correctly rounded functions are ganita's (ADR 006). Their tables (exp's, ln's, sine's and arctangent's, and
+the constants beside them) are initialised module-level arrays in `lib/ganita.cyr`, so they are static data, in the
+`.data` section, and a program holds them once however many of its libraries call ganita. jivanu carries no table of its
+own.
 
-Measured on cyrius 6.7.18, x86_64 ELF (the `.bss`; the literals move to the string section):
+Measured on x86_64 ELF (section sizes from `readelf -S`). The first program's `main` is empty, called as
+`var rc = main();`:
 
-| Program | 2.0.2 (arrays) | 2.0.3 (consts) |
+| Program | 2.0.3 (cyrius 6.7.18) | 2.1.0 (cyrius 6.7.24) |
 |---|---|---|
-| a consumer of `dist/jivanu.cyr` alone, with its stdlib leaves | 45,960 B | 12,424 B |
-| probe 6: `dist/jivanu-kimiya.cyr` with kimiya (2.0.1 then 2.0.2) | 138,888 B — the advisory | 51,960 B |
+| a consumer of `dist/jivanu.cyr` alone, with its stdlib leaves: static data (`.data` + `.bss`) | 12,392 B | 65,023 B |
+| the same: file size | 1,386,288 B | 946,048 B |
+| the same with `CYRIUS_DCE=1`: file size | 460,592 B | 16,816 B |
+| probe 6, `dist/jivanu-kimiya.cyr` with kimiya: static data | 51,960 B | 97,095 B |
 
-Probe 6's string section grew by 53,354 bytes, exactly kimiya's ten tables once: jivanu's four share kimiya's. So no
-profile reaches the advisory any more, and probe 6 is held to the no-warning rule every other build keeps.
+So neither profile reaches the advisory, but a `[lib.kimiya]` program has about 34 KB left before it does (it had
+79 KB). `CYRIUS_DCE=1` drops the tables no code reaches, and the advisory then counts only what is kept (cyrius
+6.7.21). Probe 6 is held to the no-warning rule every other build keeps.
 
-Two rules follow. Never edit a vendored literal, nor let a script re-escape one: a changed text is a second stored copy
-(and a same-named table with other bytes is another library's). And a table read takes no `&`: the compiler refuses
-the address of a const ("a const has no storage"), so a stale `load64(&T + o)` fails to compile rather than reading
-the wrong bytes.
+kimiya 2.1.0 still has its own copy of the primitives, as `const` string literals (`const _KM_CR_EXP_T = "\x00…"`):
+those are stored once and are not static data. jivanu 2.0.3 had the same literals, copied; before it, writable arrays.
 
 ## The kimiya harness
 
@@ -44,6 +43,5 @@ includes the same short list.
 The advisory no longer forces the split, and it stays: `tests/parity.tcyr` is a plain `[lib]` build, as a `[lib]`
 consumer builds it, and the kimiya harness is the `[lib.kimiya]` profile's.
 
-The line still exists for other data: a module-level table of a few KB is static data; keep large buffers on the heap
-(the parity harness's token and statistics buffers are). A shared correctly rounded module would replace the vendored
-copies altogether (`docs/development/issues/`, the ganita addendum).
+A module-level table of a few KB is static data, so keep large buffers on the heap (the parity harness's token and
+statistics buffers are).

@@ -1,12 +1,14 @@
-# Probe 0 (port plan §4 step 4): the math check. How Cyrius 6.7.18 behaves where jivanu 1.1.0 relies on Rust 1.100's
+# Probe 0 (port plan §4 step 4): the math check. How Cyrius behaves where jivanu 1.1.0 relies on Rust 1.100's
 # semantics — f64 min / max / clamp on NaN and signed zeros, NaN comparisons, is_nan / is_finite, floor, powi(x, 2),
 # Rust's saturating `f64 as u64`, `u64 as f64`, the unsigned compares and saturating add / sub / mul the populations
 # use, `i64::unsigned_abs`, the LCG step (wrapping multiply, logical shift), the −0.0 seed of `.sum()`, negation, and
 # the exponent-free spelling of the spec's `1e-N` literals.
 #
 # Every line is `<kind> <op> <arg>... = <result>`, each value as its 64-bit pattern in hex:
-#   H — a candidate `_jvn_*` helper (M1 moves them into src/): it must give Rust's answer;
-#   S — a stdlib builtin, printed beside it to record where the stdlib differs from Rust (informational);
+#   H — what the port calls: the stdlib's `f64_max`, `f64_min`, `f64_clamp`, `f64_is_nan`, `f64_from_u64`,
+#       `f64_to_u64_sat` and `u64_add_sat`, or the form of a `_jvn_*` helper of src/f64.cyr, src/u64.cyr or
+#       src/rng.cyr: it must give Rust's answer;
+#   S — a stdlib form the port must not use, printed to record where it differs from Rust (informational);
 #   L — a literal as the compiler reads it: it must be the correctly rounded binary64 of the spec's literal.
 # scripts/probes/p0_math_check.py re-derives every expected value from Rust's documented semantics (Python, exact
 # integers and IEEE binary64) and fails on any H or L mismatch. No Rust is run (ADR 004).
@@ -75,33 +77,6 @@ fn p3(kind, op, a, b, c, r) {
 
 # ── candidate helpers (rasayan's forms for the f64 ones, port-parity.md §0.8 there; the u64 ones are new) ──────────
 
-# Rust's `a.max(b)` as rustc 1.100.0 lowers it: a NaN operand is ignored, equal operands give b.
-fn _jvn_max(a: f64, b: f64): f64 {
-    if (b != b) { return a; }
-    if (a > b) { return a; }
-    return b;
-}
-
-# Rust's `a.min(b)`, with the same NaN and equal-operand rules.
-fn _jvn_min(a: f64, b: f64): f64 {
-    if (b != b) { return a; }
-    if (a < b) { return a; }
-    return b;
-}
-
-# Rust's `x.clamp(lo, hi)`: x < lo gives lo, then x > hi gives hi; a NaN x passes through.
-fn _jvn_clamp(x: f64, lo: f64, hi: f64): f64 {
-    var r: f64 = x;
-    if (r < lo) { r = lo; }
-    if (r > hi) { r = hi; }
-    return r;
-}
-
-# Rust's `x.is_nan()`.
-fn _jvn_is_nan(x: f64): i64 {
-    return x != x;
-}
-
 # Rust's `x.is_finite()`.
 fn _jvn_is_finite(x: f64): i64 {
     return (x - x) == 0.0;
@@ -113,40 +88,9 @@ fn _jvn_powi2(x: f64): f64 {
     return r;
 }
 
-# Rust's saturating `x as u64`: NaN and anything below 1 truncate to 0, 2^64 and above give u64::MAX, and [2^63, 2^64)
-# goes through x − 2^63 (exact there) with the top bit set. Returns the u64 bit pattern.
-fn _jvn_f64_to_u64(x: f64): i64 {
-    if (x != x) { return 0; }
-    if (x <= -1.0) { return 0; }
-    if (x < 9223372036854775808.0) { return f64_to(x); }
-    if (x >= 18446744073709551616.0) { return -1; }
-    var y: f64 = x - 9223372036854775808.0;
-    return f64_to(y) | 0x8000000000000000;
-}
-
-# Rust's `x as f64` for a u64 bit pattern x: below 2^63 the signed conversion is the same; at or above it, halve with
-# the lost bit kept as a sticky bit (so the one rounding stays correct), convert, and double (exact).
-fn _jvn_u64_to_f64(x): f64 {
-    if (x >= 0) {
-        var s: f64 = f64_from(x);
-        return s;
-    }
-    var half = (x >> 1) | (x & 1);
-    var h: f64 = f64_from(half);
-    var r: f64 = h + h;
-    return r;
-}
-
 # a < b as u64: flipping both sign bits turns the unsigned order into the signed one (the stdlib's _f64p_ult form).
 fn _jvn_u64_lt(a, b): i64 {
     return (a ^ 0x8000000000000000) < (b ^ 0x8000000000000000);
-}
-
-# Rust's `a.saturating_add(b)` on u64.
-fn _jvn_u64_sat_add(a, b): i64 {
-    var s = a + b;
-    if (_jvn_u64_lt(s, a)) { return -1; }
-    return s;
 }
 
 # Rust's `a.saturating_sub(b)` on u64.
@@ -229,10 +173,8 @@ fn main() {
         while (j < nf) {
             var a: f64 = _f(&fv, i);
             var b: f64 = _f(&fv, j);
-            p2("H", "max", fv[i], fv[j], _jvn_max(a, b));
-            p2("H", "min", fv[i], fv[j], _jvn_min(a, b));
-            p2("S", "max", fv[i], fv[j], f64_max(a, b));
-            p2("S", "min", fv[i], fv[j], f64_min(a, b));
+            p2("H", "max", fv[i], fv[j], f64_max(a, b));
+            p2("H", "min", fv[i], fv[j], f64_min(a, b));
             j = j + 1;
         }
         i = i + 1;
@@ -259,8 +201,7 @@ fn main() {
             var x: f64 = _f(&fv, i);
             var lo: f64 = _f(&cb, 2 * k);
             var hi: f64 = _f(&cb, 2 * k + 1);
-            p3("H", "clamp", fv[i], cb[2 * k], cb[2 * k + 1], _jvn_clamp(x, lo, hi));
-            p3("S", "clamp", fv[i], cb[2 * k], cb[2 * k + 1], f64_clamp(x, lo, hi));
+            p3("H", "clamp", fv[i], cb[2 * k], cb[2 * k + 1], f64_clamp(x, lo, hi));
             k = k + 1;
         }
         i = i + 1;
@@ -293,13 +234,13 @@ fn main() {
     i = 0;
     while (i < nf) {
         var y: f64 = _f(&fv, i);
-        p1("H", "is_nan", fv[i], _jvn_is_nan(y));
+        p1("H", "is_nan", fv[i], f64_is_nan(y));
         p1("H", "is_finite", fv[i], _jvn_is_finite(y));
         i = i + 1;
     }
     var snan: f64 = 0.0;
     store64(&snan, 0x7FF0000000000001);
-    p1("H", "is_nan", 0x7FF0000000000001, _jvn_is_nan(snan));
+    p1("H", "is_nan", 0x7FF0000000000001, f64_is_nan(snan));
     p1("H", "is_finite", 0x7FF0000000000001, _jvn_is_finite(snan));
 
     # floor (PTRS): the builtin is the port's floor, so its lines must equal Rust's.
@@ -362,7 +303,7 @@ fn main() {
     i = 0;
     while (i < 20) {
         var c: f64 = _f(&cu, i);
-        p1("H", "f64_to_u64", cu[i], _jvn_f64_to_u64(c));
+        p1("H", "f64_to_u64", cu[i], f64_to_u64_sat(c));
         p1("S", "f64_to_u64", cu[i], f64_to(c));
         i = i + 1;
     }
@@ -387,7 +328,7 @@ fn main() {
     uf[15] = 0xC000000000000600;
     i = 0;
     while (i < 16) {
-        p1("H", "u64_to_f64", uf[i], _jvn_u64_to_f64(uf[i]));
+        p1("H", "u64_to_f64", uf[i], f64_from_u64(uf[i]));
         p1("S", "u64_to_f64", uf[i], f64_from(uf[i]));
         i = i + 1;
     }
@@ -407,7 +348,7 @@ fn main() {
         var j3 = 0;
         while (j3 < 8) {
             p2("H", "u64_lt", ue[i], ue[j3], _jvn_u64_lt(ue[i], ue[j3]));
-            p2("H", "u64_sat_add", ue[i], ue[j3], _jvn_u64_sat_add(ue[i], ue[j3]));
+            p2("H", "u64_sat_add", ue[i], ue[j3], u64_add_sat(ue[i], ue[j3]));
             p2("H", "u64_sat_sub", ue[i], ue[j3], _jvn_u64_sat_sub(ue[i], ue[j3]));
             p2("H", "u64_sat_mul", ue[i], ue[j3], _jvn_u64_sat_mul(ue[i], ue[j3]));
             j3 = j3 + 1;

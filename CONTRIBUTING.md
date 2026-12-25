@@ -56,8 +56,9 @@ on every target.
 - Public names carry `jvn_` / `Jvn` / `JVN_`, private helpers `_jvn_`; enums are append-only with explicit values
 - `#must_use` on pure functions; no aborts in library code (`+?`, `-?`, `*?`, `panic`, `unwrap`, `assert_fatal`,
   `vec_push`): errors are value-form `Result`s with `JVN_ERR_*` codes
-- Rust's NaN rules through `_jvn_min` / `_jvn_max` / `_jvn_clamp`; u64 values through the `_jvn_u64_*` helpers
-- See `CLAUDE.md` for the f64 hygiene rules and the toolchain workarounds
+- Rust's NaN rules through the stdlib's `f64_min` / `f64_max` / `f64_clamp`; u64 values through `f64_from_u64`,
+  `f64_to_u64_sat`, `u64_add_sat` and the `_jvn_u64_*` helpers
+- See `CLAUDE.md` for the f64 hygiene rules
 
 ## Testing
 

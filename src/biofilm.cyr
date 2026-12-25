@@ -43,7 +43,7 @@ fn jvn_attachment_rate(surface_energy: f64, flow_rate: f64): Result {
     if (e != JVN_ERR_NONE) { return Err(e); }
     e = _jvn_validate_non_negative(flow_rate);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    var se: f64 = _jvn_clamp(surface_energy, 0.0, 1.0);
+    var se: f64 = f64_clamp(surface_energy, 0.0, 1.0);
     var den: f64 = 1.0 + flow_rate;
     var r: f64 = se / den;
     return Ok(r);

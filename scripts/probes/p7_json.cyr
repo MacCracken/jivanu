@@ -9,7 +9,7 @@
 # - reads the document back by the leaves' shape with the readers (`_jvn_jr_*`: a struct by name or as a sequence,
 #   a Vec, a tuple of exact length, every leaf type, a unit variant in either form, a newtype variant), and compares
 #   the outcome with serde_json's decision: `same` must give the leaves back bit for bit, `refuse` must refuse, and
-#   `limit` (a u64 at or past 2^63, ADR 007's reader limit) must refuse.
+#   `limit` (a lone surrogate escape in a field the type doesn't have, an ADR 007 reader limit) must refuse.
 # Exit status 1 when a document differs.
 #
 #   python3 -I -B scripts/probes/probe_json.py && cyrius build scripts/probes/p7_json.cyr build/p7 && ./build/p7
@@ -267,7 +267,7 @@ fn p7_read(node, i): i64 {
     var got = 0;
     if (c == 102) { got = _jvn_jr_f64(node, &w); }
     elif (c == 117) { got = _jvn_jr_u64(node, &w); }
-    elif (c == 105) { got = _jvn_jr_int(node, 0 - 9223372036854775807 - 1, 9223372036854775807, &w); }
+    elif (c == 105) { got = _jvn_jr_i64(node, &w); }
     elif (c == 98) { got = _jvn_jr_bool(node, &w); }
     elif (c == 115) {
         got = _jvn_jr_str(node, &w, &wl);

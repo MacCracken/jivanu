@@ -90,7 +90,7 @@ fn _jvn_rk4_zero(work: *f64, n) {
 #must_use
 fn _jvn_rk4(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64): Result {
     if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
-    var sf: f64 = _jvn_u64_to_f64(steps);
+    var sf: f64 = f64_from_u64(steps);
     var span: f64 = t_end - t0;
     var h: f64 = span / sf;
     _jvn_rk4_zero(work, n);
@@ -122,7 +122,7 @@ fn _jvn_rk4_point(out: *f64, cap, k, t: f64, y: *f64, n, with_t): i64 {
 # The trajectory loop behind _jvn_rk4_trajectory and _jvn_rk4_trajectory_y (with_t 1 or 0).
 fn _jvn_rk4_run(f, ctx, t0: f64, y: *f64, n, t_end: f64, steps, work: *f64, out: *f64, cap, with_t): Result {
     if (steps == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
-    var sf: f64 = _jvn_u64_to_f64(steps);
+    var sf: f64 = f64_from_u64(steps);
     var span: f64 = t_end - t0;
     var h: f64 = span / sf;
     _jvn_rk4_zero(work, n);

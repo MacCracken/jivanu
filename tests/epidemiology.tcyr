@@ -6,11 +6,8 @@
 # contracts (ADR 005 rows 2, 4 and 12: the twins, the trajectory buffers, out aliasing the input, the step limit).
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/numerics.cyr"
@@ -36,7 +33,7 @@ fn near(x: f64, want: f64, tol: f64): i64 {
 
 # The Ok f64 of Result (t, v), or NaN on Err.
 fn okf(t, v): f64 {
-    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    if (is_ok(t) == 0) { return F64_NAN; }
     var x: f64 = v;
     return x;
 }
@@ -295,7 +292,7 @@ fn test_sir_trajectory_conservation_tight(rk4) {
         var a: f64 = st.s + st.i;
         var total: f64 = a + st.r;
         var d: f64 = total - 1.0;
-        worst = _jvn_max(worst, f64_abs(d));
+        worst = f64_max(worst, f64_abs(d));
         k = k + 1;
     }
     assert(worst < tol, twin(rk4));
@@ -523,7 +520,7 @@ fn test_sir_final_size_relation(rk4) {
     assert(tr != 0, "ok");
     var last: *JvnSirState = tr + 40000;
     var s_inf: f64 = last.s;
-    var ln_s: f64 = _jvn_km_cr_ln(s_inf);
+    var ln_s: f64 = ganita_f64_ln_cr(s_inf);
     var gap: f64 = s_inf - 1.0;
     var rhs: f64 = 2.5 * gap;
     var residual: f64 = ln_s - rhs;

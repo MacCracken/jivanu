@@ -1,4 +1,8 @@
-# `lib/str.cyr`: `_sb_grow_a` reports success without growing when `len + n` wraps — open
+# `lib/str.cyr`: `_sb_grow_a` reports success without growing when `len + n` wraps — closed
+
+**Status: closed by cyrius 6.7.21; checked at 6.7.24 (2026-12-24).** `_sb_grow_a` refuses a negative `n` and a length
+past what a builder may hold, before it adds. jivanu 2.1.0 removed the check of its own that this led to:
+`_jvn_jw_reserve` is the stdlib's call, and `tests/error.tcyr`'s `test_audit_json_reserve` holds the refusals.
 
 **File in:** cyrius (`docs/development/issues/`)
 **Cyrius version:** 6.7.18

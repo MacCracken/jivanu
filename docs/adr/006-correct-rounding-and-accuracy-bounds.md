@@ -100,7 +100,7 @@ bound the algorithm itself.
 - **Findings** (the source's behaviour, transcribed by P10; nothing in the port changes):
   - logistic_growth and baranyi_roberts are not backward stable when n₀ > K: at n₀/K = 6·10⁵ and t = 0, where κ = 1,
     the value is 1.4·10⁵ ulp off (relative 2.5·10⁻¹¹). The same function as K·n₀ / (n₀ + (K − n₀)·e^(−rt)) does not
-    cancel; changing it changes values, so it would be a post-port change with an ADR 005 row (the roadmap's 2.1.x
+    cancel; changing it changes values, so it would be a post-port change with an ADR 005 row (the roadmap's accuracy
     candidates).
   - gompertz exponentiates a rounded logarithm: its error grows with |ln(N/n₀)| (21.6 ulp at 46.8, κ = 1.04).
 - **Checked.** 13 planted mutations each fail it: a correctly rounded function one ulp high, LN_2 read as 0.6931,
@@ -165,7 +165,7 @@ bound the algorithm itself.
   k_e·τ. Its (C₀·e^(−k_e·τ)) / (1 − e^(−k_e·τ)) loses about log₁₀(1/(k_e·τ)) digits — 365 ulp at k_e·τ = 1.2·10⁻³,
   inside the seeded range, 5.4·10⁸ ulp at 10⁻¹⁰ — and is ∞ below k_e·τ = 2⁻⁵³ where the trough is finite.
   C₀ / expm1(k_e·τ) does not cancel; changing it changes values, so it is a post-port change with an ADR 005 row (the
-  roadmap's 2.1.x candidates, beside the logistic form).
+  roadmap's accuracy candidates, beside the logistic form).
 - **The time-kill reference.** The trapezoid on a smooth integrand has global error O(dt²): one IV problem above the
   MIC to T = 5 h (dose 1000, V_d 50, k_e 0.1, MIC 5, k 0.5) at 8 … 128 steps gives orders 2.000 on every halving
   against the exact integral. A curve that crosses the MIC has a kink in its integrand; its order is not measured (the
@@ -201,7 +201,7 @@ bound the algorithm itself.
   ordinary: at Ea = 10⁷ J/mol and T = T_ref the modifier is 0, not 1 (k(T_ref) underflows and the guard returns 0); at
   Ea = −6·10⁶ it is ∞ / ∞ = NaN; at Ea = 1.8·10⁶, T = 300 K, T_ref = 310 K, the subnormal k(T) leaves it 2.8·10⁴ ulp
   off. exp(−Ea/R·(1/T − 1/T_ref)) as one exponential avoids all three; it changes values, so it is a post-port change
-  with an ADR 005 row (the roadmap's 2.1.x candidates).
+  with an ADR 005 row (the roadmap's accuracy candidates).
 - **Checked.** Four shared misreadings each fail it alone: GAS_CONSTANT read as 8.314, the pH as −ln[H⁺], the half-life
   as 1/k, the scaled V_max with the modifier inverted.
 
@@ -230,12 +230,35 @@ bound the algorithm itself.
   whose arguments are no NaN gives 2.0.2's bits exactly; every result is 2.0.2's up to a NaN's bits except 18, each a
   `pow(sNaN, ±0)` or `pow(+1, sNaN)`. Every class-C row at 0 ulp on all three.
 
+## Amendment (2.1.0, 2026-12-24): ganita's correctly rounded functions
+
+- **Source.** Decision 1 vendored the primitives "unless the stdlib or ganita hosts a shared correctly rounded set".
+  ganita does since 1.3.0, and cyrius 6.7.24 bundles ganita 1.5.1. jivanu calls `ganita_f64_exp_cr`,
+  `ganita_f64_expm1_cr`, `ganita_f64_ln_cr`, `ganita_f64_log1p_cr` and `ganita_f64_pow_cr`. Its copies are gone:
+  `src/mathx.cyr`, `src/mathx_data.cyr`, `scripts/vendor_mathx.py` and their check in the gates and CI.
+- **The same bits.** A seeded probe of 12,000,192 calls (raw bit patterns, exponents within 9 and within 60 of 1, and
+  every pair of 12 special values; NaN, ±∞, subnormals and signaling NaNs among them) on 2.0.3's code and ganita's, on
+  x86_64 ELF, PE and aarch64: every result is 2.0.3's bits, but for 17 calls on aarch64 that give another NaN. Every
+  class-C row stays at 0 ulp. A result can't move with ganita unnoticed: the 10,643 class-C `math` rows are replayed on
+  every target, at 0 ulp, against MPFR.
+- **The Rust semantics.** `max`, `min`, `clamp`, `is_nan`, `u64 as f64`, `f64 as u64` and the saturating u64 addition
+  are the stdlib's `f64_max`, `f64_min`, `f64_clamp`, `f64_is_nan`, `f64_from_u64`, `f64_to_u64_sat` and
+  `u64_add_sat` (cyrius 6.7.21), which the math check holds to Rust. `_jvn_is_finite` stays, inlined: a call of the
+  stdlib's costs 1.7 ns more, and every validator makes one. `_jvn_powi`, `_jvn_sum`, the unsigned compare and the
+  saturating subtraction and multiplication stay too: the stdlib has none.
+- **Speed.** Every benchmark is faster than 2.0.3's, for the compiler's sake. ganita's public functions cost 11 to 26 ns
+  a call more than the copies would (an added call and a NaN check on each result);
+  `docs/benchmarks-rust-v-cyrius.md` has the figures.
+- **kimiya's copy.** `[lib.kimiya]`'s `log10` is still kimiya's own (kimiya 2.1.0).
+- **Static data.** ganita's tables are initialised arrays, which a program holds once however many libraries call
+  them. `docs/architecture/001` has the sizes.
+
 ## Consequences
 
 - **Positive** — results are the best binary64 can hold and identical on every target; the references show the
   algorithms are right, not only reproduced.
-- **Negative** — jivanu carries a private copy of the primitives (the sixth across the ports) until upstream hosts a
-  shared set; correctly rounded primitives cost more than the stdlib's (measured, not gated).
+- **Negative** — correctly rounded primitives cost more than the stdlib's plain ones (measured, not gated). Until 2.1.0
+  jivanu also carried a private copy of them, the sixth across the ports.
 - **Neutral** — M0 probe 2 measures how often accurate primitives change a seeded stream.
 
 ## Alternatives considered

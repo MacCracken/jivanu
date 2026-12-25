@@ -151,9 +151,10 @@ changed: both parity summaries are `tests/parity.expected`'s on every target.
 - **M6 (D2).** `jvn_reverse_complement` with `out` = 0 checks and counts, `Ok(n)`, as `jvn_translate_orf` does (ADR
   005 row 15, the migration guide).
 - **F4, F5.** The region's alloc bounds a size by its room before rounding it. `_jvn_jw_reserve` refuses an `n` past
-  2⁶³ − 1 − len, where lib/str.cyr's `_sb_grow_a` wraps and reports success without growing (drafted upstream:
-  [`issues/2026-12-03-sb-grow-a-length-sum-wraps.md`](issues/2026-12-03-sb-grow-a-length-sum-wraps.md)); the string
-  and f64-array writers bound their count before multiplying it.
+  2⁶³ − 1 − len, where lib/str.cyr's `_sb_grow_a` wrapped and reported success without growing (drafted upstream, and
+  closed by cyrius 6.7.21:
+  [`issues/2026-12-03-sb-grow-a-length-sum-wraps.md`](issues/archived/2026-12-03-sb-grow-a-length-sum-wraps.md)); the
+  string and f64-array writers bound their count before multiplying it.
 - **T11.**
   - `tests/json_oom.cyr` runs the codecs of all 34 serde types on lib/alloc.cyr's test allocator, refusing
     allocation k + 1 for k = 0, 1, …. Each writer reports `OutOfMemory` until it can grow, then writes the default

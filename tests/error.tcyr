@@ -6,11 +6,8 @@
 # (tests/golden/error.tsv, json.tsv) cover every validator, capacity edge and document; these keep the source's cases.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "tests/json_oom.cyr"
@@ -161,8 +158,6 @@ fn test_all_variants_serde_roundtrip() {
     return 0;
 }
 
-# jivanu 2.0.1, audit F5: the JSON writers bound a count before multiplying it, and the reserve refuses a size whose sum
-# with the builder's length wraps (lib/str.cyr's _sb_grow_a would grow nothing and report success). In 2.0.0 each of
 # Appends one error with its `_a` writer: 0 or the error code (tests/json_oom.cyr).
 #must_use
 fn oom_w_error(a, sb): i64 {
@@ -184,7 +179,11 @@ fn test_audit_json_oom() {
     return 0;
 }
 
-# these counts wrapped to a small reserve and the write ran past the builder.
+# jivanu 2.0.1, audit F5: the JSON writers bound a count before multiplying it, and the reserve refuses a size whose sum
+# with the builder's length wraps. In 2.0.0 the string's and the array's counts below wrapped to reserves of 4 and 19
+# bytes, which were granted, and the writer then read on past its input until it crashed. The reserve's refusal is
+# lib/str.cyr's own since cyrius 6.7.21; until then its _sb_grow_a grew nothing on such a size and reported success, and
+# jivanu 2.0.1 to 2.0.3 refused it first.
 fn test_audit_json_reserve() {
     test_group("port: the JSON reserve can't wrap (audit F5)");
     var a = default_alloc();

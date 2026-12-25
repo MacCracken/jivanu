@@ -1,9 +1,9 @@
 # bridge_kimiya.cyr — the four chemistry bridges (port of rust-old/src/bridge.rs's `kimiya` feature; M7 part 2): the
 # Arrhenius growth modifier, the pH growth modifier from [H⁺], the temperature-adjusted Michaelis–Menten rate and a
 # chemical half-life as a PK elimination rate. In the [lib.kimiya] bundle only (P7: dist/jivanu-kimiya.cyr is [lib]
-# and this file), on kimiya 2.0.2's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order`, which a
-# consumer resolves with `[deps.kimiya]` (`cyrius deps --features chemistry`; probe 6: kimiya 2.0.2 equals kimiya
-# 1.2.0's formulas, correctly rounded).
+# and this file), on kimiya's `arrhenius_rate`, `ph_from_h_concentration` and `half_life_first_order`, which a consumer
+# resolves with `[deps.kimiya]` (`cyrius deps --features chemistry`; probe 6: the pinned kimiya equals kimiya 1.2.0's
+# formulas, correctly rounded).
 #
 # Each function is bridge.rs's in its operation order. A kimiya error becomes JVN_ERR_COMPUTATION_ERROR, as Rust's
 # `.map_err(|e| JivanuError::ComputationError(e.to_string()))` (the kimiya code, like Rust's message, is not carried:
@@ -48,9 +48,7 @@ fn jvn_h_concentration_to_growth_modifier(h_molar: f64, ph_min: f64, ph_opt: f64
 #must_use
 fn jvn_temperature_adjusted_michaelis_menten(substrate: f64, v_max_ref: f64, k_m: f64, activation_energy_j: f64,
     temperature_k: f64, reference_temp_k: f64): Result {
-    var t, v = jvn_arrhenius_growth_modifier(activation_energy_j, temperature_k, reference_temp_k);
-    if (is_ok(t) == 0) { return Err(v); }
-    var modifier: f64 = v;
+    var modifier: f64 = jvn_arrhenius_growth_modifier(activation_energy_j, temperature_k, reference_temp_k)?;
     var v_max_adj: f64 = v_max_ref * modifier;
     return jvn_michaelis_menten(substrate, v_max_adj, k_m);
 }

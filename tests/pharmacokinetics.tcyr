@@ -5,11 +5,8 @@
 # contracts (ADR 005 rows 2 and 12: the twins, out aliasing the input, slices as pointer and count, the switches).
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/numerics.cyr"
@@ -35,7 +32,7 @@ fn near(x: f64, want: f64, tol: f64): i64 {
 
 # The Ok f64 of Result (t, v), or NaN on Err.
 fn okf(t, v): f64 {
-    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    if (is_ok(t) == 0) { return F64_NAN; }
     var x: f64 = v;
     return x;
 }
@@ -175,7 +172,7 @@ fn test_oral_concentration_rises_then_falls() {
 fn test_oral_tmax() {
     test_group("pharmacokinetics: Tmax = ln(k_a/k_e) / (k_a − k_e)");
     var t, v = jvn_oral_tmax(1.0, 0.1);
-    var l10: f64 = _jvn_km_cr_ln(10.0);
+    var l10: f64 = ganita_f64_ln_cr(10.0);
     var want: f64 = l10 / 0.9;
     assert(okf(t, v) > 0.0, "positive");
     assert_eq(ok_near(t, v, want, 0.0000000001), 1, "ln 10 / 0.9");
@@ -206,7 +203,7 @@ fn test_oral_concentration_equal_rates_limit() {
     var t, c = jvn_oral_concentration(500.0, 0.8, 50.0, 0.3, 0.3, 4.0);
     var fdk: f64 = 0.8 * 500.0 * 0.3 * 4.0;
     var x: f64 = -0.3 * 4.0;
-    var e: f64 = _jvn_km_cr_exp(x);
+    var e: f64 = ganita_f64_exp_cr(x);
     var num: f64 = fdk * e;
     var want: f64 = num / 50.0;
     assert_eq(ok_near(t, c, want, 0.000000000001), 1, "F·D·k·t·e^(−k·t)/V");
@@ -248,8 +245,8 @@ fn test_oral_concentration_matches_bateman() {
             var a: f64 = lead / den;
             var x1: f64 = -ke * t;
             var x2: f64 = -ka * t;
-            var e1: f64 = _jvn_km_cr_exp(x1);
-            var e2: f64 = _jvn_km_cr_exp(x2);
+            var e1: f64 = ganita_f64_exp_cr(x1);
+            var e2: f64 = ganita_f64_exp_cr(x2);
             var gap: f64 = e1 - e2;
             var bateman: f64 = a * gap;
             if (ok_near(tc, c, bateman, 0.0000000001) == 0) { ok = 0; }
@@ -273,7 +270,7 @@ fn test_oral_concentration_flip_flop_long_time_finite() {
 # rust src/pharmacokinetics.rs: test_auc_trapezoidal_rejects_non_finite
 fn test_auc_trapezoidal_rejects_non_finite() {
     test_group("pharmacokinetics: AUC refuses a NaN time and a negative concentration");
-    var t1, v1 = auc4(2, 0.0, _jvn_km_nan(), 0.0, 0.0, 1.0, 1.0, 0.0, 0.0);
+    var t1, v1 = auc4(2, 0.0, F64_NAN, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0);
     var t2, v2 = auc4(2, 0.0, 1.0, 0.0, 0.0, 1.0, -1.0, 0.0, 0.0);
     assert(is_err_result(t1) == 1 && is_err_result(t2) == 1, "both refused");
     return 0;

@@ -6,11 +6,8 @@
 # every integration must leave them untouched and write exactly the points it reports. Also hisab's ZeroSteps.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"

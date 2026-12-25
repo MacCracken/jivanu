@@ -5,9 +5,11 @@
 
 ## Version
 
-**2.0.3** (`VERSION`): a patch for bhava's Cyrius port, after 2.0.2 (the first 2.0.x upkeep release, tag `2.0.2` on
-`eeb92a1`): kimiya 2.0.2 and pramana 2.0.2 re-vendored, the tables as `const` literals; bhava recorded as a Cyrius
-consumer; port plan step 14 closed. Before it, 2.0.1 (the P(-1) audit of 2.0.0, released 2026-12-03, tag `2.0.1` on
+**2.1.0** (`VERSION`): cyrius 6.7.24 and kimiya 2.1.0; the stdlib's and ganita's functions in place of the vendored
+primitives, the vendored JSON printer and most of the f64 and u64 helpers; the JSON readers without ADR 007's old
+limits. Every computed value is 2.0.3's. Before it, 2.0.3, a patch for bhava's Cyrius port (kimiya 2.0.2 and pramana
+2.0.2 re-vendored, the tables as `const` literals; bhava recorded as a Cyrius consumer; port plan step 14 closed);
+2.0.2, the first 2.0.x upkeep release (tag `2.0.2` on `eeb92a1`); 2.0.1 (the P(-1) audit of 2.0.0, released 2026-12-03, tag `2.0.1` on
 `2b87c95`). jivanu is the Cyrius port of the Rust crate 1.1.0, which stays on crates.io; its source left this tree on
 2026-12-03 (`b8ce9b2`), and the spec is kept as recorded facts (ADR 008). `cyrius.cyml` reads `${file:VERSION}`; the
 bundles' headers carry it. Tagging is the maintainer's.
@@ -233,7 +235,7 @@ M7 part 1 (2026-12-02):
 - Golden `bridge.tsv` 3,357 rows (14,129 time-kill points), every value at 0 ulp on the first run; 14 golden and 12 port
   mutations caught. ADR 006: bridge's 11 closed forms (2,459 values within their bounds, worst c 0.746; guards on
   rounded values taken as the source does, counts held fixed in κ, two new amplifications) and the time-kill
-  trapezoid's order (2.000); `steady_state_trough` cancels for small k_e·τ, a 2.1.x candidate.
+  trapezoid's order (2.000); `steady_state_trough` cancels for small k_e·τ, an accuracy candidate.
 - bridge.rs 31 of its 37 tests (its 6 kimiya ones at part 2) and validation.rs's PK/PD test; surface parity and the
   ledger schedule the kimiya feature's items for part 2 (`SCHEDULED_FEATURES`). Benchmarks: biofilm_kill_curve 22 ns,
   iv_time_kill_100 26.6 µs, multi_dose_concentration_30 407 ns (Rust 11.39 ns, 2.65 µs, 47.51 ns): 27 of 27 twins.
@@ -252,7 +254,7 @@ M7 part 2 (2026-12-02; M7 done):
   kimiya 2.0.2's const literals the two copies are one stored copy and the advisory is gone; the split stays, so the
   main harness is a plain [lib] build.)
 - ADR 006: the four closed forms (879 values within their bounds, worst c 0.869); the Arrhenius ratio of two
-  exponentials gives 0 at T = T_ref when k(T_ref) underflows, NaN when both overflow (a 2.1.x candidate).
+  exponentials gives 0 at T = T_ref when k(T_ref) underflows, NaN when both overflow (an accuracy candidate).
 - bridge.rs 37 of 37 — the ledger 393 of 393; surface parity checks a feature's functions live only in its profile's
   file (`FEATURE_FILES`).
 
@@ -288,7 +290,7 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
 
 ## Toolchain
 
-- **Cyrius pin**: 6.7.18 (`cyrius.cyml` `[package].cyrius`)
+- **Cyrius pin**: 6.7.24 (`cyrius.cyml` `[package].cyrius`)
 - **Reference tooling**: Python 3 (stdlib only) + MPFR (`libmpfr.so.6`; 4.2.2 here, any correct 4.x); no Rust
 
 ## Source
@@ -297,9 +299,8 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
   methods, 34 serde types — and the hisab 1.4.0 and kimiya 1.2.0 text it called. Kept as 126 recorded facts in
   `scripts/oracle/spec_facts.txt` (ADR 008); the source is in git history (`rust-old/` at `3425fc7`, the crate alone
   at the tag `1.1.0`).
-- **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; the vendored `src/mathx*.cyr` and
-  `src/fmtf.cyr`; `src/f64.cyr`, `src/u64.cyr`, `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr`
-  (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
+- **Cyrius port**: the generated `src/constants.cyr` and `src/genetics_data.cyr`; `src/f64.cyr`, `src/u64.cyr`,
+  `src/error.cyr` (M1 part 1); `src/rng.cyr`, `src/numerics.cyr` (part 2); `src/json.cyr` and the error codec (part 3); the generated `src/growth_data.cyr` and `src/growth.cyr`
   (M2 part 1), `src/biofilm_data.cyr` and `src/biofilm.cyr` (part 2), `src/taxonomy_data.cyr` and
   `src/taxonomy.cyr` (part 3); `src/lp.cyr` (M3 part 1); the generated `src/metabolism_data.cyr` and
   `src/metabolism.cyr` (parts 2a–2b); `src/genetics.cyr` (M4); `src/epidemiology_data.cyr` and
@@ -319,14 +320,15 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
   bounds), and the samplers' and SSA's 17 histograms against their exact laws (`stats.py`).
 - Golden corpus (generated, never committed; `scripts/oracle/digests.txt`): constants 5, error 62, biofilm 754, bridge
   3,357 (C 2,260, B 1,047, A 50), bridge_kimiya 1,064 (C 838, B 226),
-  epidemiology 2,927 (B 2,823, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,677
-  (C 1,155, B 3,750, A 772), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
+  epidemiology 2,927 (B 2,823, A 104), genetics 2,628 (B 1,004, A 1,624), genetics_tables 303, growth 5,685
+  (C 1,155, B 3,750, A 780), json 31,404 (A), lp 1,103 (B), math 15,553 (C 10,643, B 1,148, A 3,762), metabolism
   7,628 (C 574, B 5,110, A 1,944), numerics 1,245 (B), pharmacokinetics 2,893 (B 1,672, C 1,178, A 43), resistance
   2,019 (C 585, B 976, A 458), rng 336 (A 42, C 294), stochastic 554 (C 228, A 326), taxonomy 619 (A); `validate.py`
-  agrees on every row. Since 2.0.3 epidemiology, growth and metabolism hold bhava's 22 inputs as rows of their own
-  (21 new; `herd_immunity_threshold(3)` was an edge already): port plan step 14, `emit/m_growth.py`'s `BHAVA`. math's
+  agrees on every row. The 8 rows growth gained in 2.1.0 are what a skipped JSON field may hold. Since 2.0.3
+  epidemiology, growth and metabolism hold bhava's 22 inputs as rows of their own (21 new;
+  `herd_immunity_threshold(3)` was an edge already): port plan step 14, `emit/m_growth.py`'s `BHAVA`. math's
   `powf(sNaN, ±0)` and `powf(+1, sNaN)` rows are NaN since 2.0.3 (they were 1, MPFR having no signaling NaN).
-- Parity harnesses: `tests/parity.tcyr` ([lib]) 78,923 ok, 144 accepted (ADR 007's reader limits 111, ADR 005 row
+- Parity harnesses: `tests/parity.tcyr` ([lib]) 79,039 ok, 36 accepted (ADR 007's reader limits 3, ADR 005 row
   11 1, row 14 27, row 16 5), 0 failed, 0 pending; `tests/parity_kimiya.tcyr` ([lib.kimiya]'s bridges, linking kimiya)
   1,064 ok; the same two summaries on x86_64 ELF, `--bounds`, PE (wine) and aarch64 (qemu), pinned in
   `tests/parity.expected` (a pending or measured row fails the run).
@@ -336,7 +338,7 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
   the kimiya ones in `tests/bridge_kimiya.tcyr`);
   `tests/numerics.tcyr`;
   the fuzz harness `tests/jivanu.fcyr` (50,000 inputs through the JSON readers).
-- Math check: 1,272 probe lines, 0 failures.
+- Math check: 912 probe lines, 0 failures (1,272 until 2.1.0, with the old stdlib's forms beside the port's).
 
 ## Benchmarks
 
@@ -350,17 +352,18 @@ M8 part 3 (2026-12-03; M8 done, the port complete):
 
 Declared in `cyrius.cyml`:
 
-- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, result, bayan (1.11.1, the JSON readers; it
-  brings fnptr, slice, hashseed, atomic, chrono and the unicode tables into `lib/`)
-- optional — kimiya 2.0.2 (`--features chemistry`), with hisab 3.4.1, sakshi 2.5.10, ganita, tagged through it
+- stdlib — string, fmt, alloc, vec, str, syscalls, io, args, math, ganita (1.5.1, the correctly rounded functions),
+  result, float_text (the JSON writers' f64 text), bayan (1.11.7, the JSON readers), with the modules those bring into
+  `lib/`
+- optional — kimiya 2.1.0 (`--features chemistry`), with hisab 3.6.0, tagged and boxed through it
 - test stdlib — assert, bench, overflow
 
 ## Consumers
 
 - Cyrius (2026-12-08): **bhava**'s port of its Rust crate 2.1.0 (shipping as 3.0.0, the f32 tier, and 3.1.0, the f64
-  tier) declares `[deps.jivanu]` tag `2.0.2` (`eeb92a1`), `dist/jivanu.cyr`, optional under its feature
+  tier) declares `[deps.jivanu]` tag `2.0.3` (bhava 3.1.3, 2026-12-24), `dist/jivanu.cyr`, optional under its feature
   `microbiology`, and calls four functions: `jvn_r_naught`, `jvn_herd_immunity_threshold`, `jvn_cardinal_temperature`
-  and `jvn_emax_model` (from f64 code, narrowing for its f32 tier). It re-pins 2.0.3. A change to those four's values
+  and `jvn_emax_model` (from f64 code, narrowing for its f32 tier). A change to those four's values
   or errors changes bhava's results against its Rust spec (a row in bhava's ADR 009). Their inputs are in jivanu's
   golden corpus (port plan step 14, below).
 - Rust: crates.io reverse dependencies of the Rust crate (2026-12-02): **bhava** 2.0.0 (`^1`, optional; the Rust
@@ -374,14 +377,14 @@ jivanu 2.0.0 is released (tag `2.0.0` on `60c8740`, 2026-12-03; CI and the relea
 write on absurd input (S1), robustness and documentation fixes, six measured bit-identical speed-ups, and holes in the
 verification itself (T1–T11) to close first. Repairs in five parts: the verification, the code, the documents,
 performance, the release. After it, [`roadmap.md`](roadmap.md): 2.0.x upkeep (the reference on its own, then
-`rust-old/` retired; CI pins; upstream fixes adopted), 2.1.0 accuracy, then 2.2.0–2.6.0 the new models.
+`rust-old/` retired; CI pins; upstream fixes adopted), then accuracy, then the new models.
 
 2.0.1 progress: part 1, the verification (T1–T10), is done — `scripts/check_logs.py` reads the gates' and CI's logs
 with one rule, `tests/parity.expected` pins the parity summaries, CI runs the gates' full content (D4), and the release
 ships the bundles (D3). Part 2, the code (S1, E1, G2, G3, M2, M6, F4, F5) and the T11 tests, is done: each fix has a
 contract test that fails on 2.0.0, and `tests/json_oom.cyr` runs all 34 serde types' codecs on a failing allocator.
 Part 3, the documents and the external research, is done: the comments and ADRs 005 and 007 say what the code does,
-and the roadmap has the research's candidates with their sources (2.2.0 and 2.3.0). Part 4, performance, is done: bit-identical
+and the roadmap has the research's candidates with their sources. Part 4, performance, is done: bit-identical
 speed-ups measured against 2.0.0's code (from_reactions 6×, translate_orf −37 %, the Euler trajectories −22 to −28 %,
 the RK4 steps' copies −15 to −21 %), and six port-only benchmarks. Part 5: VERSION 2.0.1, the gates green, the
 release rehearsed on a clean tagged copy. Released: tag `2.0.1` on `2b87c95`, CI and the release workflow green on
@@ -393,7 +396,7 @@ GitHub, the published bundles and sidecars byte-identical to `dist/` at the tag.
   without `rust-old/`, after which the maintainer deleted it (`b8ce9b2`);
 - CLAUDE.md and the docs updated to match.
 
-No upstream fix had shipped by then. Next, from the roadmap: the upstream adoptions as they ship, then 2.1.0, accuracy.
+No upstream fix had shipped by then. Next, from the roadmap: the upstream adoptions as they ship, then accuracy.
 
 2.0.3, a patch for bhava's Cyrius port (the sibling repairs of 2026-12-08, bhava's `dependency-watch.md`):
 - kimiya 2.0.2 and pramana 2.0.2 (log1p) re-vendored (`scripts/vendor_mathx.py`), each fixed at its source for
@@ -405,3 +408,11 @@ No upstream fix had shipped by then. Next, from the roadmap: the upstream adopti
 - The oracle's pow follows IEEE 754-2019 on a signaling NaN (both models): three math rows changed from 1 to NaN.
 - bhava's call shapes as golden rows (port plan step 14, closed); bhava recorded as a Cyrius consumer (Consumers).
 
+2.1.0, cyrius 6.7.24:
+- What the stdlib has now, jivanu no longer carries: ganita's correctly rounded functions for `src/mathx*.cyr`,
+  `lib/float_text.cyr` for `src/fmtf.cyr`, and seven f64 and u64 functions. Both vendor scripts are gone, and so are
+  their checks. ADR 006's 2.1.0 amendment and [`port-parity.md`](port-parity.md) §13 have the measurements.
+- The JSON readers read what serde_json reads; three limits are left, in fields no type has (ADR 007's 2.1.0 amendment).
+- Seven of the nine upstream issues are closed and in [`issues/archived/`](issues/archived/). Open: the rest of the
+  unsigned 64-bit functions (cyrius), the vector ODE integrators (hisab).
+- Next: the roadmap's 2.2.0, accuracy.

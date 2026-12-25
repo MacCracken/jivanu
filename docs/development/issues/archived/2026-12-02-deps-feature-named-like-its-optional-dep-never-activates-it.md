@@ -1,4 +1,9 @@
-# `cyrius deps`: a feature named like the optional dependency it turns on never activates it — open
+# `cyrius deps`: a feature named like the optional dependency it turns on never activates it — closed
+
+**Status: closed by cyrius 6.7.20** (its issue `2026-12-03-feature-naming-its-own-optional-dep-never-activates-it.md`);
+**checked at 6.7.24 (2026-12-24).** The reproduction below, with `cyrius = "6.7.24"`: `cyrius deps -v --features kimiya`
+resolves kimiya and its own dependencies, and `cyrius deps -v` without the feature still prints `skip optional dep (no
+active feature): kimiya`. jivanu keeps the name `chemistry`: its recorded commands, its guides and CI use it.
 
 **File in:** cyrius (`docs/development/issues/`)
 **Cyrius version:** 6.7.18

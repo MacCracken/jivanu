@@ -4,7 +4,7 @@
 # seed gives the same stream on every target (probe 1: 10^7 steps bit-identical on x86_64, aarch64 and PE). Poisson
 # variates by Knuth's multiplication method below λ = 30 and Hörmann's PTRS (1993) at or above it, transcribed in
 # rng.rs's operation order (P10): each compound expression is one binary64 operation per local, the transcendentals on
-# src/mathx.cyr's correctly rounded ln and exp, √ on the exact builtin, so the draws are the accurate model's bits
+# ganita's correctly rounded ln and exp, √ on the exact builtin, so the draws are the accurate model's bits
 # (ADR 006; probe 2 found no decision that differs from glibc's in 5·10^7 PTRS draws). The state is a u64 bit pattern;
 # `*` and `+` wrap as `wrapping_mul` / `wrapping_add`, `>>` is the logical shift (src/u64.cyr's notes).
 
@@ -40,12 +40,12 @@ fn _jvn_ln_factorial(k: f64): f64 {
             product = product * i;
             i = i + 1.0;
         }
-        var lp: f64 = _jvn_km_cr_ln(product);
+        var lp: f64 = ganita_f64_ln_cr(product);
         return lp;
     }
     var x: f64 = k + 1.0;
     var x2: f64 = x * x;
-    var lx: f64 = _jvn_km_cr_ln(x);
+    var lx: f64 = ganita_f64_ln_cr(x);
     var t1: f64 = x - 0.5;
     var t2: f64 = t1 * lx;
     var t3: f64 = t2 - x;
@@ -70,7 +70,7 @@ fn _jvn_ln_factorial(k: f64): f64 {
 #must_use
 fn _jvn_poisson_knuth(r: *JvnLcg, lambda: f64): i64 {
     var nl: f64 = -lambda;
-    var l: f64 = _jvn_km_cr_exp(nl);
+    var l: f64 = ganita_f64_exp_cr(nl);
     var k = 0;
     var p: f64 = 1.0;
     while (1) {
@@ -86,7 +86,7 @@ fn _jvn_poisson_knuth(r: *JvnLcg, lambda: f64): i64 {
 #must_use
 fn _jvn_poisson_ptrs(r: *JvnLcg, lambda: f64): i64 {
     var slam: f64 = f64_sqrt(lambda);
-    var loglam: f64 = _jvn_km_cr_ln(lambda);
+    var loglam: f64 = ganita_f64_ln_cr(lambda);
     var bs: f64 = 2.53 * slam;
     var b: f64 = 0.931 + bs;
     var ab: f64 = 0.02483 * b;
@@ -95,7 +95,7 @@ fn _jvn_poisson_ptrs(r: *JvnLcg, lambda: f64): i64 {
     var b34: f64 = b - 3.4;
     var q1: f64 = 1.1328 / b34;
     var s1: f64 = 1.1239 + q1;
-    var ln_invalpha: f64 = _jvn_km_cr_ln(s1);
+    var ln_invalpha: f64 = ganita_f64_ln_cr(s1);
     var b20: f64 = b - 2.0;
     var q2: f64 = 3.6224 / b20;
     var vr: f64 = 0.9277 - q2;
@@ -112,13 +112,13 @@ fn _jvn_poisson_ptrs(r: *JvnLcg, lambda: f64): i64 {
         var c3: f64 = c2 + lambda;
         var c4: f64 = c3 + 0.43;
         var k: f64 = f64_floor(c4);
-        if (us >= 0.07 && v <= vr) { return _jvn_f64_to_u64(k); }
+        if (us >= 0.07 && v <= vr) { return f64_to_u64_sat(k); }
         if (k < 0.0 || (us < 0.013 && v > us)) { continue; }
-        var lv: f64 = _jvn_km_cr_ln(v);
+        var lv: f64 = ganita_f64_ln_cr(v);
         var us2: f64 = us * us;
         var aus: f64 = a / us2;
         var aub: f64 = aus + b;
-        var lab: f64 = _jvn_km_cr_ln(aub);
+        var lab: f64 = ganita_f64_ln_cr(aub);
         var l1: f64 = lv + ln_invalpha;
         var lhs: f64 = l1 - lab;
         var nlam: f64 = -lambda;
@@ -126,7 +126,7 @@ fn _jvn_poisson_ptrs(r: *JvnLcg, lambda: f64): i64 {
         var r1: f64 = nlam + kl;
         var lf: f64 = _jvn_ln_factorial(k);
         var rhs: f64 = r1 - lf;
-        if (lhs <= rhs) { return _jvn_f64_to_u64(k); }
+        if (lhs <= rhs) { return f64_to_u64_sat(k); }
     }
     return 0;
 }

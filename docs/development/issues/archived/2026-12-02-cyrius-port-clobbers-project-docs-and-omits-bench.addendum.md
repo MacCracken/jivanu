@@ -1,4 +1,12 @@
-# Addendum to `cyrius/docs/development/issues/2026-11-08-cyrius-port-clobbers-project-docs-and-omits-bench.md`
+# Addendum to `cyrius/docs/development/issues/archived/2026-11-08-cyrius-port-clobbers-project-docs-and-omits-bench.md`
+
+**Status: closed by cyrius 6.7.20; checked at 6.7.24 (2026-12-24).** On a one-file crate at 1.1.0 with its own
+`CLAUDE.md`, roadmap, `state.md`, three `docs/` index pages, `VERSION`, `clippy.toml` and two workflows, `cyrius port .`
+kept every document and `VERSION`, wrote `version = "${file:VERSION}"` and `[test] stdlib = ["assert", "bench"]`, moved
+both workflows to `rust-old/.github/workflows/`, and added `!/rust-old/Cargo.lock` to `.gitignore`; `--dry-run` listed
+each of those, and `target/`. Two small points of this addendum stay as they were: `docs/adr/template.md` still
+numbers with four digits, and the dry run does not name the root files it leaves (`clippy.toml`, `scripts/`). Nothing
+in jivanu waits for either.
 
 **Seen again: jivanu (2026-12-02, cyrius 6.7.18)** — M0 step 1 of the jivanu Rust → Cyrius port
 (`jivanu/docs/development/jivanu-port-plan.md` §4), a Rust library at 1.1.0 with `CLAUDE.md`, a roadmap, three ADRs,

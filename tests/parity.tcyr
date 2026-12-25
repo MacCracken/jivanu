@@ -15,20 +15,17 @@
 # - error: src/error.cyr — the variant names, the validators and trajectory_capacity;
 # - genetics_tables: every cell through its ported `jvn_*` function (src/genetics.cyr; until M4 each Rust function's
 #   rule was applied to src/genetics_data.cyr's columns here);
-# - math: classes A and B on src/f64.cyr and src/u64.cyr (the probe-verified forms), sqrt on the correctly rounded
-#   builtin, floor and abs on the builtins; class C (exp, exp_m1, ln, ln_1p, powf) on src/mathx.cyr's vendored
-#   correctly rounded primitives, gated at 0 ulp. The stdlib's f64_exp and f64_ln stay as ungated shadow lines, the
-#   baseline of port-parity.md §2b.
+# - math: classes A and B on the stdlib's min, max, clamp, is_nan and u64 conversions and on src/f64.cyr and
+#   src/u64.cyr (the probe-verified forms), sqrt on the correctly rounded builtin, floor and abs on the builtins; class
+#   C (exp, exp_m1, ln, ln_1p, powf) on ganita's correctly rounded functions, gated at 0 ulp. The stdlib's f64_exp and
+#   f64_ln stay as ungated shadow lines, the baseline of port-parity.md §2b.
 # Each module since joins with its milestone. This harness is [lib]'s: bridge_kimiya (M7 part 2) is
 # tests/parity_kimiya.tcyr's, which links kimiya (`_par_skip`).
 
 include "tests/ulp.cyr"
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -231,7 +228,7 @@ fn _par_json_read(fp, fl): i64 {
         if (ok == 1) { _par_got_i(w); }
     }
     elif (_par_eq(fp, fl, "serde_json::from_slice<i64>") == 1) {
-        ok = _jvn_jr_int(v, 0 - 9223372036854775807 - 1, 9223372036854775807, &w);
+        ok = _jvn_jr_i64(v, &w);
         if (ok == 1) { _par_got_i(w); }
     }
     elif (_par_eq(fp, fl, "serde_json::from_slice<bool>") == 1) {
@@ -305,7 +302,7 @@ fn _par_got_wire(): i64 {
 }
 
 # The ADR a json reader row's note names for a reading the port gives on purpose — `[ADR 007 reader limit: the port
-# reads <tokens>]` (bayan's filed limits), `[ADR 005 row 11: the port reads <tokens>]` (the port's own error variants)
+# reads <tokens>]` (what bayan refuses), `[ADR 005 row 11: the port reads <tokens>]` (the port's own error variants)
 # `[ADR 005 row 14: the port reads <tokens>]` (a ragged stoichiometric matrix) or `[ADR 005 row 16: …]` (a ragged
 # checkerboard grid) — accepted when, and only when, the port gave exactly those tokens: 7, 5, 14 or 16 (the rows' ids
 # here), or 0.
@@ -2468,7 +2465,8 @@ fn _par_numerics(fp, fl): i64 {
 
 # ── math ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-# The math rows: class C on the vendored primitives, classes A and B on the helpers and builtins.
+# The math rows: class C on ganita's correctly rounded functions, classes A and B on the stdlib's forms, the helpers
+# and the builtins.
 fn _par_math(fp, fl): i64 {
     if (_par_eq(fp, fl, "f64::sum") == 1) {
         var n = _par_in(0);
@@ -2481,11 +2479,11 @@ fn _par_math(fp, fl): i64 {
     var x: f64 = _par_in(0);
     var y: f64 = 0.0;
     if (_par_in_n > 1) { y = _par_in(1); }
-    if (_par_eq(fp, fl, "f64::exp") == 1) { var c1: f64 = _jvn_km_cr_exp(x); _par_got_f(c1); return 1; }
-    if (_par_eq(fp, fl, "f64::exp_m1") == 1) { var c2: f64 = _jvn_km_cr_expm1(x); _par_got_f(c2); return 1; }
-    if (_par_eq(fp, fl, "f64::ln") == 1) { var c3: f64 = _jvn_km_cr_ln(x); _par_got_f(c3); return 1; }
-    if (_par_eq(fp, fl, "f64::ln_1p") == 1) { var c4: f64 = _jvn_pmn_cr_log1p(x); _par_got_f(c4); return 1; }
-    if (_par_eq(fp, fl, "f64::powf") == 1) { var c5: f64 = _jvn_km_cr_pow(x, y); _par_got_f(c5); return 1; }
+    if (_par_eq(fp, fl, "f64::exp") == 1) { var c1: f64 = ganita_f64_exp_cr(x); _par_got_f(c1); return 1; }
+    if (_par_eq(fp, fl, "f64::exp_m1") == 1) { var c2: f64 = ganita_f64_expm1_cr(x); _par_got_f(c2); return 1; }
+    if (_par_eq(fp, fl, "f64::ln") == 1) { var c3: f64 = ganita_f64_ln_cr(x); _par_got_f(c3); return 1; }
+    if (_par_eq(fp, fl, "f64::ln_1p") == 1) { var c4: f64 = ganita_f64_log1p_cr(x); _par_got_f(c4); return 1; }
+    if (_par_eq(fp, fl, "f64::powf") == 1) { var c5: f64 = ganita_f64_pow_cr(x, y); _par_got_f(c5); return 1; }
     if (_par_eq(fp, fl, "f64::sqrt") == 1) { var r1: f64 = f64_sqrt(x); _par_got_f(r1); return 1; }
     if (_par_eq(fp, fl, "f64::powi") == 1) {
         if (_par_in(1) != 2) { return 0 - 1; }
@@ -2496,19 +2494,19 @@ fn _par_math(fp, fl): i64 {
     if (_par_eq(fp, fl, "f64::floor") == 1) { var r3: f64 = f64_floor(x); _par_got_f(r3); return 1; }
     if (_par_eq(fp, fl, "f64::abs") == 1) { var r4: f64 = f64_abs(x); _par_got_f(r4); return 1; }
     if (_par_eq(fp, fl, "f64::neg") == 1) { var r5: f64 = -x; _par_got_f(r5); return 1; }
-    if (_par_eq(fp, fl, "f64::max") == 1) { var r6: f64 = _jvn_max(x, y); _par_got_f(r6); return 1; }
-    if (_par_eq(fp, fl, "f64::min") == 1) { var r7: f64 = _jvn_min(x, y); _par_got_f(r7); return 1; }
+    if (_par_eq(fp, fl, "f64::max") == 1) { var r6: f64 = f64_max(x, y); _par_got_f(r6); return 1; }
+    if (_par_eq(fp, fl, "f64::min") == 1) { var r7: f64 = f64_min(x, y); _par_got_f(r7); return 1; }
     if (_par_eq(fp, fl, "f64::clamp") == 1) {
         var hi: f64 = _par_in(2);
-        var r8: f64 = _jvn_clamp(x, y, hi);
+        var r8: f64 = f64_clamp(x, y, hi);
         _par_got_f(r8);
         return 1;
     }
-    if (_par_eq(fp, fl, "f64::is_nan") == 1) { _par_got_i(_jvn_is_nan(x)); return 1; }
+    if (_par_eq(fp, fl, "f64::is_nan") == 1) { _par_got_i(f64_is_nan(x)); return 1; }
     if (_par_eq(fp, fl, "f64::is_finite") == 1) { _par_got_i(_jvn_is_finite(x)); return 1; }
-    if (_par_eq(fp, fl, "f64 as u64") == 1) { _par_got_i(_jvn_f64_to_u64(x)); return 1; }
-    if (_par_eq(fp, fl, "u64 as f64") == 1) { var r9: f64 = _jvn_u64_to_f64(_par_in(0)); _par_got_f(r9); return 1; }
-    if (_par_eq(fp, fl, "u64::saturating_add") == 1) { _par_got_i(_jvn_u64_sat_add(_par_in(0), _par_in(1))); return 1; }
+    if (_par_eq(fp, fl, "f64 as u64") == 1) { _par_got_i(f64_to_u64_sat(x)); return 1; }
+    if (_par_eq(fp, fl, "u64 as f64") == 1) { var r9: f64 = f64_from_u64(_par_in(0)); _par_got_f(r9); return 1; }
+    if (_par_eq(fp, fl, "u64::saturating_add") == 1) { _par_got_i(u64_add_sat(_par_in(0), _par_in(1))); return 1; }
     if (_par_eq(fp, fl, "u64::saturating_sub") == 1) { _par_got_i(_jvn_u64_sat_sub(_par_in(0), _par_in(1))); return 1; }
     if (_par_eq(fp, fl, "u64::saturating_mul") == 1) { _par_got_i(_jvn_u64_sat_mul(_par_in(0), _par_in(1))); return 1; }
     if (_par_eq(fp, fl, "i64::unsigned_abs") == 1) { _par_got_i(_jvn_unsigned_abs(_par_in(0))); return 1; }
@@ -2543,7 +2541,7 @@ fn _par_sto_propensity(fam: *ParStoFam, state, n_species, props: *f64, n_reactio
             var s0 = load64(fam.start + j * 8);
             while (q < c) {
                 var r = load64(fam.reac + (s0 + q) * 8);
-                var x: f64 = _jvn_u64_to_f64(load64(state + r * 8));
+                var x: f64 = f64_from_u64(load64(state + r * 8));
                 a = a * x;
                 q = q + 1;
             }

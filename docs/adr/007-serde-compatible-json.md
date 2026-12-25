@@ -25,7 +25,8 @@ serde_json 1.0.154 on 330,628 doubles and 1,234 documents while its Rust still r
 - **Readers** parse with bayan's value tree and apply serde's derive rules: a missing or mistyped field is
   `JVN_ERR_DESERIALIZE`; numbers are read correctly rounded (Rust's serde_json, without `float_roundtrip`, can misread
   by 1–2 ulp; the golden read rows hold the bits that were written).
-- **Known reader limits until bayan fixes them** (rasayan's drafted issues): integers at or above 2⁶³ refuse the
+- **Known reader limits until bayan fixes them** (rasayan's drafted issues; bayan has, and the 2.1.0 amendment below
+  lists what is left): integers at or above 2⁶³ refuse the
   document — jivanu writes such populations exactly but reads them back only below 2⁶³; serde_json's `null` for a
   non-finite f64 is refused on read, as serde_json itself refuses it. Two more, which the golden rows have always
   noted and this list left out until 2.0.1: a key repeated in any object refuses the document, where serde skips a
@@ -75,3 +76,30 @@ serde_json 1.0.154 on 330,628 doubles and 1,234 documents while its Rust still r
   byte-identical, every read decision serde_json's, on x86_64 ELF, aarch64 and PE (port-parity.md §4c).
 - **Fuzzing**: `tests/jivanu.fcyr` runs every reader and the error codec on 50,000 seeded inputs under
   `cyrius fuzz --poison --bounds`; an accepted value is always in range, and an accepted error round-trips.
+
+## Amendment (2.1.0, 2026-12-24): the stdlib's printer, bayan's fixed readers
+
+- **The printer is the stdlib's.** cyrius 6.7.23 added `lib/float_text.cyr`, whose `fmt_float_serde_a` writes
+  serde_json's text for an f64. jivanu's writers call it, and `src/fmtf.cyr` and `scripts/vendor_fmtf.py` are gone. The
+  25,213 f64 texts of `json.tsv` and 600,000 more doubles (random bits, short decimals, uniform values) come out the
+  same, in about half the time.
+- **What a reader now reads, as serde_json does.** cyrius 6.7.24 bundles bayan 1.11.7, and the readers take each of
+  its fixes:
+  - an integer from 2⁶³ to 2⁶⁴ − 1 in a `u64` field, so every population jivanu writes reads back;
+  - an integer of any size in an f64 field, rounded to the nearest f64;
+  - a repeated key among the fields a reader skips, and an integer of any size there;
+  - nesting to 512 levels there (`_JVN_JR_MAX_DEPTH`; it was bayan's default, 128).
+- **What it now refuses or reads otherwise, as serde_json does.** An integer `-0` is −0.0 in an f64 field and is refused
+  in an integer field; it was +0 in both. A repeated field of the type's own is refused, as before, and so is a number
+  past the largest double in an f64 field.
+- **The reader limits that are left** are three, each in a field no type has, which serde_json skips unread:
+  - a string or a key that is not UTF-8. This one is new: jivanu 2.0.3 read such a document, because the bayan it used
+    did not look. No JSON writer that keeps to RFC 8259 makes one;
+  - a lone surrogate escape (`"\ud800"`), as before;
+  - nesting past 512 levels. bayan descends by recursion, just under 1 KiB of stack a level at worst, so there has to
+    be an end.
+- **The rows.** 111 reader rows of the corpus carried a reader-limit note; 3 do now, new ones in `growth.tsv` for the
+  first two limits (`tests/growth.tcyr` holds the third, at 512 levels and at 513). Eight new `TwoStrainState` rows
+  pin what a skipped field may hold. Both models changed on their own: `model_json.py`'s port view and
+  `check_json.py`'s parser. Probe 7 writes and reads 1,212 documents (it was 1,155) with 0 differing on the three
+  targets, 19 of them under a reader limit.

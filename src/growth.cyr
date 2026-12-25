@@ -2,13 +2,14 @@
 # resource competition (port of rust-old/src/growth.rs; M2 part 1a).
 #
 # Each function is growth.rs's in its operation order, one operation per typed local in Rust's grouping, exp and ln
-# correctly rounded (src/mathx.cyr), `.max` / `.clamp` with Rust's NaN rules (src/f64.cyr); tests/golden/growth.tsv
-# holds every one against the accurate value (ADR 004). A fallible function returns a value-form Result: Ok(the f64)
-# or Err(JVN_ERR_*), validating its arguments in Rust's order (error.rs's validators: a non-finite or out-of-range
-# argument is JVN_ERR_COMPUTATION_ERROR; a dilution rate at or past mu_max is JVN_ERR_SIMULATION_FAILED, Rust's
-# SimulationFailed). Rust's tuple results fill the caller's `out` (P12). Part 1b: the two-strain competition, the
-# n-strain step (each with its `_rk4` twin, Rust's `hisab` build, on src/numerics.cyr; P6), the Gillespie birth–death on
-# src/rng.cyr's LCG, and the structs' JSON codecs. growth_data.cyr (generated) holds the enums and the field names.
+# correctly rounded (ganita's `_cr` functions), `.max` / `.clamp` with Rust's NaN rules (the stdlib's `f64_max` and
+# `f64_clamp`); tests/golden/growth.tsv holds every one against the accurate value (ADR 004). A fallible function
+# returns a value-form Result: Ok(the f64) or Err(JVN_ERR_*), validating its arguments in Rust's order (error.rs's
+# validators: a non-finite or out-of-range argument is JVN_ERR_COMPUTATION_ERROR; a dilution rate at or past mu_max is
+# JVN_ERR_SIMULATION_FAILED, Rust's SimulationFailed). Rust's tuple results fill the caller's `out` (P12). Part 1b: the
+# two-strain competition, the n-strain step (each with its `_rk4` twin, Rust's `hisab` build, on src/numerics.cyr; P6),
+# the Gillespie birth–death on src/rng.cyr's LCG, and the structs' JSON codecs. growth_data.cyr (generated) holds the
+# enums and the field names.
 
 # Exponential growth N = N0·e^(r·t). Ok(N), or Err(JVN_ERR_COMPUTATION_ERROR) for n0 not positive, a non-finite rate
 # or a negative time. Mirrors `growth::exponential_growth`.
@@ -21,7 +22,7 @@ fn jvn_exponential_growth(n0: f64, rate: f64, time: f64): Result {
     e = _jvn_validate_non_negative(time);
     if (e != JVN_ERR_NONE) { return Err(e); }
     var rt: f64 = rate * time;
-    var ex: f64 = _jvn_km_cr_exp(rt);
+    var ex: f64 = ganita_f64_exp_cr(rt);
     var n: f64 = n0 * ex;
     return Ok(n);
 }
@@ -42,7 +43,7 @@ fn jvn_logistic_growth(n0: f64, rate: f64, capacity: f64, time: f64): Result {
     var ratio: f64 = diff / n0;
     var nr: f64 = -rate;
     var x: f64 = nr * time;
-    var ex: f64 = _jvn_km_cr_exp(x);
+    var ex: f64 = ganita_f64_exp_cr(x);
     var term: f64 = ratio * ex;
     var den: f64 = 1.0 + term;
     var n: f64 = capacity / den;
@@ -100,7 +101,7 @@ fn jvn_chemostat_steady_state(dilution_rate: f64, mu_max: f64, k_s: f64, substra
     var s_ss: f64 = kd / gap;
     var left: f64 = substrate_feed - s_ss;
     var x_ss: f64 = yield_coeff * left;
-    out[0] = _jvn_max(x_ss, 0.0);
+    out[0] = f64_max(x_ss, 0.0);
     out[1] = s_ss;
     return Ok(0);
 }
@@ -126,7 +127,7 @@ fn jvn_baranyi_roberts(n0: f64, n_max: f64, mu_max: f64, lag: f64, t: f64): Resu
     var ratio: f64 = diff / n0;
     var nm: f64 = -mu_max;
     var x: f64 = nm * t_eff;
-    var ex: f64 = _jvn_km_cr_exp(x);
+    var ex: f64 = ganita_f64_exp_cr(x);
     var term: f64 = ratio * ex;
     var den: f64 = 1.0 + term;
     var n: f64 = n_max / den;
@@ -150,18 +151,18 @@ fn jvn_gompertz(n0: f64, n_max: f64, mu_max: f64, lag: f64, t: f64): Result {
     if (e != JVN_ERR_NONE) { return Err(e); }
     if (n_max <= n0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     var q: f64 = n_max / n0;
-    var a: f64 = _jvn_km_cr_ln(q);
+    var a: f64 = ganita_f64_ln_cr(q);
     var euler: f64 = 0x4005BF0A8B145769;   # core::f64::consts::E
     var me: f64 = mu_max * euler;
     var slope: f64 = me / a;
     var dt: f64 = lag - t;
     var sd: f64 = slope * dt;
     var exponent: f64 = sd + 1.0;
-    var inner: f64 = _jvn_km_cr_exp(exponent);
+    var inner: f64 = ganita_f64_exp_cr(exponent);
     var ninner: f64 = -inner;
-    var outer: f64 = _jvn_km_cr_exp(ninner);
+    var outer: f64 = ganita_f64_exp_cr(ninner);
     var ln_ratio: f64 = a * outer;
-    var growth: f64 = _jvn_km_cr_exp(ln_ratio);
+    var growth: f64 = ganita_f64_exp_cr(ln_ratio);
     var n: f64 = n0 * growth;
     return Ok(n);
 }
@@ -216,7 +217,7 @@ fn jvn_cardinal_temperature(t_celsius: f64, t_min: f64, t_opt: f64, t_max: f64):
     var inner: f64 = wu - vz;
     var den: f64 = w * inner;
     var r: f64 = num / den;
-    var m: f64 = _jvn_clamp(r, 0.0, 1.0);
+    var m: f64 = f64_clamp(r, 0.0, 1.0);
     return Ok(m);
 }
 
@@ -244,7 +245,7 @@ fn jvn_cardinal_ph(ph: f64, ph_min: f64, ph_opt: f64, ph_max: f64): Result {
     var ad: f64 = f64_abs(den);
     if (ad < 0.000000000000001) { return Ok(0.0); }
     var r: f64 = num / den;
-    var m: f64 = _jvn_clamp(r, 0.0, 1.0);
+    var m: f64 = f64_clamp(r, 0.0, 1.0);
     return Ok(m);
 }
 
@@ -302,12 +303,8 @@ fn jvn_tilman_r_star(mu_max: f64, k_s: f64, dilution_rate: f64): Result {
 # first species' error, then the second's (jvn_tilman_r_star's). Mirrors `growth::r_star_competition_winner`.
 #must_use
 fn jvn_r_star_competition_winner(mu_max_1: f64, k_s_1: f64, mu_max_2: f64, k_s_2: f64, dilution_rate: f64): Result {
-    var t1, v1 = jvn_tilman_r_star(mu_max_1, k_s_1, dilution_rate);
-    if (is_ok(t1) == 0) { return Err(v1); }
-    var t2, v2 = jvn_tilman_r_star(mu_max_2, k_s_2, dilution_rate);
-    if (is_ok(t2) == 0) { return Err(v2); }
-    var r1: f64 = v1;
-    var r2: f64 = v2;
+    var r1: f64 = jvn_tilman_r_star(mu_max_1, k_s_1, dilution_rate)?;
+    var r2: f64 = jvn_tilman_r_star(mu_max_2, k_s_2, dilution_rate)?;
     if (r1 < r2) { return Ok(1); }
     return Ok(0);
 }
@@ -329,9 +326,7 @@ fn jvn_cross_feeding_growth(n_a: f64, mu_a: f64, yield_ab: f64, mu_max_b: f64, k
     if (e != JVN_ERR_NONE) { return Err(e); }
     var yn: f64 = yield_ab * n_a;
     var byproduct: f64 = yn * mu_a;
-    var t, v = jvn_monod_kinetics(byproduct, mu_max_b, k_s_b);
-    if (is_ok(t) == 0) { return Err(v); }
-    return Ok(v);
+    return jvn_monod_kinetics(byproduct, mu_max_b, k_s_b);
 }
 
 # A multi-species chemostat: of n species (mu_max and k_s, `n_mu` and `n_k` f64s), the one with the lowest R* wins
@@ -349,9 +344,7 @@ fn jvn_multi_species_chemostat(mu_max: *f64, n_mu, k_s: *f64, n_k, dilution_rate
     var best: f64 = 0x7FEFFFFFFFFFFFFF;    # f64::MAX
     var i = 0;
     while (i < n_mu) {
-        var t, v = jvn_tilman_r_star(mu_max[i], k_s[i], dilution_rate);
-        if (is_ok(t) == 0) { return Err(v); }
-        var r: f64 = v;
+        var r: f64 = jvn_tilman_r_star(mu_max[i], k_s[i], dilution_rate)?;
         if (r < best) {
             best = r;
             best_idx = i;
@@ -504,8 +497,8 @@ fn jvn_competition_step(state: *JvnTwoStrainState, params: *JvnCompetitionParams
     var a2: f64 = dy[1] * dt;
     var x1: f64 = y[0] + a1;
     var x2: f64 = y[1] + a2;
-    out.n1 = _jvn_max(x1, 0.0);
-    out.n2 = _jvn_max(x2, 0.0);
+    out.n1 = f64_max(x1, 0.0);
+    out.n2 = f64_max(x2, 0.0);
     return Ok(0);
 }
 
@@ -520,10 +513,9 @@ fn jvn_competition_step_rk4(state: *JvnTwoStrainState, params: *JvnCompetitionPa
     var work: f64[12];
     y[0] = state.n1;
     y[1] = state.n2;
-    var t, v = _jvn_rk4(&_jvn_growth_rhs_competition, params, 0.0, &y, 2, dt, 1, &work);
-    if (is_ok(t) == 0) { return Err(v); }
-    out.n1 = _jvn_max(y[0], 0.0);
-    out.n2 = _jvn_max(y[1], 0.0);
+    _jvn_rk4(&_jvn_growth_rhs_competition, params, 0.0, &y, 2, dt, 1, &work)?;
+    out.n1 = f64_max(y[0], 0.0);
+    out.n2 = f64_max(y[1], 0.0);
     return Ok(0);
 }
 
@@ -601,7 +593,7 @@ fn jvn_n_strain_competition_step(populations: *f64, n, growth_rates: *f64, n_rat
     while (i < n) {
         var d: f64 = out[i] * dt;
         var x: f64 = populations[i] + d;
-        out[i] = _jvn_max(x, 0.0);
+        out[i] = f64_max(x, 0.0);
         i = i + 1;
     }
     return Ok(n);
@@ -630,11 +622,10 @@ fn jvn_n_strain_competition_step_rk4(populations: *f64, n, growth_rates: *f64, n
     ctx[0] = growth_rates;
     ctx[1] = capacities;
     ctx[2] = alpha;
-    var t, v = _jvn_rk4(&_jvn_growth_rhs_n_strain, &ctx, 0.0, out, n, dt, 1, work);
-    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_rk4(&_jvn_growth_rhs_n_strain, &ctx, 0.0, out, n, dt, 1, work)?;
     i = 0;
     while (i < n) {
-        out[i] = _jvn_max(out[i], 0.0);
+        out[i] = f64_max(out[i], 0.0);
         i = i + 1;
     }
     return Ok(n);
@@ -679,13 +670,13 @@ fn jvn_gillespie_birth_death(n0, birth_rate: f64, death_rate: f64, t_end: f64, s
     count = 1;
     var rates: f64 = birth_rate + death_rate;
     while (t < t_end && n != 0) {
-        var nf: f64 = _jvn_u64_to_f64(n);
+        var nf: f64 = f64_from_u64(n);
         var total: f64 = rates * nf;
         if (total <= 0.0) { break; }
         var u1: f64 = _jvn_lcg_next_f64(&rng);
         var u2: f64 = _jvn_lcg_next_f64(&rng);
-        var u1c: f64 = _jvn_max(u1, 0.000000000000001);
-        var lu: f64 = _jvn_km_cr_ln(u1c);
+        var u1c: f64 = f64_max(u1, 0.000000000000001);
+        var lu: f64 = ganita_f64_ln_cr(u1c);
         var nl: f64 = -lu;
         var dt: f64 = nl / total;
         t = t + dt;
@@ -693,7 +684,7 @@ fn jvn_gillespie_birth_death(n0, birth_rate: f64, death_rate: f64, t_end: f64, s
         var bn: f64 = birth_rate * nf;
         var birth_prob: f64 = bn / total;
         if (u2 < birth_prob) {
-            n = _jvn_u64_sat_add(n, 1);
+            n = u64_add_sat(n, 1);
         } else {
             n = _jvn_u64_sat_sub(n, 1);
         }
@@ -795,8 +786,7 @@ fn jvn_gillespie_event_to_json(sb, ev: *JvnGillespieEvent): Result {
 }
 
 # Reads a GillespieEvent from the `n`-byte document at `buf` by serde's rules (its tree on allocator `a`, which the
-# caller resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE). A population at or past 2^63 refuses the
-# document (bayan reads integers in i64: ADR 007's reader limit).
+# caller resets): Ok(0) with *out filled, or Err(JVN_ERR_DESERIALIZE).
 #must_use
 fn jvn_gillespie_event_from_json_a(a, buf, n, out: *JvnGillespieEvent): Result {
     var names = &_JVN_GILLESPIE_EVENT_FIELDS;

@@ -2,7 +2,7 @@
 
 > **Jivanu** (Hindi: जीवाणु — microbe, bacterium) — microbiology engine for AGNOS
 
-> **Cyrius 2.0.3.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, which stays on
+> **Cyrius 2.1.0.** The Cyrius library in `src/` is the port of the Rust crate **1.1.0**, which stays on
 > [crates.io](https://crates.io/crates/jivanu) for Rust consumers (its source at the tag `1.1.0`; the spec the port
 > was checked against is kept as recorded facts, [ADR 008](docs/adr/008-the-reference-without-rust-old.md)). Every Rust module, public function, test, benchmark and example has a Cyrius counterpart: the
 > [migration guide](docs/guides/migration-2.0.md) maps the API, and the [state](docs/development/state.md) and
@@ -40,7 +40,7 @@ allocator in their `_a` form. Seeded simulations give the same stream for a seed
 | Profile | Bundle | Holds | Rust 1.1.0 feature |
 |---------|--------|-------|--------------------|
 | `[lib]` | `dist/jivanu.cyr` | every module above, with both integrators: forward Euler (`jvn_sir_step`) and RK4 (`jvn_sir_step_rk4`) | default, `hisab` |
-| `[lib.kimiya]` | `dist/jivanu-kimiya.cyr` | `[lib]` and the four chemistry bridges on [kimiya](https://github.com/MacCracken/kimiya) 2.0.1 | `kimiya`, `full` |
+| `[lib.kimiya]` | `dist/jivanu-kimiya.cyr` | `[lib]` and the four chemistry bridges on [kimiya](https://github.com/MacCracken/kimiya) 2.1.0 | `kimiya`, `full` |
 
 Names carry the `jvn_` prefix (`growth::monod_kinetics` → `jvn_monod_kinetics`, `SirState` → `JvnSirState`; ADR 004),
 and [ADR 005](docs/adr/005-port-api-divergences.md) lists every deliberate difference from the Rust API.
@@ -55,7 +55,7 @@ Declare jivanu in `cyrius.cyml`; `cyrius deps` vendors the bundle and `cyrius bu
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.3"
+tag = "2.1.0"
 modules = ["dist/jivanu.cyr"]
 ```
 

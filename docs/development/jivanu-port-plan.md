@@ -23,7 +23,11 @@
 > **M2 is done** (growth.rs, biofilm.rs, taxonomy.rs); **M3 is done** (the simplex; metabolism.rs's kinetics, network,
 > FBA and FVA); **M4 is done** (genetics.rs); **M5 is done** (parts 1–4: epidemiology.rs, pharmacokinetics.rs,
 > resistance.rs, and ADR 006's closed-form accuracy reference); **M6 is done** (stochastic.rs; ADR 006's sampler and
-> SSA reference).
+> SSA reference). M7 and M8 followed, and 2.0.0 shipped on 2026-12-03.
+>
+> The plan stands as it was carried out, on cyrius 6.7.18. Since 2.1.0 (cyrius 6.7.24) the stdlib has much of what §§2.13,
+> 7 and 8 work around or ask for: the [ADRs](../adr/) 006 and 007, [`port-parity.md`](port-parity.md) §13 and
+> [`issues/`](issues/) say what jivanu took up and what is still open.
 
 | Thing | Value | Source |
 |---|---|---|
@@ -438,7 +442,7 @@ LCG and the waiting-time path on a single reaction before the general SSA.
 upstream drafts, performance and docs; switching to a shared correctly rounded module or hisab system integrators
 when they ship. 2.1.x onward takes the existing roadmap in Cyrius only: genome-scale FBA (sparse, revised simplex),
 dynamic FBA, gene–reaction rules and essentiality screens, SBML import/export, diauxic growth, then the v1.3+ list.
-[`roadmap.md`](roadmap.md) orders the open work by release, 2.0.x to 2.6.0 onward.
+[`roadmap.md`](roadmap.md) orders the open work by release.
 
 ---
 

@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+cyrius 6.7.24 and kimiya 2.1.0. The stdlib and its bundled libraries now have most of what jivanu carried copies of or
+worked around, so the copies are gone: the correctly rounded functions are ganita's, the f64 text of the JSON writers is
+the stdlib's, and so are `min`, `max` and `clamp` with Rust's NaN rule. The JSON readers read documents that 2.0.3
+refused and serde_json reads. No function is added, removed or changed in its arguments, and every computed value and
+every written JSON text is 2.0.3's. bhava's four functions (`jvn_r_naught`, `jvn_herd_immunity_threshold`,
+`jvn_cardinal_temperature`, `jvn_emax_model`) give the same values and the same errors.
+
+### Changed
+
+- **What a `jvn_<type>_from_json` reader answers**, now that bayan (1.11.7, bundled by cyrius 6.7.24) has fixed what
+  held it back ([ADR 007](docs/adr/007-serde-compatible-json.md)'s 2.1.0 amendment; the
+  [migration guide](docs/guides/migration-2.0.md) has a table). The version is a minor one for this.
+  - Read now, refused before: an integer from 2⁶³ to 2⁶⁴ − 1 in a `u64` field, so every population jivanu writes reads
+    back; an integer of any size in an f64 field; and, in a field no type has, a repeated key, an integer of any size
+    and nesting to 512 levels (it was 128).
+  - `-0` is −0.0 in an f64 field (it was +0.0) and is refused in an integer field (it was 0), as in serde_json.
+  - Refused now, read before: a string or key that is not UTF-8 in a field no type has. serde_json skips it unread.
+  - Three limits are left where serde_json has none, each in a field no type has: that one, a lone surrogate escape,
+    and nesting past 512 levels.
+- **The correctly rounded `exp`, `expm1`, `ln`, `ln_1p` and `pow` are ganita's** (`ganita_f64_*_cr`, ganita 1.5.1;
+  [ADR 006](docs/adr/006-correct-rounding-and-accuracy-bounds.md)'s 2.1.0 amendment). A seeded probe of 12,000,192 calls
+  on 2.0.3's copies and on ganita's gives the same bits on x86_64 ELF and PE, and on aarch64 but for 17 calls that give
+  another NaN. All 10,643 rows of the golden corpus that pin them stay at 0 ulp.
+- **The JSON writers' f64 text is the stdlib's `fmt_float_serde_a`** (`lib/float_text.cyr`, cyrius 6.7.23). 600,000
+  doubles give the same text as 2.0.3's printer.
+- **`max`, `min`, `clamp`, `is_nan`, the u64 conversions and the saturating u64 addition are the stdlib's** (cyrius
+  6.7.21). The math check holds them to Rust's answers.
+- **What a consumer builds.** The bundles' sidecars name three more stdlib modules, `ganita`, `float_text` and `math`,
+  which `cyrius deps` brings in. On x86_64 ELF a program that includes only `dist/jivanu.cyr` and calls nothing in it is
+  946,048 bytes (it was 1,386,288), or 16,816 with `CYRIUS_DCE=1` (460,592). Its static data is 65,023 bytes (12,392),
+  because ganita's tables are initialised arrays; with kimiya too, 97,095 bytes (51,960), below the compiler's 128 KiB
+  advisory.
+- **cyrius 6.7.24** (it was 6.7.18) and **`[deps.kimiya]` 2.1.0** (it was 2.0.2), with hisab 3.6.0. The four kimiya
+  bridges' 1,064 golden rows are unchanged; kimiya 2.1.0 changes numbers of its own (its CHANGELOG's Migration). sakshi
+  and the unicode tables are no longer resolved into `lib/`.
+- **Errors propagate with `?`** in `src/`. The written-out form was there because `f()?` warned falsely under
+  `#must_use` (cured in cyrius 6.7.20).
+- **CI downloads the cyrius installer whole, then runs it.** It was piped into a shell, where a cut connection runs half
+  a script.
+- **The roadmap's planned releases move up by one**: 2.1.0 was to be accuracy, which is now 2.2.0.
+
+### Fixed
+
+- **The LICENSE notice says version 3 only**, as the manifest and the README always did. It had the "or any later
+  version" wording.
+- **The documents and comments that named the copies, the old limits or kimiya 2.0.x**: the README, SECURITY.md,
+  CONTRIBUTING.md, CLAUDE.md, the guides, the ADRs, `docs/architecture/001`. SECURITY.md also named a global counter in
+  the printer; the library writes no global now.
+- **The epidemiology row count** in `scripts/oracle/README.md`: 2,927.
+- **Probe 8's trap 11** claimed that a builtin's f64 result compared directly is always an integer compare. It is only
+  when the builtin's last argument is untyped; the probe shows that case now.
+
+### Added
+
+- **Eight golden rows** for `TwoStrainState` documents with a field the type doesn't have (numbers past the largest
+  double and past 64 bits, a repeated key, a lone surrogate, bytes that are not UTF-8, a raw control byte), and tests of
+  the integer and nesting limits at their edges (`tests/growth.tcyr`, 19 more checks). `tests/parity.tcyr` has 79,039 rows ok and 36 accepted; it had
+  78,923 and 144, of which 111 were reader limits (now 3).
+- **A rule in the fuzz harness for the u64s a reader accepts**: each must stand in the input as a decimal number with no
+  minus sign. The old rule, a value below 2⁶³, was the limit that is gone. Two seed documents with negative counts join.
+
+### Removed
+
+- `src/mathx.cyr`, `src/mathx_data.cyr` and `src/fmtf.cyr`, with `scripts/vendor_mathx.py`, `scripts/vendor_fmtf.py` and
+  their CI steps. The names in them were private (`_jvn_*`), as were `_jvn_max`, `_jvn_min`, `_jvn_clamp`,
+  `_jvn_is_nan`, `_jvn_u64_to_f64`, `_jvn_f64_to_u64`, `_jvn_u64_sat_add` and `_jvn_copy_words`.
+- Seven upstream issues that are closed, moved to `docs/development/issues/archived/` with what closed each. Two stay
+  open: the rest of the unsigned 64-bit functions (cyrius) and ODE integrators over a vector state (hisab).
+
+### Performance
+
+- **Every benchmark is faster than 2.0.3's, by 9 to 39 %, median 29 %**, 2.0.3 built by cyrius 6.7.18 against 2.1.0
+  built by 6.7.24: for example `fva_core_17rxn` 4.85 → 3.26 ms, `gillespie_ssa_100` 19.8 → 14.4 µs, `hill_equation`
+  266 → 174 ns (on a loaded machine; the best of 960 short batches each). The compiler does most of it. ganita's public
+  functions cost 11 to 26 ns a call more than the copies would at the same compiler
+  ([the record](docs/benchmarks-rust-v-cyrius.md)).
+- **JSON: an f64's text takes about half the time**, 23.1 → 10.8 µs for random bits, 2.3 → 1.2 µs for a short decimal.
+
 ## [2.0.3] - 2026-12-08
 
 A patch for bhava's Cyrius port, which consumes `[lib]` and re-pins this release (the sibling repairs of

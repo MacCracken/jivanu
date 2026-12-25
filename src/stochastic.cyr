@@ -90,7 +90,7 @@ fn _jvn_sto_apply(state, n_species, rx: *JvnStochasticReaction, firings) {
             var at = state + c.species * 8;
             var delta = _jvn_u64_sat_mul(_jvn_unsigned_abs(c.change), firings);
             if (c.change >= 0) {
-                store64(at, _jvn_u64_sat_add(load64(at), delta));
+                store64(at, u64_add_sat(load64(at), delta));
             } else {
                 store64(at, _jvn_u64_sat_sub(load64(at), delta));
             }
@@ -104,7 +104,7 @@ fn _jvn_sto_apply(state, n_species, rx: *JvnStochasticReaction, firings) {
 fn _jvn_sto_row(out, row, t: f64, state, n_species) {
     var at = out + row * (n_species + 1) * 8;
     store64(at, t);
-    _jvn_copy_words(at + 8, state, n_species);
+    memcpy(at + 8, state, 8 * n_species);
     return 0;
 }
 
@@ -136,7 +136,7 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
     }
     var props: *f64 = _jvn_f64p(work);
     var state = work + n_reactions * 8;
-    _jvn_copy_words(state, initial, n_species);
+    memcpy(state, initial, 8 * n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);
@@ -150,8 +150,8 @@ fn jvn_gillespie_ssa(initial, n_species, reactions: *JvnStochasticReaction, n_re
         if (e != JVN_ERR_NONE) { return Err(e); }
         if (total <= 0.0 || t >= t_end) { break; }
         var u0: f64 = _jvn_lcg_next_f64(&rng);
-        var u1: f64 = _jvn_max(u0, 0.000000000000001);
-        var lu: f64 = _jvn_km_cr_ln(u1);
+        var u1: f64 = f64_max(u0, 0.000000000000001);
+        var lu: f64 = ganita_f64_ln_cr(u1);
         var nl: f64 = -lu;
         var dt: f64 = nl / total;
         t = t + dt;
@@ -207,7 +207,7 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
     var props: *f64 = _jvn_f64p(work);
     var firings = work + n_reactions * 8;
     var state = firings + n_reactions * 8;
-    _jvn_copy_words(state, initial, n_species);
+    memcpy(state, initial, 8 * n_species);
     var t: f64 = 0.0;
     var rng: JvnLcg;
     _jvn_lcg_init(&rng, seed);
@@ -218,7 +218,7 @@ fn jvn_tau_leaping(initial, n_species, reactions: *JvnStochasticReaction, n_reac
         e = _jvn_sto_props(propensity, ctx, state, n_species, props, n_reactions, &total);
         if (e != JVN_ERR_NONE) { return Err(e); }
         var left: f64 = t_end - t;
-        var step: f64 = _jvn_min(tau, left);
+        var step: f64 = f64_min(tau, left);
         var j = 0;
         while (j < n_reactions) {
             var lambda: f64 = props[j] * step;
@@ -290,8 +290,7 @@ fn jvn_stochastic_reaction_to_json(sb, rx: *JvnStochasticReaction): Result {
 # Reads a StochasticReaction from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[id,
 # state_change]`; each change exactly `[species, change]`, integers in usize's and i64's ranges): Ok(0) with *out
 # filled, its changes on allocator `a` and its id pointing into the tree (also on `a`: keep `a` while the reaction
-# lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array. A species at or past
-# 2^63 refuses the document (ADR 007's reader limit: bayan's integers are i64).
+# lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array.
 #must_use
 fn jvn_stochastic_reaction_from_json_a(a, buf, n, out: *JvnStochasticReaction): Result {
     var f0 = &_JVN_STOCHASTIC_REACTION_FIELDS;
@@ -316,9 +315,7 @@ fn jvn_stochastic_reaction_from_json_a(a, buf, n, out: *JvnStochasticReaction): 
         var sp = 0;
         var ch = 0;
         if (_jvn_jr_u64(bayan_json_v_arr_get(pair, 0), &sp) == 0) { return Err(JVN_ERR_DESERIALIZE); }
-        if (_jvn_jr_int(bayan_json_v_arr_get(pair, 1), 0 - 9223372036854775807 - 1, 9223372036854775807, &ch) == 0) {
-            return Err(JVN_ERR_DESERIALIZE);
-        }
+        if (_jvn_jr_i64(bayan_json_v_arr_get(pair, 1), &ch) == 0) { return Err(JVN_ERR_DESERIALIZE); }
         c.species = sp;
         c.change = ch;
         k = k + 1;
@@ -362,8 +359,7 @@ fn jvn_stochastic_state_to_json(sb, st: *JvnStochasticState): Result {
 
 # Reads a StochasticState from the `n`-byte document at `buf` by serde's rules (an object by field name, or `[time,
 # populations]`; the time a number, never `null`): Ok(0) with *out filled, its populations on allocator `a` (keep `a`
-# while the state lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array. A
-# population at or past 2^63 refuses the document (ADR 007's reader limit).
+# while the state lives); Err(JVN_ERR_DESERIALIZE), or Err(JVN_ERR_OUT_OF_MEMORY) when `a` refused the array.
 #must_use
 fn jvn_stochastic_state_from_json_a(a, buf, n, out: *JvnStochasticState): Result {
     var f0 = &_JVN_STOCHASTIC_STATE_FIELDS;

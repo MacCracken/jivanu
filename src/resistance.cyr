@@ -2,7 +2,7 @@
 # the Bliss combination kill curve, the checkerboard assay (port of rust-old/src/resistance.rs; M5 part 3).
 #
 # Each function is resistance.rs's in its operation order, one operation per typed local in Rust's grouping, exp
-# correctly rounded (src/mathx.cyr; class C), validating in Rust's order (error.rs's validators:
+# correctly rounded (ganita's; class C), validating in Rust's order (error.rs's validators:
 # JVN_ERR_COMPUTATION_ERROR). The FIC classes keep the EUCAST/CLSI thresholds as Rust compares them (≤ 0.5, ≤ 1, ≤ 4).
 # fic_interaction's `(f64, DrugInteraction)` returns the class as Ok with the index in out[0], and the checkerboard
 # takes its series as pointer and count and writes its grid, row-major, into the caller's buffer, which the
@@ -25,7 +25,7 @@ fn jvn_kill_curve(concentration: f64, mic: f64, kill_rate: f64): Result {
     var excess: f64 = q - 1.0;
     var nk: f64 = -kill_rate;
     var x: f64 = nk * excess;
-    var s: f64 = _jvn_km_cr_exp(x);
+    var s: f64 = ganita_f64_exp_cr(x);
     return Ok(s);
 }
 
@@ -75,11 +75,8 @@ fn jvn_classify_interaction(fic: f64): Result {
 # `resistance::fic_interaction`.
 #must_use
 fn jvn_fic_interaction(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic_b_alone: f64, out: *f64): Result {
-    var tf, vf = jvn_fic_index(mic_a_combo, mic_a_alone, mic_b_combo, mic_b_alone);
-    if (is_ok(tf) == 0) { return Err(vf); }
-    var fic: f64 = vf;
-    var tc, vc = jvn_classify_interaction(fic);
-    if (is_ok(tc) == 0) { return Err(vc); }
+    var fic: f64 = jvn_fic_index(mic_a_combo, mic_a_alone, mic_b_combo, mic_b_alone)?;
+    var vc = jvn_classify_interaction(fic)?;
     out[0] = fic;
     return Ok(vc);
 }
@@ -90,12 +87,8 @@ fn jvn_fic_interaction(mic_a_combo: f64, mic_a_alone: f64, mic_b_combo: f64, mic
 #must_use
 fn jvn_combination_kill_curve(conc_a: f64, mic_a: f64, kill_rate_a: f64, conc_b: f64, mic_b: f64,
     kill_rate_b: f64): Result {
-    var ta, va = jvn_kill_curve(conc_a, mic_a, kill_rate_a);
-    if (is_ok(ta) == 0) { return Err(va); }
-    var tb, vb = jvn_kill_curve(conc_b, mic_b, kill_rate_b);
-    if (is_ok(tb) == 0) { return Err(vb); }
-    var sa: f64 = va;
-    var sb: f64 = vb;
+    var sa: f64 = jvn_kill_curve(conc_a, mic_a, kill_rate_a)?;
+    var sb: f64 = jvn_kill_curve(conc_b, mic_b, kill_rate_b)?;
     var s: f64 = sa * sb;
     return Ok(s);
 }
@@ -156,9 +149,7 @@ fn jvn_checkerboard(conc_a: *f64, n_a, conc_b: *f64, n_b, mic_a: f64, mic_b: f64
     }
     var interaction = JVN_DRUG_INTERACTION_SYNERGY;
     if (min_fic > 0.0) {
-        var tc, vc = jvn_classify_interaction(min_fic);
-        if (is_ok(tc) == 0) { return Err(vc); }
-        interaction = vc;
+        interaction = jvn_classify_interaction(min_fic)?;
     }
     out.fic_grid = grid;
     out.fic_rows = n_a;

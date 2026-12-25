@@ -1,4 +1,8 @@
-# Addendum to `cyrius/docs/development/issues/2026-11-11-f64-min-max-drop-nan-only-as-first-operand.md`
+# Addendum to `cyrius/docs/development/issues/archived/2026-11-11-f64-min-max-drop-nan-only-as-first-operand.md`
+
+**Status: closed in jivanu 2.1.0 (2026-12-24, cyrius 6.7.24).** Since cyrius 6.7.21 `f64_max` and `f64_min` ignore a
+NaN on either side, as Rust's do. The math check now holds the stdlib's own two to Rust on all 144 ordered pairs, and
+`f64_clamp` on all 72 cases, with no difference. jivanu calls them and `_jvn_max`, `_jvn_min` and `_jvn_clamp` are gone.
 
 **Seen again: jivanu (2026-12-02, cyrius 6.7.18)** — M0 step 4 of the jivanu port. jivanu 1.1.0 calls Rust's `max`
 46 times, `min` 3 and `clamp` 5; 41 of the `max` calls are `.max(0.0)` clamps on compartments, populations and

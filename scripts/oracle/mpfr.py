@@ -104,7 +104,7 @@ def _snan(x):
 def pow(x, y):
     """RN(x^y). A signaling NaN operand gives a quiet NaN (IEEE 754-2019 §6.2) before C99's pow(x, ±0) = 1 and
     pow(+1, y) = 1, which §9.2.1 gives for a quiet NaN only; glibc's pow, which Rust's powf calls, does the same, and
-    so do kimiya 2.0.2's _km_cr_pow and jivanu's copy of it (src/mathx.cyr)."""
+    so do ganita's ganita_f64_pow_cr (ADR 006) and kimiya's _km_cr_pow."""
     if _snan(x) or _snan(y):
         return math.nan
     return cr2("pow", x, y)

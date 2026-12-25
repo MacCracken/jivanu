@@ -7,11 +7,8 @@
 # bounds. The golden rows (tests/golden/lp.tsv) hold 1,103 problems bit for bit besides.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -215,7 +212,7 @@ fn draw(rng: *JvnLcg, lo, hi): i64 {
     var u: f64 = _jvn_lcg_next_f64(rng);
     var span: f64 = f64_from(hi - lo + 1);
     var x: f64 = u * span;
-    return lo + _jvn_f64_to_u64(x);
+    return lo + f64_to_u64_sat(x);
 }
 
 # lp.rs's rank: Gaussian elimination with the first |a| > 1e-12 as pivot, on a copy of the m × n rows.
@@ -409,7 +406,7 @@ fn brute_force_max(rows: *f64, rhs: *f64, lb: *f64, ub: *f64, c: *f64, n, m, bes
                             best[0] = obj;
                             found = 1;
                         } else {
-                            best[0] = _jvn_max(best[0], obj);
+                            best[0] = f64_max(best[0], obj);
                         }
                     }
                 }

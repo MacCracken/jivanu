@@ -9,10 +9,10 @@
 # The references are Python (1.1.0's spec as recorded facts, ADR 008; nothing run in Rust): probe_u64.py (p1), probe_poisson.py (p2,
 # Python only), probe_lp.py (p3, Python only), probe_kimiya.py (p6), probe_json.py (p7, M1 part 3). Checks:
 # - every probe builds, on every target it runs on, with no warning line (scripts/check_logs.py, the rule the gates and
-#   CI apply), except p8, which holds the f64 traps on purpose and must give exactly its 8 diagnostics; p8's
+#   CI apply), except p8, which holds the f64 traps on purpose and must give exactly its 9 diagnostics; p8's
 #   exponent-literal trap (-D P8_EXPONENT) must be that compile error. p6 links both bundles and is held to the same
-#   rule: until jivanu 2.0.3 it was allowed the compiler's 128 KiB static-data advisory, from kimiya's and jivanu's
-#   copies of the correctly rounded tables as arrays; as kimiya 2.0.2's const literals they are one stored copy;
+#   rule (until jivanu 2.0.3 it was allowed the compiler's 128 KiB static-data advisory:
+#   docs/architecture/001-the-static-data-advisory-and-kimiya.md);
 # - p1 (u64 streams) must equal its reference on x86_64 ELF, aarch64 (qemu) and PE (wine), one target at a time;
 # - p3 (the simplex against exact rationals) must report no status mismatch beyond lp.rs's own tolerances;
 # - p4 (callbacks), p5 (trajectory buffers) check their own claims and exit 1 if one fails;
@@ -67,8 +67,8 @@ for p in p1_u64_stream p4_callbacks p5_buffers p6_kimiya p7_json p8_f64_hygiene;
     case "$p" in
         p8_f64_hygiene)
             w=$(grep -c 'warning:' "$OUT/$p.build" || true)
-            echo "build $p: $w warning line(s) (expected 8)"
-            [ "$w" -eq 8 ] || FAILED+=("build $p ($w warnings, expected 8)")
+            echo "build $p: $w warning line(s) (expected 9)"
+            [ "$w" -eq 9 ] || FAILED+=("build $p ($w warnings, expected 9)")
             ;;
         *)
             if python3 -I -B scripts/check_logs.py warnings "$OUT/$p.build" > /dev/null; then
@@ -79,11 +79,11 @@ for p in p1_u64_stream p4_callbacks p5_buffers p6_kimiya p7_json p8_f64_hygiene;
             ;;
     esac
 done
-# Trap 10: the parser stops at the exponent's `e` (p8_f64_hygiene.cyr says so); any other failure is not the trap.
+# Trap 10: the compiler refuses the exponent (p8_f64_hygiene.cyr says so); any other failure is not the trap.
 rm -f "$OUT/p8e"
 if cyrius build -D P8_EXPONENT scripts/probes/p8_f64_hygiene.cyr "$OUT/p8e" > "$OUT/p8e.build" 2>&1; then
     FAILED+=("p8's exponent literal compiled")
-elif grep -qE "^error:.*expected ';', got identifier 'e'$" "$OUT/p8e.build"; then
+elif grep -qE '(^| )error:.*: exponent notation is not supported in literals' "$OUT/p8e.build"; then
     echo "p8 exponent literal: the compile error, as expected"
 else
     grep -vE '^note' "$OUT/p8e.build" | head -3
@@ -166,7 +166,7 @@ else
 fi
 calls=$(wc -l < "$OUT/p6.ref")
 if [ "$calls" -eq "$P6_CALLS" ] && cmp -s "$OUT/p6.out" "$OUT/p6.ref"; then
-    echo "p6: $calls kimiya 2.0.2 calls, identical to kimiya 1.2.0's formulas with correct rounding"
+    echo "p6: $calls kimiya calls, identical to kimiya 1.2.0's formulas with correct rounding"
 else
     FAILED+=("p6: $(wc -l < "$OUT/p6.out") lines against a reference of $calls (expected $P6_CALLS), or they differ")
 fi

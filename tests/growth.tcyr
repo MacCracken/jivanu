@@ -8,11 +8,8 @@
 # tolerance, so each bound is an explicit comparison.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -421,7 +418,7 @@ fn test_gompertz_zwietering_inflection() {
     var mu: f64 = 0.8;
     var lag: f64 = 2.0;
     var q: f64 = n_max / n0;
-    var a: f64 = _jvn_km_cr_ln(q);
+    var a: f64 = ganita_f64_ln_cr(q);
     var euler: f64 = 0x4005BF0A8B145769;
     var me: f64 = mu * euler;
     var am: f64 = a / me;
@@ -429,7 +426,7 @@ fn test_gompertz_zwietering_inflection() {
     var t, v = jvn_gompertz(n0, n_max, mu, lag, t_infl);
     var n: f64 = v;
     var r: f64 = n / n0;
-    var lr: f64 = _jvn_km_cr_ln(r);
+    var lr: f64 = ganita_f64_ln_cr(r);
     var ae: f64 = a / euler;
     assert(is_ok(t) == 1, "Ok");
     assert_eq(near(lr, ae, 0.000000001), 1, "ln(N/N0) = A / e there");
@@ -999,6 +996,91 @@ fn test_gillespie_event_serde_roundtrip() {
 
 # ── the port's own contracts (P12) ──
 
+# 1 when the n-byte document at doc reads as a TwoStrainState of exactly (n1, n2), bit for bit.
+#must_use
+fn reads_two_n(doc, n, n1: f64, n2: f64): i64 {
+    var s: JvnTwoStrainState;
+    var t, v = jvn_two_strain_state_from_json(doc, n, &s);
+    if (is_ok(t) == 0) { return 0; }
+    return load64(&s) == load64(&n1) && load64(&s + 8) == load64(&n2);
+}
+
+# reads_two_n of the C string doc.
+#must_use
+fn reads_two(doc: cstring, n1: f64, n2: f64): i64 {
+    return reads_two_n(doc, strlen(doc), n1, n2);
+}
+
+# 1 when the C string doc is refused as a TwoStrainState, with JVN_ERR_DESERIALIZE.
+#must_use
+fn refuses_two(doc: cstring): i64 {
+    var s: JvnTwoStrainState;
+    var t, v = jvn_two_strain_state_from_json(doc, strlen(doc), &s);
+    return is_ok(t) == 0 && v == JVN_ERR_DESERIALIZE;
+}
+
+# {"n1":1.5,"n2":2.5,"zz":[[…]]}: a document nested `levels` deep, its own object included. Its length goes into *n.
+fn nested_two(levels, n): i64 {
+    var head = "{\"n1\":1.5,\"n2\":2.5,\"zz\":";
+    var h = strlen(head);
+    var d = alloc(h + 2 * levels);
+    memcpy(d, head, h);
+    memset(d + h, 91, levels - 1);
+    memset(d + h + levels - 1, 93, levels - 1);
+    store8(d + h + 2 * (levels - 1), 125);
+    store64(n, h + 2 * (levels - 1) + 1);
+    return d;
+}
+
+# A field the type doesn't have is skipped as serde_json skips it, and the same thing in a field it does have is
+# refused (ADR 007). Each document read here was refused through 2.0.3.
+fn port_json_skipped_fields() {
+    test_group("growth: what a reader skips (ADR 007)");
+    assert(reads_two("{\"n1\":1.5,\"zz\":1,\"n2\":2.5,\"zz\":2}", 1.5, 2.5), "a repeated unknown field");
+    assert(reads_two("{\"n1\":1.5,\"n2\":2.5,\"zz\":{\"a\":1,\"a\":2}}", 1.5, 2.5), "a key repeated inside one");
+    assert(reads_two("{\"n1\":1.5,\"n2\":2.5,\"zz\":[1e400,18446744073709551616]}", 1.5, 2.5), "numbers of any size");
+    assert(refuses_two("{\"n1\":1.5,\"n2\":2.5,\"n1\":1.5}"), "a repeated field of the type's");
+    assert(refuses_two("{\"n1\":1.5,\"n1\":2.5}"), "a repeated field where another is missing");
+    assert(refuses_two("{\"n1\":1e400,\"n2\":2.5}"), "1e400 in a field of the type's");
+    var n = 0;
+    var d = nested_two(512, &n);
+    assert(reads_two_n(d, n, 1.5, 2.5), "512 levels");
+    d = nested_two(513, &n);
+    assert_eq(reads_two_n(d, n, 1.5, 2.5), 0, "513 levels: a reader limit");
+    assert(refuses_two("{\"n1\":1.5,\"n2\":2.5,\"zz\":\"\\ud800\"}"), "a lone surrogate escape: a reader limit");
+    assert(refuses_two("{\"n1\":1.5,\"n2\":2.5,\"zz\":\"\xff\"}"), "a string that is not UTF-8: a reader limit");
+    assert(refuses_two("{\"n1\":1.5,\"n2\":2.5,\"zz\":\"\t\"}"), "a raw control byte, as serde_json refuses it");
+    return 0;
+}
+
+# Integers past i64, and -0 (ADR 007): an f64 field takes any integer, correctly rounded; a u64 field takes 0 to
+# 2^64 − 1 and not -0, a float to serde_json.
+fn port_json_integers() {
+    test_group("growth: JSON integers past i64, and -0 (ADR 007)");
+    assert(reads_two("[9223372036854775808,18446744073709551615]", 9223372036854775808.0, 18446744073709551616.0),
+        "2^63 and 2^64 - 1 as f64s");
+    assert(reads_two("[-9223372036854775809,100000000000000000000]", -9223372036854775808.0, 100000000000000000000.0),
+        "past both ends of i64 and u64");
+    assert(reads_two("[-0,0]", -0.0, 0.0), "-0 keeps its sign");
+    var ev: JvnGillespieEvent;
+    var back: JvnGillespieEvent;
+    ev.time = 1.5;
+    ev.population = 0 - 1;
+    var sb = str_builder_new();
+    var t, v = jvn_gillespie_event_to_json(sb, &ev);
+    var t2, v2 = jvn_gillespie_event_from_json(load64(sb), load64(sb + 8), &back);
+    assert(is_ok(t) == 1 && is_ok(t2) == 1 && back.population == 0 - 1, "a population of 2^64 - 1 round-trips");
+    var t3, v3 = jvn_gillespie_event_from_json("[1.5,9223372036854775808]", 25, &back);
+    assert(is_ok(t3) == 1 && back.population == 0x8000000000000000, "2^63");
+    var t4, v4 = jvn_gillespie_event_from_json("[1.5,18446744073709551616]", 26, &back);
+    assert(is_ok(t4) == 0 && v4 == JVN_ERR_DESERIALIZE, "2^64 is out of a u64's range");
+    var t5, v5 = jvn_gillespie_event_from_json("[1.5,-0]", 8, &back);
+    assert(is_ok(t5) == 0 && v5 == JVN_ERR_DESERIALIZE, "-0 is no u64");
+    var t6, v6 = jvn_gillespie_event_from_json("[1.5,-1]", 8, &back);
+    assert(is_ok(t6) == 0 && v6 == JVN_ERR_DESERIALIZE, "nor is -1");
+    return 0;
+}
+
 # The event buffer: a cap one short refuses with BUFFER_TOO_SMALL; the exact cap writes every event; 0 counts.
 fn port_gillespie_buffer() {
     test_group("growth: Gillespie into a caller buffer");
@@ -1235,6 +1317,8 @@ fn main() {
     test_gillespie_zero_population();
     test_gillespie_time_monotonic();
     test_gillespie_event_serde_roundtrip();
+    port_json_skipped_fields();
+    port_json_integers();
     port_gillespie_buffer();
     port_n_strain_work();
     test_audit_negative_counts();

@@ -4,6 +4,9 @@ Measurements the port plan's parity policy (§5) and accuracy references (§5.1)
 Each section names the probe or step that produced it and how to reproduce it. No Rust is run (ADR 004): Rust's side
 is always re-derived from its documented semantics or the spec's source text, in Python.
 
+Each section stands as it was measured on its date. §13 says what 2.1.0 changed: the stdlib's own functions in place
+of several helpers and of the two vendored files (`src/mathx*.cyr`, `src/fmtf.cyr`) that §§0, 2, 4 and 12 describe.
+
 ## 0. Math check: Cyrius against Rust's semantics (M0 step 4, 2026-12-02)
 
 Probe `scripts/probes/p0_math.cyr` (Cyrius 6.7.18, x86_64 Linux), checked by `scripts/probes/p0_math_check.py`:
@@ -576,7 +579,7 @@ partials analytically, checked against the differences on 200 random series), A 
   k_a = 10³⁰⁸: ∞ where it is 9.05; uncompetitive inhibition at K_i = 2⁻¹⁰²²: 0 where it is 3.1·10⁻³⁰⁸).
 - **Findings** (the source's behaviour, which the port transcribes): logistic_growth and baranyi_roberts cancel in
   1 + ((K − n₀)/n₀)·e^(−rt) when n₀ > K — at n₀/K = 6.1·10⁵ and t = 0 the value is 1.4·10⁵ ulp off (relative
-  2.5·10⁻¹¹) where κ = 1, and K·n₀ / (n₀ + (K − n₀)·e^(−rt)) would not cancel (a post-port candidate, roadmap 2.1.x);
+  2.5·10⁻¹¹) where κ = 1, and K·n₀ / (n₀ + (K − n₀)·e^(−rt)) would not cancel (the roadmap's accuracy release);
   gompertz exponentiates a rounded logarithm, 21.6 ulp at |ln(N/n₀)| = 46.8.
 - **Reference checks:** a first version computed the Bateman difference as e^(−k_e·t) − e^(−k_a·t); at
   k_a = 1.0000000000000002·10⁻³⁰⁰, k_e = 10⁻³⁰⁰ that difference is 4·10⁻³¹⁶ of 1, so it was 0 at 60 and at 120 digits
@@ -698,7 +701,7 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
 - **Accuracy (ADR 006, its M7 part 1 amendment):** bridge's 11 closed forms join `closed_forms.py` — 2,459 values,
   72.3 % correctly rounded, every one within its bound (worst c 0.746) — and the time-kill trapezoid's observed order
   against the exact integral is 2.000 on every halving from 8 to 128 steps. Finding: `steady_state_trough` cancels for
-  small k_e·τ (365 ulp at 1.2·10⁻³; ∞ below 2⁻⁵³), a 2.1.x candidate. 6 shared misreadings fail the references alone.
+  small k_e·τ (365 ulp at 1.2·10⁻³; ∞ below 2⁻⁵³), an accuracy candidate. 6 shared misreadings fail the references alone.
 - **Tests:** bridge.rs's 31 base tests and validation.rs's `validate_aminoglycoside_pk_pd_target` in
   `tests/bridge.tcyr`, with the contracts (the buffer's size check after the arguments', the oral bioavailability
   before it, a failed run's points left in place, 0 steps, None leaving `out` untouched, a stage that is no variant,
@@ -732,7 +735,7 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
 - **Accuracy (ADR 006, its M7 part 2 amendment):** 879 values within their bounds (worst c 0.869); 19 counted outside
   where the source's own exponent leaves the normal range (`SOURCE_RANGE`). Finding: the Arrhenius ratio of two
   exponentials returns 0 at T = T_ref when k(T_ref) underflows (Ea = 10⁷ J/mol), NaN when both overflow, and is
-  2.8·10⁴ ulp off on a subnormal k(T); one exponential of the difference avoids all three (a 2.1.x candidate).
+  2.8·10⁴ ulp off on a subnormal k(T); one exponential of the difference avoids all three (an accuracy candidate).
 - **Tests:** bridge.rs's 6 kimiya tests in `tests/bridge_kimiya.tcyr` with the contracts (each kimiya refusal mapped,
   the zero-rate guard at T = T_ref, cardinal_ph's refusal, a modifier of 0 refused by michaelis_menten, a half-life that
   overflows); 15 assertions. **The ledger: 393 of 393.** Surface parity 25 of 25 for bridge, and a feature's functions
@@ -857,3 +860,29 @@ p ≥ 10⁻³ and |z| ≤ 4 per row; the seeds are fixed, so the statistics are 
   seeded probe again gives 2.0.2's bits for every call whose arguments are no NaN on all three targets, and no
   signaling NaN from any of the five primitives; `scripts/gates.sh` exited 0 on every step in 361 s, the four test
   runs line for line identical, the ELF test log 2.0.2's but for the 21 new rows' counts.
+
+## 13. 2.1.0: cyrius 6.7.24, the stdlib's own functions (2026-12-24)
+
+- **What replaced what.** ganita 1.5.1's `ganita_f64_{exp,expm1,ln,log1p,pow}_cr` for `src/mathx*.cyr`;
+  `lib/float_text.cyr`'s `fmt_float_serde_a` for `src/fmtf.cyr`; `f64_max`, `f64_min`, `f64_clamp`, `f64_is_nan`,
+  `f64_from_u64`, `f64_to_u64_sat` and `u64_add_sat` for the helpers of §0.3 with those meanings; `memcpy` for
+  `_jvn_copy_words`.
+- **Math check.** The H lines for those operations now call the stdlib's functions, so the S lines that showed the old
+  stdlib beside them are gone: 912 lines, every H and L line agrees. §0.1's rows for `max` / `min` no longer hold
+  (cured in cyrius 6.7.21); its rows for `f64_to`, `f64_from` and `0.0 - x` still do.
+- **Correctly rounded functions**, a seeded probe (scratch, not committed) of 12,000,192 calls of 2.0.3's code and
+  ganita's: raw bit patterns, exponents within 9 and within 60 of 1, every pair of 12 special values. x86_64 ELF and PE:
+  the same bits in every call. aarch64 (qemu): the same but for 17 calls whose two results are different NaNs.
+- **The f64 printer**, 600,000 doubles (random bits, short decimals, uniform values) through both: 0 texts differ. Time
+  per f64, 2.0.3's then the stdlib's: random bits 23.1 → 10.8 µs, uniform values 4.9 → 2.3 µs, short decimals
+  2.3 → 1.2 µs.
+- **The golden corpus.** Every value is 2.0.3's: only notes changed, and `growth.tsv` has 8 more rows (what a skipped
+  JSON field may hold). `tests/parity.tcyr`: 79,039 ok and 36 accepted (ADR 005 rows 11, 14 and 16: 1, 27 and 5;
+  ADR 007's reader limits: 3), where 2.0.3 had 78,923 and 144.
+- **Probe 7** makes 1,212 documents: 824 written byte-identical; read, 1,004 back bit for bit, 189 refused as serde_json
+  refuses, 19 refused by a reader limit; 0 differ, the same line on x86_64 ELF, aarch64 and PE.
+- **Probe 8** (f64 hygiene) has 9 diagnostics, not 8: since cyrius 6.7.20 `if (x)` on an f64 warns. The exponent
+  literal is still a compile error, now named as one (`exponent notation is not supported in literals`). Its trap 11
+  said that a builtin's result compared directly is always an integer compare. It is one only when the builtin's last
+  argument is untyped; with a typed f64 it is an IEEE compare, at 6.7.18 too. The probe now shows the untyped case.
+- **Static data:** `docs/architecture/001-the-static-data-advisory-and-kimiya.md`.

@@ -6,11 +6,8 @@
 # rows (tests/golden/metabolism.tsv) check every function on its grid besides.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/lp.cyr"
@@ -36,7 +33,7 @@ fn near(x: f64, want: f64, tol: f64): i64 {
 
 # The Ok f64 of Result (t, v), or NaN on Err.
 fn okf(t, v): f64 {
-    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    if (is_ok(t) == 0) { return F64_NAN; }
     var x: f64 = v;
     return x;
 }
@@ -743,7 +740,7 @@ fn test_fba_rejects_inverted_or_nan_bounds() {
     var ones = vec6(4, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0);
     var t1, e1 = fba(&net, ones, vec6(4, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
     assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "lower 5 above upper 1");
-    var t2, e2 = fba(&net, ones, vec6(4, _jvn_km_nan(), 0.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
+    var t2, e2 = fba(&net, ones, vec6(4, F64_NAN, 0.0, 0.0, 0.0, 0.0, 0.0), ones, &res);
     assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "a NaN lower bound");
     return 0;
 }
@@ -892,7 +889,7 @@ fn test_fva_invalid_fraction() {
     var out: f64[8];
     var t1, e1 = fva(&net, c, lb, ub, 1.5, &out);
     assert(is_err_result(t1) == 1 && e1 == JVN_ERR_COMPUTATION_ERROR, "1.5");
-    var t2, e2 = fva(&net, c, lb, ub, _jvn_km_nan(), &out);
+    var t2, e2 = fva(&net, c, lb, ub, F64_NAN, &out);
     assert(is_err_result(t2) == 1 && e2 == JVN_ERR_COMPUTATION_ERROR, "NaN");
     return 0;
 }

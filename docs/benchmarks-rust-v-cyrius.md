@@ -5,7 +5,7 @@ benchmark (27, `rust-old/benches/benchmarks.rs`) gets its Cyrius twin with the s
 
 - **Rust:** criterion on the frozen crate, commit `73b00c5` (1.1.0's code), the latest of three runs, 2026-11-19T21:53Z
   (`rust-old/bench-history.csv`, `rust-old/benchmarks.md`).
-- **Cyrius:** `cyrius bench` (`tests/jivanu.bcyr`) on cyrius 6.7.18, x86_64 ELF. Each operation runs in a batch of 10⁶
+- **Cyrius:** `cyrius bench` (`tests/jivanu.bcyr`) on cyrius 6.7.18, x86_64 ELF (2.1.0's section: 6.7.24). Each operation runs in a batch of 10⁶
   inside a plain loop whose result is added into a kept sum, so every Cyrius number includes the loop and a call that
   criterion's inlined, black-boxed loop doesn't have (the `noop` row, 3 ns).
 - **Machine:** AMD Ryzen 7 5800H, Linux 7.3, both columns.
@@ -25,8 +25,76 @@ All 27 of Rust's benchmarks have their twins. Cyrius / Rust: median **5.7×**, g
   of every Cyrius number). The validators are branch-free so they inline (M2 part 1a).
 - **Sequence work** (genetics, 2.3–4.6×): byte loops on a generated base-index table (M4).
 
-Candidates (the [roadmap](development/roadmap.md)): a shared correctly rounded module with faster kernels and hisab's
-system integrators in 2.0.x; a sparse, revised simplex for genome-scale FBA in 2.4.0.
+Candidates (the [roadmap](development/roadmap.md)): hisab's system integrators, when there are some; a sparse, revised
+simplex for genome-scale FBA in 2.5.0.
+
+## 2.1.0 (2026-12-24): cyrius 6.7.24
+
+2.0.3 built by cyrius 6.7.18 against 2.1.0 built by 6.7.24, the same `tests/jivanu.bcyr`. Every row is faster, by 9 to
+39 %, median 29 %. Most of it is the compiler's: a call saves only the registers it uses, and a loop's compare is one
+instruction and a jump, so an empty loop around a call went from 5.0 to 2.7 ns.
+
+The correctly rounded functions are ganita's now, and they are not where the gain is from. Alone, on 1,024 arguments in
+(0, 8], best of 12,000 passes, ns a call:
+
+| Function | 2.0.3's copy, cyrius 6.7.18 | the same copy, 6.7.24 | ganita's, 6.7.24 |
+|---|---|---|---|
+| `exp` | 73 | 33 | 57 |
+| `expm1` | 87 | 40 | 65 |
+| `ln` | 101 | 48 | 69 |
+| `ln_1p` | 152 | 74 | 100 |
+| `x^2.5` | 219 | 125 | 136 |
+
+The kernels are the same. ganita's public functions add a call and a look at every result for a signaling NaN, 11 to
+26 ns here, so the rows that call them gain less than a copy of jivanu's own would have given. A shared module is worth
+that, and the place to win it back is ganita.
+
+The method:
+- The host was shared with other projects' gates (load 30–50), so the batches are short, 1/1000 of the usual, and each
+  figure is the best of 960: 16 runs of each build, alternating, in both orders, on one core.
+- The load also makes both columns slower than the record's below, which ran on a quieter machine. Only the change is
+  to be read, not a ratio to Rust.
+
+| Benchmark | 2.0.3 | 2.1.0 | Change |
+|---|---|---|---|
+| growth/monod_kinetics | 31 ns | 21 ns | −32 % |
+| growth/exponential_growth | 91 ns | 73 ns | −20 % |
+| growth/competition_step (RK4) | 490 ns | 368 ns | −25 % |
+| growth/competition_step (Euler) | 131 ns | 89 ns | −32 % |
+| growth/n_strain_step_5 (RK4) | 2.00 µs | 1.47 µs | −26 % |
+| growth/n_strain_step_5 (Euler) | 526 ns | 477 ns | −9 % |
+| growth/gillespie_birth_death_100 | 12.3 µs | 8.47 µs | −31 % |
+| metabolism/michaelis_menten | 31 ns | 21 ns | −32 % |
+| metabolism/hill_equation | 266 ns | 174 ns | −35 % |
+| metabolism/net_production | 117 ns | 90 ns | −23 % |
+| metabolism/fba_core_17rxn | 115 µs | 91 µs | −21 % |
+| metabolism/fva_core_17rxn | 4.85 ms | 3.26 ms | −33 % |
+| genetics/gc_content_32bp | 146 ns | 94 ns | −36 % |
+| genetics/translate_codon_to_aa | 17 ns | 12 ns | −29 % |
+| genetics/reverse_complement_32bp | 291 ns | 210 ns | −28 % |
+| genetics/translate_orf_324bp | 1.81 µs | 1.18 µs | −35 % |
+| epidemiology/sir_step (RK4) | 503 ns | 381 ns | −24 % |
+| epidemiology/sir_step (Euler) | 90 ns | 57 ns | −37 % |
+| epidemiology/sirs_step (RK4) | 600 ns | 490 ns | −18 % |
+| epidemiology/sirs_step (Euler) | 111 ns | 77 ns | −31 % |
+| epidemiology/sir_trajectory_1000 (RK4) | 381 µs | 297 µs | −22 % |
+| epidemiology/sir_trajectory_1000 (Euler) | 68.8 µs | 45.4 µs | −34 % |
+| pharmacokinetics/iv_bolus | 105 ns | 81 ns | −23 % |
+| pharmacokinetics/oral_concentration | 236 ns | 168 ns | −29 % |
+| pharmacokinetics/oral_tmax | 131 ns | 92 ns | −30 % |
+| resistance/fic_index | 37 ns | 24 ns | −35 % |
+| resistance/kill_curve | 106 ns | 84 ns | −21 % |
+| stochastic/gillespie_ssa_100 | 19.8 µs | 14.4 µs | −27 % |
+| stochastic/tau_leaping_1e6_pop | 8.7 µs | 6.52 µs | −25 % |
+| bridge/biofilm_kill_curve | 39 ns | 26 ns | −33 % |
+| bridge/iv_time_kill_100 | 40.7 µs | 29.3 µs | −28 % |
+| bridge/multi_dose_concentration_30 | 585 ns | 425 ns | −27 % |
+| rng/poisson_lambda_100 (port) | 449 ns | 331 ns | −26 % |
+| epidemiology/seir_step (RK4, port) | 650 ns | 485 ns | −25 % |
+| epidemiology/seir_step (Euler, port) | 116 ns | 72 ns | −38 % |
+| epidemiology/seir_trajectory_1000 (Euler, port) | 93.2 µs | 56.4 µs | −39 % |
+| metabolism/from_reactions_600 (port) | 1.17 ms | 819 µs | −30 % |
+| resistance/checkerboard_8x8 (port) | 918 ns | 616 ns | −33 % |
 
 ## 2.0.1 (2026-12-03): the audit's bit-identical speed-ups
 

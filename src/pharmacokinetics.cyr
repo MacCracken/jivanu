@@ -2,7 +2,7 @@
 # models, Tmax and Cmax, AUC, the two-compartment model (port of rust-old/src/pharmacokinetics.rs; M5 part 2).
 #
 # Each function is pharmacokinetics.rs's in its operation order, one operation per typed local in Rust's grouping,
-# exp, exp_m1, ln and ln_1p correctly rounded (src/mathx.cyr; class C), `min` / `max` with Rust's NaN rule, validating
+# exp, exp_m1, ln and ln_1p correctly rounded (ganita's; class C), `min` / `max` with Rust's NaN rule, validating
 # in Rust's order (error.rs's validators: JVN_ERR_COMPUTATION_ERROR). The guarded forms keep Rust's switches: the oral
 # Bateman shape takes exp_m1 below x = |k_a − k_e|·t = 1 and the limit t at k_a = k_e; Tmax takes ln_1p below
 # |ratio| = 0.5 and the limit 1/k at k_a = k_e. The two-compartment step comes in Rust's default Euler and, as
@@ -46,7 +46,7 @@ fn jvn_iv_bolus_concentration(dose: f64, v_d: f64, k_e: f64, t: f64): Result {
     var c0: f64 = dose / v_d;
     var nk: f64 = -k_e;
     var x: f64 = nk * t;
-    var decay: f64 = _jvn_km_cr_exp(x);
+    var decay: f64 = ganita_f64_exp_cr(x);
     var c: f64 = c0 * decay;
     return Ok(c);
 }
@@ -63,7 +63,7 @@ fn jvn_oral_concentration(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k
     e = _jvn_validate_positive(v_d) | _jvn_validate_positive(k_a) | _jvn_validate_positive(k_e);
     e = e | _jvn_validate_non_negative(t);
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var k_min: f64 = _jvn_min(k_a, k_e);
+    var k_min: f64 = f64_min(k_a, k_e);
     var d: f64 = k_a - k_e;
     var gap: f64 = f64_abs(d);
     var x: f64 = gap * t;
@@ -71,11 +71,11 @@ fn jvn_oral_concentration(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k
     if (gap != 0.0) {
         var nx: f64 = -x;
         if (x < 1.0) {
-            var em: f64 = _jvn_km_cr_expm1(nx);
+            var em: f64 = ganita_f64_expm1_cr(nx);
             var nem: f64 = -em;
             shape = nem / gap;
         } else {
-            var ex: f64 = _jvn_km_cr_exp(nx);
+            var ex: f64 = ganita_f64_exp_cr(nx);
             var one_minus: f64 = 1.0 - ex;
             shape = one_minus / gap;
         }
@@ -85,7 +85,7 @@ fn jvn_oral_concentration(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k
     var lead: f64 = fdk / v_d;
     var nkm: f64 = -k_min;
     var y: f64 = nkm * t;
-    var decay: f64 = _jvn_km_cr_exp(y);
+    var decay: f64 = ganita_f64_exp_cr(y);
     var a: f64 = lead * decay;
     var c: f64 = a * shape;
     return Ok(c);
@@ -106,12 +106,12 @@ fn jvn_oral_tmax(k_a: f64, k_e: f64): Result {
     var ratio: f64 = diff / k_e;
     var ar: f64 = f64_abs(ratio);
     if (ar < 0.5) {
-        var lp: f64 = _jvn_pmn_cr_log1p(ratio);
+        var lp: f64 = ganita_f64_log1p_cr(ratio);
         var t1: f64 = lp / diff;
         return Ok(t1);
     }
     var q: f64 = k_a / k_e;
-    var l: f64 = _jvn_km_cr_ln(q);
+    var l: f64 = ganita_f64_ln_cr(q);
     var t2: f64 = l / diff;
     return Ok(t2);
 }
@@ -120,10 +120,8 @@ fn jvn_oral_tmax(k_a: f64, k_e: f64): Result {
 # either. Mirrors `pharmacokinetics::oral_cmax`.
 #must_use
 fn jvn_oral_cmax(dose: f64, bioavailability: f64, v_d: f64, k_a: f64, k_e: f64): Result {
-    var t, tmax = jvn_oral_tmax(k_a, k_e);
-    if (is_ok(t) == 0) { return Err(tmax); }
-    var tm: f64 = tmax;
-    return jvn_oral_concentration(dose, bioavailability, v_d, k_a, k_e, tm);
+    var tmax: f64 = jvn_oral_tmax(k_a, k_e)?;
+    return jvn_oral_concentration(dose, bioavailability, v_d, k_a, k_e, tmax);
 }
 
 # The area under the concentration–time curve by the trapezoidal rule over the paired `n_t` times and `n_c`
@@ -236,8 +234,8 @@ fn jvn_two_compartment_step(state: *JvnTwoCompartmentState, params: *JvnTwoCompa
     var sp: f64 = dap * dt;
     var c1: f64 = ac + sc;
     var p1: f64 = ap + sp;
-    out.central = _jvn_max(c1, 0.0);
-    out.peripheral = _jvn_max(p1, 0.0);
+    out.central = f64_max(c1, 0.0);
+    out.peripheral = f64_max(p1, 0.0);
     return Ok(0);
 }
 
@@ -256,10 +254,9 @@ fn jvn_two_compartment_step_rk4(state: *JvnTwoCompartmentState, params: *JvnTwoC
     ctx[2] = params.k_21;
     y[0] = state.central;
     y[1] = state.peripheral;
-    var t, v = _jvn_rk4(&_jvn_pk_rhs_two_compartment, &ctx, 0.0, &y, 2, dt, 1, &work);
-    if (is_ok(t) == 0) { return Err(v); }
-    out.central = _jvn_max(y[0], 0.0);
-    out.peripheral = _jvn_max(y[1], 0.0);
+    _jvn_rk4(&_jvn_pk_rhs_two_compartment, &ctx, 0.0, &y, 2, dt, 1, &work)?;
+    out.central = f64_max(y[0], 0.0);
+    out.peripheral = f64_max(y[1], 0.0);
     return Ok(0);
 }
 

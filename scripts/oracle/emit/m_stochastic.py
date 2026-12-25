@@ -18,7 +18,7 @@ model_rng.py, ln correctly rounded from MPFR):
   PTRS_THRESHOLD, λ subnormal, huge and +∞ (a draw of 0 or u64::MAX), firings × change saturating, the last leap
   shortened to t_end; and seeded networks of 1–4 species and 1–5 reactions.
 - StochasticReaction's and StochasticState's JSON (ADR 007): every distinct reaction and some states written, and
-  documents read around them (a species at 2^63, which bayan cannot hold, is an ADR 007 reader-limit row).
+  documents read around them (a species at 2^63 among them).
 - M6 part 2 (ADR 006's SSA row): `stochastic::gillespie_ssa [final histogram]` and `growth::gillespie_birth_death
   [final histogram]` (class C): the final population of species 0 over 2,000 runs at seeds seed0 … seed0 + 1,999, in
   unit bins from 0 and one past the last. In: the network as above (or growth's `i:n0 f:b f:d`), then `f:t_end

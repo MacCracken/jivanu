@@ -1,4 +1,10 @@
-# Addendum to `ganita/docs/development/issues/2026-11-09-correctly-rounded-exp-sin-cos-hypot.md`
+# Addendum to `ganita/docs/development/issues/archived/2026-11-09-correctly-rounded-exp-sin-cos-hypot.md`
+
+**Status: closed in jivanu 2.1.0 (2026-12-24, cyrius 6.7.24).** ganita 1.3.0 added the correctly rounded tier this asks
+for (`ganita_f64_exp_cr`, `_expm1_cr`, `_ln_cr`, `_log1p_cr`, `_log10_cr`, `_pow_cr` and the rest), and 1.5.1, the
+ganita cyrius 6.7.24 bundles, gives a quiet NaN for a signaling one in `pow_cr`, which jivanu's own copy did. jivanu
+calls them and its copies (`src/mathx.cyr`, `src/mathx_data.cyr`, `scripts/vendor_mathx.py`) are gone. All 10,643
+class-C rows of the golden `math` module, and every other golden value, replay with the same bits.
 
 **Another consumer, and two more functions: jivanu (2026-12-02, cyrius 6.7.18, ganita 1.2.15).** jivanu's spec calls
 `exp` (14 sites), `ln` (15), `exp_m1` (1), `ln_1p` (1), `powf` (1) and, through kimiya, `log10`. Its golden values are

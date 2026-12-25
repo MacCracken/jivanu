@@ -18,9 +18,9 @@
 #must_use
 fn jvn_mutation_rate(mutations, bases, generations): Result {
     if (bases == 0 || generations == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var m: f64 = _jvn_u64_to_f64(mutations);
-    var b: f64 = _jvn_u64_to_f64(bases);
-    var g: f64 = _jvn_u64_to_f64(generations);
+    var m: f64 = f64_from_u64(mutations);
+    var b: f64 = f64_from_u64(bases);
+    var g: f64 = f64_from_u64(generations);
     var den: f64 = b * g;
     var rate: f64 = m / den;
     return Ok(rate);
@@ -91,8 +91,8 @@ fn jvn_gc_content(dna, n): Result {
         gc = gc + (k & 1);
         i = i + 1;
     }
-    var num: f64 = _jvn_u64_to_f64(gc);
-    var den: f64 = _jvn_u64_to_f64(n);
+    var num: f64 = f64_from_u64(gc);
+    var den: f64 = f64_from_u64(n);
     var frac: f64 = num / den;
     return Ok(frac);
 }
@@ -202,7 +202,7 @@ fn jvn_protein_molecular_weight(seq, n): Result {
     }
     if (count == 0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     if (count > 1) {
-        var bonds: f64 = _jvn_u64_to_f64(count - 1);
+        var bonds: f64 = f64_from_u64(count - 1);
         var water: f64 = bonds * 18.015;
         total = total - water;
     }
@@ -226,8 +226,7 @@ fn jvn_translate_codon_to_aa(codon, n): Result {
 # Err(JVN_ERR_COMPUTATION_ERROR) as translate_codon_to_aa. Mirrors `genetics::translate_codon`.
 #must_use
 fn jvn_translate_codon(codon, n): Result {
-    var t, aa = jvn_translate_codon_to_aa(codon, n);
-    if (is_ok(t) == 0) { return Err(aa); }
+    var aa = jvn_translate_codon_to_aa(codon, n)?;
     return Ok(_JVN_AMINO_ACID_ONE_LETTER[aa]);
 }
 

@@ -11,11 +11,10 @@ Writers, out `s:<the document>`:
   fixed part read from error.rs's `#[error("…: {0}")]` (ADR 005 row 11: the port carries no payload).
 Readers, in `s:<the document's bytes>`, out the value's tokens or `E:Deserialize` (serde_json refused it):
 `serde_json::from_slice<f64>`, `<u64>`, `<i64>`, `<bool>`, `<String>`, `<Vec<f64>>`, `<Vec<u64>>`, `<JivanuError>` —
-every written document read back, then hand-written documents at each rule's edges. Where bayan's filed limits make
-the port read a document otherwise (an integer outside i64 refuses the document; an integer `-0` reads as +0), the
-row keeps serde_json's decision and its note names the port's tokens: `[ADR 007 reader limit: the port reads …]`; and
-where the port's own error variants (ADR 005 row 11) read where serde_json refuses them, `[ADR 005 row 11: the port
-reads …]`."""
+every written document read back, then hand-written documents at each rule's edges. Where the port reads a document
+otherwise, the row keeps serde_json's decision and its note names the port's tokens: `[ADR 005 row 11: the port reads
+…]` where the port's own error variants read and serde_json refuses them, and `[ADR 007 reader limit: the port reads
+…]` for a limit of bayan's (in a field that serde_json skips; no shape here has one, so no row of this file does)."""
 import math
 import re
 

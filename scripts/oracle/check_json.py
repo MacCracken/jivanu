@@ -11,9 +11,9 @@ Independent of model_json.py (the emitter's model): nothing here calls `repr`, `
 - Reading: a hand-written RFC 8259 parser over the bytes (strict grammar, escapes and surrogate pairs decoded, a raw
   control byte refused, a lone surrogate or invalid UTF-8 marked on the string), numbers kept exact and rounded to
   binary64 here (nearest, ties to even, with subnormals and overflow), then serde's derive rules by type.
-- The port's view from the same parse: bayan's ADR 007 limits (an integer literal outside i64 anywhere, or a key
-  repeated in any object, refuses the document; an integer `-0` is +0) and ADR 005 row 11 (a JivanuError reader also takes the port's own three variant
-  names). A golden row's note names the port's tokens, and which ADR, exactly where that view differs.
+- The port's view from the same parse: bayan's ADR 007 limits (a string that is not UTF-8 or has a lone surrogate
+  escape refuses the document, read or not) and ADR 005 row 11 (a JivanuError reader also takes the port's own three
+  variant names). A golden row's note names the port's tokens, and which ADR, exactly where that view differs.
 - Nested types (M3, metabolism's Reaction and MetabolicNetwork): read by their Rust type text (`Vec<(String, f64)>`),
   parsed here, with a struct's fields from the caller's reading of the source; the port reads a `Vec<Vec<f64>>` only
   when its rows have one length (ADR 005 row 14: one row-major buffer; row 16 for resistance's CheckerboardResult,
@@ -183,8 +183,7 @@ class Parser:
     def __init__(self, data):
         self.d = data
         self.i = 0
-        self.ints = []            # every integer literal, read or not (bayan's view)
-        self.repeated = False     # a key repeated in some object (bayan refuses the document)
+        self.bad_text = False     # a string, read or not, that is no UTF-8 (bayan refuses the document)
 
     def ws(self):
         while self.i < len(self.d) and self.d[self.i] in WS:
@@ -244,8 +243,6 @@ class Parser:
             self.ws()
             self.eat(b":")
             self.ws()
-            if any(m[0].raw == k.raw for m in members):
-                self.repeated = True
             members.append((k, self.value(depth + 1)))
             self.ws()
             c = self.peek()
@@ -323,17 +320,17 @@ class Parser:
                 valid = 0
                 continue
             out += utf8(u)
-        return Str(bytes(out), valid and utf8_valid(bytes(out)))
+        valid = valid and utf8_valid(bytes(out))
+        if not valid:
+            self.bad_text = True
+        return Str(bytes(out), valid)
 
     def number(self):
         m = re.match(rb"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", self.d[self.i:])
         if not m:
             raise Bad("number")
         self.i += m.end()
-        n = Num(m.group(0).decode("ascii"))
-        if n.is_int:
-            self.ints.append(n)
-        return n
+        return Num(m.group(0).decode("ascii"))
 
 
 def utf8(u):
@@ -387,20 +384,19 @@ def ftok(b):
     return f"f:{b & M64:016x}"
 
 
-def rd_f64(v, port):
+def rd_f64(v):
     if not isinstance(v, Num):
         raise Bad("not a number")
-    neg = v.negative and not (port and v.is_int and v.exact == 0)
-    b = to_binary64(abs(v.exact), neg)
+    b = to_binary64(abs(v.exact), v.negative)
     if (b & 0x7FFFFFFFFFFFFFFF) == 0x7FF0000000000000:
         raise Bad("out of range")
     return [ftok(b)]
 
 
-def rd_int(v, lo, hi, port):
+def rd_int(v, lo, hi):
     if not isinstance(v, Num) or not v.is_int:
         raise Bad("not an integer")
-    if v.exact == 0 and v.negative and not port:
+    if v.exact == 0 and v.negative:
         raise Bad("-0 is a float to serde_json")
     n = int(v.exact) * (-1 if v.negative else 1)
     if not lo <= n <= hi:
@@ -408,13 +404,13 @@ def rd_int(v, lo, hi, port):
     return n
 
 
-def rd(ty, v, port, own=False):
+def rd(ty, v, own=False):
     if ty == "f64":
-        return rd_f64(v, port)
+        return rd_f64(v)
     if ty == "u64":
-        return [f"i:{rd_int(v, 0, M64, port)}"]
+        return [f"i:{rd_int(v, 0, M64)}"]
     if ty == "i64":
-        return [f"i:{rd_int(v, -(1 << 63), (1 << 63) - 1, port)}"]
+        return [f"i:{rd_int(v, -(1 << 63), (1 << 63) - 1)}"]
     if ty == "bool":
         if v is not True and v is not False:
             raise Bad("not a bool")
@@ -428,7 +424,7 @@ def rd(ty, v, port, own=False):
             raise Bad("not a sequence")
         out = [f"v:{len(v)}"]
         for x in v:
-            out += rd(ty[4:-1], x, port, own)
+            out += rd(ty[4:-1], x, own)
         return out
     if ty == "JivanuError":
         if not isinstance(v, Obj) or len(v.members) != 1:
@@ -446,10 +442,9 @@ def read(ty, doc, port, own=False):
     try:
         p = Parser(doc)
         v = p.document()
-        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
-                                       for n in p.ints)):
+        if port and p.bad_text:
             return ["E:Deserialize"]
-        return rd(ty, v, port, own)
+        return rd(ty, v, own)
     except Bad:
         return ["E:Deserialize"]
 
@@ -481,7 +476,7 @@ def rd_type(ty, structs, v, port, enums=None):
     if ty == "usize":                          # a 64-bit target's usize, as serde reads it (M6: stochastic's species)
         ty = "u64"
     if ty in ("f64", "u64", "i64", "bool", "String"):
-        return rd(ty, v, port)
+        return rd(ty, v)
     if enums and ty in enums:
         if isinstance(v, Obj):
             if len(v.members) != 1 or v.members[0][1] is not None:
@@ -536,8 +531,7 @@ def read_type(ty, structs, doc, port, enums=None):
     try:
         p = Parser(doc)
         v = p.document()
-        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
-                                       for n in p.ints)):
+        if port and p.bad_text:
             return ["E:Deserialize"]
         return rd_type(ty, structs, v, port, enums)
     except Bad:
@@ -672,8 +666,7 @@ def read_struct(fields, doc, port):
     try:
         p = Parser(doc)
         v = p.document()
-        if port and (p.repeated or any(not -(1 << 63) <= int(n.exact) * (-1 if n.negative else 1) < (1 << 63)
-                                       for n in p.ints)):
+        if port and p.bad_text:
             return ["E:Deserialize"]
         if isinstance(v, Obj):
             got = {}
@@ -704,7 +697,7 @@ def read_struct(fields, doc, port):
                     raise Bad("unknown variant")
                 out.append(f"e:{enum}.{x.raw.decode('utf-8')}")
             else:
-                out += rd(kind, x, port)
+                out += rd(kind, x)
         return out
     except Bad:
         return ["E:Deserialize"]

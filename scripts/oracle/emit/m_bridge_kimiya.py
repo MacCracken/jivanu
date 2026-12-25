@@ -4,7 +4,7 @@ rust-old's text, on kimiya 1.2.0 as rust-old/spec/kimiya-1.2.0 writes it.
 A module of its own, beside bridge.tsv, because its harness links kimiya (tests/parity_kimiya.tcyr), so the main
 harness stays [lib] and this one links only what the four bridges call. (Until jivanu 2.0.3 a program holding kimiya's
 bundle and jivanu's [lib] in full also carried two copies of the correctly rounded tables and passed the compiler's
-128 KiB static-data advisory, port-parity.md §4a; kimiya 2.0.2's const literals are one stored copy.)
+128 KiB static-data advisory: docs/architecture/001-the-static-data-advisory-and-kimiya.md.)
 Rows (model written here, kimiya's three functions as 1.2.0 writes them — its expressions asserted,
 GAS_CONSTANT read from element.rs —, exp and log10 correctly rounded from MPFR; what the bridges call in jivanu is its
 module's model, imported; every kimiya error is Rust's ComputationError):

@@ -281,7 +281,7 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
         r = 0;
         while (r < m) {
             var ad: f64 = f64_abs(d[r]);
-            acc = _jvn_max(acc, ad);
+            acc = f64_max(acc, ad);
             r = r + 1;
         }
         var scale: f64 = 1.0 + acc;
@@ -337,7 +337,7 @@ fn _jvn_lp_solve(al, am: *f64, d: *f64, cost: *f64, m, n, x: *f64): i64 {
     r = 0;
     while (r < m) {
         var bb = basis[r];
-        if (bb < n) { x[bb] = _jvn_max(t[r * w + w - 1], 0.0); }
+        if (bb < n) { x[bb] = f64_max(t[r * w + w - 1], 0.0); }
         r = r + 1;
     }
     return _JVN_LP_OPTIMAL;
@@ -363,7 +363,7 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
     while (j < n) {
         var lo: f64 = lower[j];
         var hi: f64 = upper[j];
-        if (_jvn_is_nan(lo) == 1 || _jvn_is_nan(hi) == 1 || lo == pinf || hi == ninf) {
+        if (f64_is_nan(lo) == 1 || f64_is_nan(hi) == 1 || lo == pinf || hi == ninf) {
             return Err(JVN_ERR_COMPUTATION_ERROR);
         }
         if (lo > hi) { return Err(JVN_ERR_COMPUTATION_ERROR); }
@@ -483,7 +483,7 @@ fn _jvn_lp_maximize_a(a, rows: *f64, n_rows, row_len, rhs: *f64, n_rhs, lower: *
         var sx: f64 = sign[j] * x[col[j]];
         var value: f64 = offset[j] + sx;
         if (neg[j] >= 0) { value = value - x[neg[j]]; }
-        out[j] = _jvn_clamp(value, lower[j], upper[j]);
+        out[j] = f64_clamp(value, lower[j], upper[j]);
         j = j + 1;
     }
     return Ok(_JVN_LP_OPTIMAL);

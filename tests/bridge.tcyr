@@ -5,11 +5,8 @@
 # caller's buffer and its size checks, the Option as a flag and out[0], a stage that is no variant).
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -47,7 +44,7 @@ fn near(x: f64, want: f64, tol: f64): i64 {
 
 # The Ok f64 of Result (t, v), or NaN on Err.
 fn okf(t, v): f64 {
-    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    if (is_ok(t) == 0) { return F64_NAN; }
     var x: f64 = v;
     return x;
 }
@@ -298,7 +295,7 @@ fn test_biofilm_kill_curve_dispersal_equals_planktonic() {
 fn test_pae_above_mic() {
     test_group("bridge: the PAE above the MIC");
     var t, v = jvn_post_antibiotic_effect(10.0, 2.0, 1.0);
-    var want: f64 = _jvn_km_cr_ln(5.0);
+    var want: f64 = ganita_f64_ln_cr(5.0);
     assert_eq(ok_near(t, v, want, 0.0000000001), 1, "ln 5");
     return 0;
 }
@@ -392,9 +389,9 @@ fn test_iv_time_kill_matches_analytic_integral() {
     var dt: f64 = 5.0 / 500.0;
     var t, n = jvn_iv_time_kill(1000.0, 50.0, 0.1, 5.0, 0.5, dt, 500, buf, 501);
     var s: f64 = pt(buf, 500).survival;
-    var ln_s: f64 = _jvn_km_cr_ln(s);
+    var ln_s: f64 = ganita_f64_ln_cr(s);
     var c0: f64 = 1000.0 / 50.0;
-    var decay: f64 = _jvn_km_cr_exp(-0.5);
+    var decay: f64 = ganita_f64_exp_cr(-0.5);
     var one_minus: f64 = 1.0 - decay;
     var mk: f64 = 5.0 * 0.1;
     var ratio: f64 = c0 / mk;
@@ -427,7 +424,7 @@ fn test_multi_dose_matches_superposition() {
             if (t >= td) {
                 var since: f64 = t - td;
                 var x: f64 = -0.2 * since;
-                var e: f64 = _jvn_km_cr_exp(x);
+                var e: f64 = ganita_f64_exp_cr(x);
                 var term: f64 = 10.0 * e;
                 want = want + term;
             }
@@ -491,7 +488,7 @@ fn test_port_contracts() {
     assert(is_err_result(t7) == 1 && v7 == JVN_ERR_COMPUTATION_ERROR, "a negative k_e: Err");
     var g: f64 = jvn_biofilm_stage_growth_modifier(JVN_BIOFILM_STAGE_COUNT);
     var m: f64 = jvn_biofilm_mic_multiplier(0 - 1);
-    assert(_jvn_is_nan(g) == 1 && _jvn_is_nan(m) == 1, "a stage that is no variant: NaN");
+    assert(f64_is_nan(g) == 1 && f64_is_nan(m) == 1, "a stage that is no variant: NaN");
     var t8, v8 = jvn_biofilm_kill_curve(5.0, 1.0, 1.0, 9);
     assert(is_err_result(t8) == 1 && v8 == JVN_ERR_COMPUTATION_ERROR, "and the kill curve refuses its NaN MIC");
     var t9, v9 = jvn_multi_dose_concentration(500.0, 50.0, 0.1, 8.0, 0 - 1, 36.0);

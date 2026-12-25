@@ -5,8 +5,8 @@
 # in the [lib.kimiya] bundle only (P7, M7 part 2).
 #
 # Each function is bridge.rs's in its operation order, one operation per typed local in Rust's grouping, exp and ln
-# correctly rounded (src/mathx.cyr; class C), `max` with Rust's NaN rule, validating in Rust's order (error.rs's
-# validators: JVN_ERR_COMPUTATION_ERROR) and calling the ported functions bridge.rs calls — so their errors are theirs.
+# correctly rounded (ganita's; class C), `max` with Rust's NaN rule, validating in Rust's order (error.rs's validators:
+# JVN_ERR_COMPUTATION_ERROR) and calling the ported functions bridge.rs calls — so their errors are theirs.
 # The two time-kill curves share bridge.rs's integrator, the trapezoidal rule on the log-survival rate (P10), its
 # concentration a function pointer plus a context (ADR 005 row 3); their points fill the caller's buffer (row 4), and
 # regrowth_time's `Option<f64>` is a presence flag in Ok with the value in out[0] (row 5). tests/golden/bridge.tsv
@@ -64,14 +64,12 @@ fn _jvn_tk_run(dt: f64, steps, mic: f64, kill_rate: f64, conc, ctx, out: *JvnTim
     var c: f64 = 0.0;
     var k = 0;
     while (k <= steps) {
-        var kf: f64 = _jvn_u64_to_f64(k);
+        var kf: f64 = f64_from_u64(k);
         var t: f64 = dt * kf;
         var e = callptr(conc, ctx, t, &c);
         if (e != JVN_ERR_NONE) { return Err(e); }
-        var tk, vk = jvn_kill_curve(c, mic, kill_rate);
-        if (is_ok(tk) == 0) { return Err(vk); }
-        var rate: f64 = vk;
-        var log_rate: f64 = _jvn_km_cr_ln(rate);
+        var rate: f64 = jvn_kill_curve(c, mic, kill_rate)?;
+        var log_rate: f64 = ganita_f64_ln_cr(rate);
         if (k > 0) {
             var half: f64 = 0.5 * dt;
             var both: f64 = prev + log_rate;
@@ -79,7 +77,7 @@ fn _jvn_tk_run(dt: f64, steps, mic: f64, kill_rate: f64, conc, ctx, out: *JvnTim
             log_s = log_s + step;
         }
         prev = log_rate;
-        var s: f64 = _jvn_km_cr_exp(log_s);
+        var s: f64 = ganita_f64_exp_cr(log_s);
         var p: *JvnTimeKillPoint = out + k;
         p.time = t;
         p.concentration = c;
@@ -130,8 +128,7 @@ fn jvn_oral_time_kill(params: *JvnOralTimeKillParams, dt: f64, steps, out: *JvnT
     e = e | _jvn_validate_positive(params.k_e) | _jvn_validate_positive(params.mic);
     e = e | _jvn_validate_positive(params.kill_rate) | _jvn_validate_positive(dt);
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var t, n = _jvn_trajectory_capacity(steps);
-    if (is_ok(t) == 0) { return Err(n); }
+    var n = _jvn_trajectory_capacity(steps)?;
     var f: f64 = params.bioavailability;
     if (f > 1.0) { return Err(JVN_ERR_COMPUTATION_ERROR); }
     if (cap < n) { return Err(JVN_ERR_BUFFER_TOO_SMALL); }   # signed: a negative cap is short (audit E1)
@@ -149,7 +146,7 @@ fn _jvn_above_mic(dose: f64, v_d: f64, k_e: f64, mic: f64, out: *f64): Result {
     var c0: f64 = dose / v_d;
     if (c0 <= mic) { return Ok(0); }
     var q: f64 = c0 / mic;
-    var l: f64 = _jvn_km_cr_ln(q);
+    var l: f64 = ganita_f64_ln_cr(q);
     var t: f64 = l / k_e;
     out[0] = t;
     return Ok(1);
@@ -161,8 +158,7 @@ fn _jvn_above_mic(dose: f64, v_d: f64, k_e: f64, mic: f64, out: *f64): Result {
 fn jvn_time_above_mic(dose: f64, v_d: f64, k_e: f64, mic: f64): Result {
     var x: f64[1];
     x[0] = 0.0;
-    var t, v = _jvn_above_mic(dose, v_d, k_e, mic, &x);
-    if (is_ok(t) == 0) { return Err(v); }
+    _jvn_above_mic(dose, v_d, k_e, mic, &x)?;
     var r: f64 = x[0];
     return Ok(r);
 }
@@ -185,9 +181,7 @@ fn jvn_cmax_mic_ratio(dose: f64, v_d: f64, mic: f64): Result {
 fn jvn_auc_mic_ratio(dose: f64, v_d: f64, k_e: f64, mic: f64): Result {
     var e = _jvn_validate_positive(mic);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    var t, v = jvn_auc_iv_bolus(dose, v_d, k_e);
-    if (is_ok(t) == 0) { return Err(v); }
-    var auc: f64 = v;
+    var auc: f64 = jvn_auc_iv_bolus(dose, v_d, k_e)?;
     var r: f64 = auc / mic;
     return Ok(r);
 }
@@ -228,12 +222,12 @@ fn jvn_multi_dose_concentration(dose: f64, v_d: f64, k_e: f64, tau: f64, n_doses
     var total: f64 = 0.0;
     var k = 0;
     while (_jvn_u64_lt(k, n_doses) == 1) {
-        var kf: f64 = _jvn_u64_to_f64(k);
+        var kf: f64 = f64_from_u64(k);
         var t_dose: f64 = tau * kf;
         if (t < t_dose) { break; }
         var since: f64 = t - t_dose;
         var x: f64 = nk * since;
-        var decay: f64 = _jvn_km_cr_exp(x);
+        var decay: f64 = ganita_f64_exp_cr(x);
         var term: f64 = c0 * decay;
         total = total + term;
         k = k + 1;
@@ -252,7 +246,7 @@ fn jvn_steady_state_trough(dose: f64, v_d: f64, k_e: f64, tau: f64): Result {
     var c0: f64 = dose / v_d;
     var nk: f64 = -k_e;
     var x: f64 = nk * tau;
-    var decay: f64 = _jvn_km_cr_exp(x);
+    var decay: f64 = ganita_f64_exp_cr(x);
     var num: f64 = c0 * decay;
     var den: f64 = 1.0 - decay;
     var c: f64 = num / den;
@@ -272,9 +266,7 @@ fn jvn_biofilm_limited_growth(mu_max: f64, k_s: f64, substrate_bulk: f64, biofil
     e = e | _jvn_validate_non_negative(substrate_bulk) | _jvn_validate_positive(biofilm_thickness);
     e = e | _jvn_validate_positive(diffusivity);
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var t, v = jvn_diffusion_through_matrix(substrate_bulk, biofilm_thickness, diffusivity);
-    if (is_ok(t) == 0) { return Err(v); }
-    var flux: f64 = v;
+    var flux: f64 = jvn_diffusion_through_matrix(substrate_bulk, biofilm_thickness, diffusivity)?;
     return jvn_monod_kinetics(flux, mu_max, k_s);
 }
 
@@ -284,7 +276,7 @@ fn jvn_biofilm_limited_growth(mu_max: f64, k_s: f64, substrate_bulk: f64, biofil
 #must_use
 #pure
 fn jvn_biofilm_stage_growth_modifier(stage): f64 {
-    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return _jvn_km_nan(); }
+    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return F64_NAN; }
     var m: f64 = _JVN_BIOFILM_STAGE_GROWTH_MODIFIER[stage];
     return m;
 }
@@ -294,7 +286,7 @@ fn jvn_biofilm_stage_growth_modifier(stage): f64 {
 #must_use
 #pure
 fn jvn_biofilm_mic_multiplier(stage): f64 {
-    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return _jvn_km_nan(); }
+    if (stage < 0 || stage >= JVN_BIOFILM_STAGE_COUNT) { return F64_NAN; }
     var m: f64 = _JVN_BIOFILM_MIC_MULTIPLIER[stage];
     return m;
 }
@@ -322,7 +314,7 @@ fn jvn_post_antibiotic_effect(cmax: f64, mic: f64, pae_constant: f64): Result {
     var zero: f64 = 0.0;
     if (cmax <= mic) { return Ok(zero); }
     var q: f64 = cmax / mic;
-    var l: f64 = _jvn_km_cr_ln(q);
+    var l: f64 = ganita_f64_ln_cr(q);
     var pae: f64 = pae_constant * l;
     return Ok(pae);
 }
@@ -339,9 +331,7 @@ fn jvn_time_kill_ode_step(population: f64, capacity: f64, growth_rate: f64, conc
     e = e | _jvn_validate_non_negative(e_max) | _jvn_validate_positive(ec50) | _jvn_validate_positive(hill_n);
     e = e | _jvn_validate_positive(dt);
     if (e != JVN_ERR_NONE) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var t, v = jvn_emax_model(concentration, e_max, ec50, hill_n);
-    if (is_ok(t) == 0) { return Err(v); }
-    var kill_effect: f64 = v;
+    var kill_effect: f64 = jvn_emax_model(concentration, e_max, ec50, hill_n)?;
     var rn: f64 = growth_rate * population;
     var frac: f64 = population / capacity;
     var room: f64 = 1.0 - frac;
@@ -350,7 +340,7 @@ fn jvn_time_kill_ode_step(population: f64, capacity: f64, growth_rate: f64, conc
     var dn: f64 = growth - killing;
     var step: f64 = dn * dt;
     var n1: f64 = population + step;
-    var n: f64 = _jvn_max(n1, 0.0);
+    var n: f64 = f64_max(n1, 0.0);
     return Ok(n);
 }
 

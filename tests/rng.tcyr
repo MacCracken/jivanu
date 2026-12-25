@@ -5,11 +5,8 @@
 # counts and tolerances. The stdlib's assert has no float tolerance, so each bound is an explicit comparison.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -92,7 +89,7 @@ fn test_ln_factorial_matches_direct_sum() {
         var i = 2;
         while (i <= k) {
             var fi: f64 = f64_from(i);
-            var li: f64 = _jvn_km_cr_ln(fi);
+            var li: f64 = ganita_f64_ln_cr(fi);
             direct = direct + li;
             i = i + 1;
         }
@@ -115,7 +112,7 @@ fn moments(lambda: f64, n, out: *f64) {
     var sum: f64 = 0.0;
     var i = 0;
     while (i < n) {
-        var d: f64 = _jvn_u64_to_f64(_jvn_lcg_poisson(&r, lambda));
+        var d: f64 = f64_from_u64(_jvn_lcg_poisson(&r, lambda));
         store64(draws + i * 8, d);
         sum = sum + d;
         i = i + 1;

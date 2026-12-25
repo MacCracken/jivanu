@@ -3,6 +3,12 @@
 **File in:** cyrius (`docs/development/issues/`) · **Cyrius version:** 6.7.18 · **Discovered:** 2026-12-02, M0 step 4
 of the jivanu port · **Severity:** Low (each port writes its own helpers; a wrong one is silent).
 
+**2026-12-24, cyrius 6.7.24:** half of it is there. `f64_from_u64`, `f64_to_u64_sat` and `u64_add_sat` (`lib/math.cyr`,
+6.7.21) give Rust's answers on every case of the math check, and jivanu 2.1.0 calls them in place of its own. Still
+missing: a public unsigned compare, a saturating subtraction and multiplication on u64, and an unsigned decimal
+formatter. jivanu keeps `_jvn_u64_lt`, `_jvn_u64_sat_sub`, `_jvn_u64_sat_mul` (`src/u64.cyr`) and `_jvn_jw_u64`
+(`src/json.cyr`) until a cyrius release has them.
+
 ## Summary
 
 Rust's `u64` is common in numeric libraries (populations, counts, RNG states). On Cyrius's i64 words, `*` and `+` wrap

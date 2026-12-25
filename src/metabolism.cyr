@@ -2,7 +2,7 @@
 #
 # The kinetics are metabolism.rs's expressions in its operation order, one operation per typed local in Rust's
 # grouping: Michaelis–Menten, the three inhibitions and the Lineweaver–Burk coordinates on + − × ÷ (class B), Hill and
-# Emax on the correctly rounded pow (src/mathx.cyr; class C), each validating its arguments in Rust's order (error.rs's
+# Emax on the correctly rounded pow (ganita's; class C), each validating its arguments in Rust's order (error.rs's
 # validators: JVN_ERR_COMPUTATION_ERROR). Rust's tuple results fill the caller's `out` (P12).
 # tests/golden/metabolism.tsv holds every one against the accurate value (ADR 004).
 #
@@ -159,7 +159,7 @@ fn jvn_noncompetitive_inhibition(substrate: f64, v_max: f64, k_m: f64, inhibitor
 fn _jvn_hill_fraction(s: f64, k: f64, n: f64): f64 {
     if (s <= 0.0) { return 0.0; }
     var ratio: f64 = k / s;
-    var p: f64 = _jvn_km_cr_pow(ratio, n);
+    var p: f64 = ganita_f64_pow_cr(ratio, n);
     var den: f64 = 1.0 + p;
     var frac: f64 = 1.0 / den;
     return frac;
@@ -867,16 +867,15 @@ fn _jvn_fba_check(net: *JvnMetabolicNetwork, n_obj, n_lower, n_upper): i64 {
 fn _jvn_fba_core(al, net: *JvnMetabolicNetwork, zeros: *f64, objective: *f64, lower: *f64, upper: *f64, fluxes: *f64,
     out_obj: *f64): Result {
     var n = net.n_reactions;
-    var t, v = _jvn_lp_maximize_a(al, net.s_matrix, net.s_rows, net.s_cols, zeros, net.n_metabolites, lower, n, upper,
-        n, objective, n, objective, 0, 0.0, 0, fluxes);
-    if (is_ok(t) == 0) { return Err(v); }
+    var v = _jvn_lp_maximize_a(al, net.s_matrix, net.s_rows, net.s_cols, zeros, net.n_metabolites, lower, n, upper, n,
+        objective, n, objective, 0, 0.0, 0, fluxes)?;
     if (v == _JVN_LP_UNBOUNDED) { return Err(JVN_ERR_SIMULATION_FAILED); }
     var feasible = 1;
     if (v == _JVN_LP_INFEASIBLE) {
         feasible = 0;
         var j = 0;
         while (j < n) {
-            fluxes[j] = _jvn_clamp(0.0, lower[j], upper[j]);
+            fluxes[j] = f64_clamp(0.0, lower[j], upper[j]);
             j = j + 1;
         }
     }
@@ -903,8 +902,7 @@ fn jvn_flux_balance_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64, n_
     var zp = _jvn_lp_zeroed(a, net.n_metabolites);
     if (zp == 0) { return Err(JVN_ERR_OUT_OF_MEMORY); }
     var obj: f64[1];
-    var t, feasible = _jvn_fba_core(a, net, _jvn_f64p(zp), objective, lower, upper, fluxes, &obj);
-    if (is_ok(t) == 0) { return Err(feasible); }
+    var feasible = _jvn_fba_core(a, net, _jvn_f64p(zp), objective, lower, upper, fluxes, &obj)?;
     out.fluxes = fluxes;
     out.n_fluxes = n;
     out.objective_value = obj[0];
@@ -953,8 +951,7 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     var unit: *f64 = _jvn_f64p(wp + (m + n) * 8);
     var sol: *f64 = _jvn_f64p(wp + (m + 2 * n) * 8);
     var zw: f64[1];
-    var tf, feasible = _jvn_fba_core(region, net, zeros, objective, lower, upper, fba_fl, &zw);
-    if (is_ok(tf) == 0) { return Err(feasible); }
+    var feasible = _jvn_fba_core(region, net, zeros, objective, lower, upper, fba_fl, &zw)?;
     if (feasible == 0) { return Err(JVN_ERR_SIMULATION_FAILED); }
     var z: f64 = zw[0];
     var az: f64 = f64_abs(z);
@@ -970,23 +967,21 @@ fn jvn_flux_variability_analysis_a(a, net: *JvnMetabolicNetwork, objective: *f64
     while (j < n) {
         unit[j] = 1.0;
         reset_via(region);
-        var th, vh = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
-            unit, n, objective, n, threshold, 1, sol);
-        if (is_ok(th) == 0) { return Err(vh); }
+        var vh = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
+            unit, n, objective, n, threshold, 1, sol)?;
         var max_v: f64 = fba_fl[j];
         if (vh == _JVN_LP_OPTIMAL) { max_v = sol[j]; }
         if (vh == _JVN_LP_UNBOUNDED) { max_v = pinf; }
         unit[j] = -1.0;
         reset_via(region);
-        var tl, vl = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
-            unit, n, objective, n, threshold, 1, sol);
-        if (is_ok(tl) == 0) { return Err(vl); }
+        var vl = _jvn_lp_maximize_a(region, net.s_matrix, net.s_rows, net.s_cols, zeros, m, lower, n, upper, n,
+            unit, n, objective, n, threshold, 1, sol)?;
         var min_v: f64 = fba_fl[j];
         if (vl == _JVN_LP_OPTIMAL) { min_v = sol[j]; }
         if (vl == _JVN_LP_UNBOUNDED) { min_v = ninf; }
         unit[j] = 0.0;
-        out[2 * j] = _jvn_min(min_v, max_v);
-        out[2 * j + 1] = _jvn_max(max_v, min_v);
+        out[2 * j] = f64_min(min_v, max_v);
+        out[2 * j + 1] = f64_max(max_v, min_v);
         j = j + 1;
     }
     return Ok(n);

@@ -12,11 +12,8 @@
 # TimeKillPoint and OralTimeKillParams. Each type's codec joins with its milestone.
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/rng.cyr"
@@ -86,8 +83,35 @@ fn fz_all_finite(w: *f64, n): i64 {
     return 1;
 }
 
+# 1 when the u64 x can have been read from the `len` bytes at `data`, else 0: its decimal digits must stand in them with
+# no minus sign ahead, so a reader that took -1 for 2^64 - 1, or for 0, fails here.
+#must_use
+fn fz_u64_written(x, data, len): i64 {
+    var i = 0;
+    var before = 0;
+    while (i < len) {
+        var c = load8(data + i);
+        if (c < 48 || c > 57) {
+            before = c;
+            i = i + 1;
+            continue;
+        }
+        var v = 0;
+        var digits = 0;
+        while (i < len) {
+            c = load8(data + i);
+            if (c < 48 || c > 57) { break; }
+            v = v * 10 + (c - 48);
+            digits = digits + 1;
+            i = i + 1;
+        }
+        if (v == x && before != 45 && digits <= 20) { return 1; }
+    }
+    return 0;
+}
+
 # The JSON readers on one input: any outcome is fine, but an accepted struct or array holds only finite f64s, an
-# accepted u64 is non-negative (bayan's i64 limit), an accepted string or variant name is valid UTF-8.
+# accepted u64 is one the input writes (fz_u64_written), an accepted string or variant name is valid UTF-8.
 fn fuzz_json(data, len) {
     reset_via(_fz_arena);
     var v = _jvn_jr_parse(_fz_arena, data, len);
@@ -107,7 +131,7 @@ fn fuzz_json(data, len) {
         if (_jvn_jr_u64_array(v, &u, n) == 1) {
             var k = 0;
             while (k < n) {
-                if (u[k] < 0) { _fz_bad = _fz_bad + 1; }
+                if (fz_u64_written(u[k], data, len) == 0) { _fz_bad = _fz_bad + 1; }
                 k = k + 1;
             }
         }
@@ -119,7 +143,7 @@ fn fuzz_json(data, len) {
         if (_jvn_utf8_valid(sp, sn) == 0) { _fz_bad = _fz_bad + 1; }
     }
     var x = 0;
-    if (_jvn_jr_u64(v, &x) == 1 && x < 0) { _fz_bad = _fz_bad + 1; }
+    if (_jvn_jr_u64(v, &x) == 1 && fz_u64_written(x, data, len) == 0) { _fz_bad = _fz_bad + 1; }
     if (_jvn_jr_bool(v, &x) == 1 && x != 0 && x != 1) { _fz_bad = _fz_bad + 1; }
     var key = 0;
     if (_jvn_jr_unit(v, &key) == 1) {
@@ -178,8 +202,8 @@ fn fuzz_growth_phase(data, len) {
 }
 
 # growth's struct and CompetitionOutcome codecs on one input: an accepted TwoStrainState or CompetitionParams holds only
-# finite values, an accepted GillespieEvent a finite time and a population below 2^63 (bayan's i64 limit), an accepted
-# outcome a variant; each accepted value written and read back is bit-identical.
+# finite values, an accepted GillespieEvent a finite time and a population the input writes, an accepted outcome a
+# variant; each accepted value written and read back is bit-identical.
 fn fuzz_growth_structs(data, len) {
     reset_via(_fz_arena);
     var s: JvnTwoStrainState;
@@ -209,7 +233,8 @@ fn fuzz_growth_structs(data, len) {
     var t3, v3 = jvn_gillespie_event_from_json_a(_fz_arena, data, len, &e);
     if (is_ok(t3) == 1) {
         _fz_structs = _fz_structs + 1;
-        if (fz_all_finite(&e, 1) == 0 || e.population < 0) { _fz_bad = _fz_bad + 1; }
+        if (fz_all_finite(&e, 1) == 0) { _fz_bad = _fz_bad + 1; }
+        if (fz_u64_written(e.population, data, len) == 0) { _fz_bad = _fz_bad + 1; }
         var sb3 = str_builder_new_a(_fz_arena);
         var tw3, vw3 = jvn_gillespie_event_to_json_a(_fz_arena, sb3, &e);
         var tr3, vr3 = jvn_gillespie_event_from_json_a(_fz_arena, load64(sb3), load64(sb3 + 8), &e2);
@@ -571,9 +596,9 @@ fn fuzz_resistance(data, len) {
     return 0;
 }
 
-# stochastic on one input: an accepted StochasticReaction has a UTF-8 id and changes whose species is below 2^63 (ADR
-# 007), an accepted StochasticState a finite time and populations below 2^63; each, written then read back, is the
-# same value, bit for bit.
+# stochastic on one input: an accepted StochasticReaction has a UTF-8 id and changes whose species the input writes, an
+# accepted StochasticState a finite time and populations the input writes; each, written then read back, is the same
+# value, bit for bit.
 fn fuzz_stochastic(data, len) {
     reset_via(_fz_arena);
     var r: JvnStochasticReaction;
@@ -585,7 +610,7 @@ fn fuzz_stochastic(data, len) {
         var k = 0;
         while (k < r.n_changes) {
             var c: *JvnStateChange = r.state_change + k;
-            if (c.species < 0) { _fz_bad = _fz_bad + 1; }
+            if (fz_u64_written(c.species, data, len) == 0) { _fz_bad = _fz_bad + 1; }
             k = k + 1;
         }
         var sb = str_builder_new_a(_fz_arena);
@@ -606,7 +631,7 @@ fn fuzz_stochastic(data, len) {
         if (_jvn_is_finite(tm) == 0) { _fz_bad = _fz_bad + 1; }
         var j = 0;
         while (j < st.n_populations) {
-            if (load64(st.populations + j * 8) < 0) { _fz_bad = _fz_bad + 1; }
+            if (fz_u64_written(load64(st.populations + j * 8), data, len) == 0) { _fz_bad = _fz_bad + 1; }
             j = j + 1;
         }
         var sb2 = str_builder_new_a(_fz_arena);
@@ -685,7 +710,7 @@ fn main() {
     var cap = 2048;
     var buf = alloc(cap + 1);
     _fz_arena = arena_allocator_growable(65536);
-    var nseeds = 52;
+    var nseeds = 54;
     var seeds = alloc(8 * nseeds);
     store64(seeds, "{\"s\":0.99,\"i\":0.01,\"r\":0.0}");
     store64(seeds + 8, "[0.99,0.01,0.0]");
@@ -739,6 +764,8 @@ fn main() {
     store64(seeds + 392, "{\"time\":0.5,\"populations\":[100,0,9223372036854775807]}");
     store64(seeds + 400, "{\"time\":1.0,\"concentration\":5.0,\"survival\":0.8}");
     store64(seeds + 408, "[500.0,0.8,50.0,1.0,0.1,5.0,1e0]");
+    store64(seeds + 416, "[2.5,-1]");
+    store64(seeds + 424, "{\"time\":0.5,\"populations\":[-1,18446744073709551615]}");
     var i = 0;
     while (i < 50000) {
         var n = 0;

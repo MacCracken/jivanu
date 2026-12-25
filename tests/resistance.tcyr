@@ -6,11 +6,8 @@
 # ragged-grid reader).
 
 include "src/constants.cyr"
-include "src/mathx_data.cyr"
-include "src/mathx.cyr"
 include "src/f64.cyr"
 include "src/u64.cyr"
-include "src/fmtf.cyr"
 include "src/json.cyr"
 include "src/error.cyr"
 include "src/resistance_data.cyr"
@@ -35,7 +32,7 @@ fn near(x: f64, want: f64, tol: f64): i64 {
 
 # The Ok f64 of Result (t, v), or NaN on Err.
 fn okf(t, v): f64 {
-    if (is_ok(t) == 0) { return _jvn_km_nan(); }
+    if (is_ok(t) == 0) { return F64_NAN; }
     var x: f64 = v;
     return x;
 }

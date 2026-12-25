@@ -16,8 +16,10 @@ runs:
         CYRIUS_VERSION="$(sed -n 's/^cyrius = "\(.*\)"$/\1/p' cyrius.cyml)"
         [ -n "$CYRIUS_VERSION" ] || { echo "::error::no cyrius = \"X.Y.Z\" pin in cyrius.cyml"; exit 1; }
         echo "Installing Cyrius $CYRIUS_VERSION"
-        curl -sSf https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh | \
-          CYRIUS_VERSION="$CYRIUS_VERSION" sh
+        # Downloaded whole before it runs: a cut connection then fails the step instead of running half a script.
+        curl -sSf --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" \
+          https://raw.githubusercontent.com/MacCracken/cyrius/main/scripts/install.sh
+        CYRIUS_VERSION="$CYRIUS_VERSION" sh "$RUNNER_TEMP/install.sh"
         out="$("$HOME/.cyrius/bin/cyrius" --version)"
         got="${out%%$'\n'*}"
         echo "Installed: $got"

@@ -36,7 +36,8 @@ accepted as written:
   Poisson pmfs, literature values) with fixed bounds, recorded in ADR 006.
 - **P5 Correctly rounded primitives** vendored (exp, expm1, ln, pow; log1p from pramana's crmath_ext), unless upstream
   hosts a shared set at the pin; Rust's NaN semantics for min/max/clamp. As built: ADR 006's amendment (kimiya 2.0.1
-  directly, `_jvn_km_cr_*`, `_jvn_pmn_cr_log1p`).
+  directly, `_jvn_km_cr_*`, `_jvn_pmn_cr_log1p`). Since 2.1.0 upstream hosts it: ganita's correctly rounded functions
+  and the stdlib's min/max/clamp (ADR 006's 2.1.0 amendment).
 - **P6 Both integrators in every bundle**: Rust names stay forward Euler, `jvn_*_rk4` twins give the `hisab` build;
   hisab 1.4.0's RK4 is transcribed (from kimiya's transcription), with no hisab dependency.
 - **P7 Profiles**: `[lib]` and the additive `[lib.kimiya]` on an optional kimiya 2.0.1.

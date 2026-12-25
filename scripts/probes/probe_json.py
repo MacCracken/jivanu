@@ -17,9 +17,10 @@ and 20 seeded ones. Each line is `type <TAB> case <TAB> W <TAB> expect <TAB> lea
 - `expect` is serde_json's decision on reading `json` as the type, and the port's: `same` (it reads back to the
   leaves), `refuse` (serde_json refuses it: a non-finite f64 written as `null`, a missing or repeated field, a wrong
   JSON type, a trailing comma, an unknown variant, a tuple of the wrong length), or `limit` (serde_json reads it, the
-  port refuses it: a u64 at or past 2⁶³, ADR 007's reader limit).
-The mutations (W = 0) apply serde's derive rules: the sequence form, reordered fields, an unknown field, whitespace,
-and the map form of a unit variant (`{"Lag":null}`) read as the value; the rest refuse.
+  port refuses it: a lone surrogate escape in a field the type doesn't have, one of ADR 007's reader limits).
+The mutations (W = 0) apply serde's derive rules: the sequence form, reordered fields, an unknown field (repeated, or
+holding a number past the largest double), whitespace, and the map form of a unit variant (`{"Lag":null}`) read as the
+value; the rest refuse.
 """
 import math
 import pathlib
@@ -226,8 +227,6 @@ def expect(v):
     ls = flat(v)
     if any(x[0] == "f" and not math.isfinite(x[1]) for x in ls):
         return "refuse"                         # written as null, refused on read (by both)
-    if any(x[0] == "u" and x[1] >= 1 << 63 for x in ls):
-        return "limit"                          # serde_json reads it; bayan refuses an integer past i64
     return "same"
 
 
@@ -238,6 +237,9 @@ def mutations(v):
     out = [("sequence form", "[" + ",".join(to_json(x) for _, x in fields) + "]", "same"),
            ("reordered", "{" + ",".join(reversed(body)) + "}", "same"),
            ("unknown field", "{" + ",".join(body + ['"zz_unknown":{"a":[1,null,"x",{"b":false}]}']) + "}", "same"),
+           ("repeated unknown field", "{" + ",".join(body + ['"zz":1', '"zz":2']) + "}", "same"),
+           ("1e400 in an unknown field", "{" + ",".join(body + ['"zz":1e400']) + "}", "same"),
+           ("lone surrogate in an unknown field", "{" + ",".join(body + ['"zz":"\\ud800"']) + "}", "limit"),
            ("whitespace", " \n" + to_json(v, " \n\t") + "\r\n ", "same"),
            ("missing field", "{" + ",".join(body[:-1]) + "}", "refuse"),
            ("repeated field", "{" + ",".join(body + body[:1]) + "}", "refuse"),

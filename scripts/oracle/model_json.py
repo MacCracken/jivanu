@@ -18,11 +18,12 @@ refused); a bool `true` / `false`; a String valid UTF-8 (a lone surrogate escape
 element reads; a JivanuError an object of exactly one key, one of the four variant names, whose value is a String.
 Invalid UTF-8 inside a string survives the decode (surrogateescape) and refuses only where a string is read.
 
-The port's view (bayan 1.11.1's tree under the same rules, ADR 007's reader limits): an integer literal outside i64
-anywhere refuses the document, as does a key repeated in any object (serde refuses a repeated known field too, but
-skips a repeated unknown one), and an integer `-0` reads as +0. A JivanuError reader also takes the port's own three
-variants (ADR 005 row 11), which serde_json refuses. `read(…, port=True)` gives the port's outcome; a row where it
-differs from serde_json's is an accepted divergence whose note names the port's tokens.
+The port's view (bayan 1.11.7's tree under the same rules, ADR 007's reader limits): a string that is not UTF-8, or has
+a lone surrogate escape, refuses the document wherever it stands, where serde_json refuses it only in a field it reads.
+(Nesting past 512 levels is the third limit; no document here nests so deep, and tests/growth.tcyr holds it.) A
+JivanuError reader also takes the port's own three variants (ADR 005 row 11), which serde_json refuses. `read(…,
+port=True)` gives the port's outcome; a row where it differs from serde_json's is an accepted divergence whose note
+names the port's tokens.
 """
 import json
 import math
@@ -119,20 +120,26 @@ def _parse(doc, port):
         raise ValueError(f"{name} is no JSON number")
 
     def parse_int(t):
-        n = int(t)
-        if port:
-            if not -(1 << 63) <= n < (1 << 63):
-                raise ValueError("bayan: integer outside i64")
-            return n
-        return NegZero(0) if t == "-0" else n
-
-    def obj(pairs):
-        if port and len({k for k, _ in pairs}) != len(pairs):
-            raise ValueError("bayan: a repeated key")
-        return Obj(pairs)
+        return NegZero(0) if t == "-0" else int(t)
 
     text = doc.decode("utf-8", "surrogateescape")
-    return json.loads(text, parse_constant=bad_constant, parse_int=parse_int, object_pairs_hook=obj)
+    v = json.loads(text, parse_constant=bad_constant, parse_int=parse_int, object_pairs_hook=Obj)
+    if port and not all(utf8_ok(t) for t in _strings(v)):
+        raise ValueError("bayan: a string that is not UTF-8")
+    return v
+
+
+def _strings(v):
+    """Every string of a parsed document, keys included."""
+    if isinstance(v, str):
+        yield v
+    elif isinstance(v, list):
+        for x in v:
+            yield from _strings(x)
+    elif isinstance(v, Obj):
+        for k, x in v.pairs:
+            yield k
+            yield from _strings(x)
 
 
 def utf8_ok(t):

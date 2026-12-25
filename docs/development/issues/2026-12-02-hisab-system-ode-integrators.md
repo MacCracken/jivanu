@@ -3,6 +3,10 @@
 **File in:** hisab (`docs/development/issues/`) · **hisab version:** 3.5.0 · **Discovered:** first by kimiya's port
 (kimiya ADR 0003, 2026-11-08: its "hisab feature request"), again by jivanu's (2026-12-02) · **Severity:** Low–Medium.
 
+**2026-12-24, hisab 3.6.0:** still open. 3.6.0 added `num_rk4_steps(f, ctx, t0, y0, t_end, n)`, which integrates over
+many steps with a compensated sum, but over one scalar, and its header says its digits are not 1.4.0's. jivanu keeps its
+own system RK4 (`src/numerics.cyr`) until a hisab release integrates a vector state in 1.4.0's operation order.
+
 ## Summary
 
 hisab 1.4.0 (Rust) had `num::rk4` and `num::rk4_trajectory` over a system `f(t, &[f64], &mut [f64])`, with a

@@ -15,14 +15,14 @@ program: no `include` is needed.
 ```toml
 [deps.jivanu]
 git = "https://github.com/MacCracken/jivanu.git"
-tag = "2.0.3"
+tag = "2.1.0"
 modules = ["dist/jivanu.cyr"]
 ```
 
 | Profile | Bundle | Holds | Rust 1.1.0 | You also declare |
 |---|---|---|---|---|
 | `[lib]` | `dist/jivanu.cyr` | every module, both integrators | the default features, and `hisab` | — |
-| `[lib.kimiya]` | `dist/jivanu-kimiya.cyr` | `[lib]` and the four kimiya bridges | `kimiya`, `full` | `[deps.kimiya]`, tag `2.0.1` (`modules = ["dist/kimiya.cyr"]`) |
+| `[lib.kimiya]` | `dist/jivanu-kimiya.cyr` | `[lib]` and the four kimiya bridges | `kimiya`, `full` | `[deps.kimiya]`, tag `2.1.0` (`modules = ["dist/kimiya.cyr"]`) |
 
 ```cyrius
 fn main(): i64 {
@@ -37,10 +37,11 @@ fn main(): i64 {
 
 [`docs/examples/basic.cyr`](../examples/basic.cyr) is Rust's `examples/basic.rs` in Cyrius, and prints its output.
 
-A program on `[lib.kimiya]` holds kimiya's bundle beside jivanu's, and each carries a copy of the correctly rounded
-tables. Since jivanu 2.0.3, with kimiya 2.0.2, both copies are `const` string literals, which the compiler stores once
-and does not count as static data, so neither profile reaches its `warning: large static data` advisory (128 KiB).
-With jivanu 2.0.0–2.0.2 or kimiya 2.0.1, a `[lib.kimiya]` program printed it: advice on layout, not a defect.
+jivanu's correctly rounded functions are ganita's, which the stdlib brings. Their tables are static data, held once in a
+program: 65,023 bytes in all for one on `[lib]` alone, 97,095 with kimiya
+([`docs/architecture/001`](../architecture/001-the-static-data-advisory-and-kimiya.md)). Neither reaches the compiler's
+`warning: large static data` advisory (128 KiB), but a program that adds its own large arrays may: it is advice on
+layout, not a defect, and `CYRIUS_DCE=1` drops the tables the program never reads.
 
 ## Names (P8, ADR 004)
 
@@ -152,8 +153,9 @@ refused, the sequence form accepted). Three readings differ: a ragged matrix (a 
 `CheckerboardResult`'s grid), which serde reads but every Rust computation refuses, is refused by the reader
 (`JVN_ERR_DESERIALIZE`); `JivanuError`'s document carries the variant with its fixed message
 (`{"SimulationFailed":"simulation failed"}`), and its reader drops Rust's payload and also reads the three new
-variants. The readers' limits are ADR 007's: an integer at or past 2⁶³ refuses the document, so does a key repeated
-anywhere in it (serde skips a repeated unknown field), and an integer `-0` reads as 0 (serde_json reads −0.0).
+variants. ADR 007 has the three limits the readers keep, each in a field no type has, which serde_json skips unread: text
+that is not UTF-8, a lone surrogate escape and nesting past 512 levels refuse the document. 2.0.x had more of them (see
+[From 2.0.x to 2.1.0](#from-20x-to-210)).
 
 ## Accuracy (ADRs 004, 006)
 
@@ -165,7 +167,7 @@ evaluated accurately — holds the correctly rounded values, and the port matche
 The algorithms are 1.1.0's, transcribed (P10), including three that ADR 006's references found lose accuracy:
 `logistic_growth` and `baranyi_roberts` when n₀ > K, `steady_state_trough` for small k_e·τ (∞ below k_e·τ = 2⁻⁵³), and
 `arrhenius_growth_modifier` when −Ea/(R·T) leaves binary64's range (0 at T = T_ref for Ea = 10⁷ J/mol). Their fixes
-change values, so they are 2.1.x candidates (`docs/development/roadmap.md`).
+change values, so they wait for a minor release of their own (`docs/development/roadmap.md`).
 
 ## Features
 
@@ -176,3 +178,24 @@ change values, so they are 2.1.x candidates (`docs/development/roadmap.md`).
 | `kimiya` | the `[lib.kimiya]` profile, with `[deps.kimiya]` (row 10); a kimiya refusal is `JVN_ERR_COMPUTATION_ERROR` |
 | `full` | `[lib.kimiya]` |
 | `logging`, `pramana` | gone: they were deprecated no-ops in 1.1.0 (row 8) |
+
+## From 2.0.x to 2.1.0
+
+The API is 2.0.3's, and so is every computed value. Re-pin the tag, use cyrius 6.7.24 and, for `[lib.kimiya]`, kimiya
+2.1.0. The bundle needs three more stdlib modules, `ganita`, `float_text` and `math`; `cyrius deps` reads them from its
+sidecar.
+
+What changes is how a `jvn_<type>_from_json` reader answers some documents. Each now follows serde_json, except the last:
+
+| Document | 2.0.3 | 2.1.0 |
+|---|---|---|
+| a `u64` field from 2⁶³ to 2⁶⁴ − 1 (a population) | refused | read |
+| an integer below −2⁶³ or from 2⁶³ up in an f64 field | refused | the nearest f64 |
+| `-0` in an f64 field | +0.0 | −0.0 |
+| `-0` in an integer field | 0 | refused |
+| in a field no type has: a repeated key, an integer outside −2⁶³ to 2⁶³ − 1 | refused | skipped |
+| in a field no type has: nesting from 129 to 512 levels | refused | skipped |
+| in a field no type has: a string or key that is not UTF-8 | skipped | refused |
+
+A refusal is `JVN_ERR_DESERIALIZE`. A document that a `jvn_<type>_to_json` or serde_json wrote reads as before, or reads
+where it was refused.

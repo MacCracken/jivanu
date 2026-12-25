@@ -68,12 +68,6 @@ jobs:
       - name: Bundles current (dist/ is what distlib writes from [lib] and [lib.kimiya])
         run: cyrius distlib --check
 
-      - name: Vendored primitives current (src/mathx*.cyr; their sha256 as last verified against kimiya's and pramana's tags)
-        run: python3 -I -B scripts/vendor_mathx.py . --check
-
-      - name: Vendored shortest-digit printer current (src/fmtf.cyr; its sha256 as last verified against impetus's tag)
-        run: python3 -I -B scripts/vendor_fmtf.py . --check
-
       - name: Surface parity (every public Rust item of a ported module has its jvn_ name)
         run: python3 -I -B scripts/surface_parity.py .
 

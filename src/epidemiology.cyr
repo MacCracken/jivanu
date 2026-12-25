@@ -2,15 +2,16 @@
 # (port of rust-old/src/epidemiology.rs; M5 part 1).
 #
 # Each function is epidemiology.rs's in its operation order, one operation per typed local in Rust's grouping, `.max`
-# with Rust's NaN rule (src/f64.cyr: a NaN compartment becomes 0), validating in Rust's order (error.rs's validators:
-# JVN_ERR_COMPUTATION_ERROR). The model steps and trajectories come in two builds (P6, ADR 005 row 2): the `jvn_`
-# names are Rust's default forward Euler, the `_rk4` twins its `hisab` build, hisab 1.4.0's RK4 (src/numerics.cyr) on
-# the same right-hand sides — one RK4 step for a `*_step`, `rk4_trajectory` to t_end = dt·steps for a trajectory, which
-# integrates unclamped and clamps each output state. An Euler trajectory re-validates every step, as Rust's calls to
-# `sir_step(...)?` do, so a compartment that overflows to inf refuses the run. A state or parameter struct is passed by
-# pointer and a step's result fills the caller's `out` (which may be the input); a trajectory goes into the caller's
-# array of `cap` states (P12, ADR 005 rows 4 and 12), after error.rs's step limit. tests/golden/epidemiology.tsv holds
-# every function, both builds, against the reference (ADR 004), and validate.py measures each integrator's order.
+# with Rust's NaN rule (the stdlib's `f64_max`: a NaN compartment becomes 0), validating in Rust's order (error.rs's
+# validators: JVN_ERR_COMPUTATION_ERROR). The model steps and trajectories come in two builds (P6, ADR 005 row 2): the
+# `jvn_` names are Rust's default forward Euler, the `_rk4` twins its `hisab` build, hisab 1.4.0's RK4
+# (src/numerics.cyr) on the same right-hand sides — one RK4 step for a `*_step`, `rk4_trajectory` to t_end = dt·steps
+# for a trajectory, which integrates unclamped and clamps each output state. An Euler trajectory re-validates every
+# step, as Rust's calls to `sir_step(...)?` do, so a compartment that overflows to inf refuses the run. A state or
+# parameter struct is passed by pointer and a step's result fills the caller's `out` (which may be the input); a
+# trajectory goes into the caller's array of `cap` states (P12, ADR 005 rows 4 and 12), after error.rs's step limit.
+# tests/golden/epidemiology.tsv holds every function, both builds, against the reference (ADR 004), and validate.py
+# measures each integrator's order.
 # epidemiology_data.cyr (generated) holds the structs' field names.
 
 # ── the closed forms ──
@@ -43,8 +44,8 @@ fn jvn_herd_immunity_threshold(r0: f64): Result {
 #must_use
 fn jvn_case_fatality_rate(deaths, cases): Result {
     if (cases == 0 || _jvn_u64_lt(cases, deaths) == 1) { return Err(JVN_ERR_COMPUTATION_ERROR); }
-    var d: f64 = _jvn_u64_to_f64(deaths);
-    var c: f64 = _jvn_u64_to_f64(cases);
+    var d: f64 = f64_from_u64(deaths);
+    var c: f64 = f64_from_u64(cases);
     var cfr: f64 = d / c;
     return Ok(cfr);
 }
@@ -70,7 +71,7 @@ fn jvn_critical_vaccination_coverage(r0: f64): Result {
     if (e != JVN_ERR_NONE) { return Err(e); }
     var inv: f64 = 1.0 / r0;
     var v: f64 = 1.0 - inv;
-    var vc: f64 = _jvn_max(v, 0.0);
+    var vc: f64 = f64_max(v, 0.0);
     return Ok(vc);
 }
 
@@ -209,9 +210,9 @@ fn jvn_sir_step(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *Jv
     var s1: f64 = s + ss;
     var i1: f64 = i + si;
     var r1: f64 = r + sr;
-    out.s = _jvn_max(s1, 0.0);
-    out.i = _jvn_max(i1, 0.0);
-    out.r = _jvn_max(r1, 0.0);
+    out.s = f64_max(s1, 0.0);
+    out.i = f64_max(i1, 0.0);
+    out.r = f64_max(r1, 0.0);
     return Ok(0);
 }
 
@@ -233,9 +234,9 @@ fn _jvn_sir_euler(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out: *
     var s1: f64 = s + ss;
     var i1: f64 = i + si;
     var r1: f64 = r + sr;
-    out.s = _jvn_max(s1, 0.0);
-    out.i = _jvn_max(i1, 0.0);
-    out.r = _jvn_max(r1, 0.0);
+    out.s = f64_max(s1, 0.0);
+    out.i = f64_max(i1, 0.0);
+    out.r = f64_max(r1, 0.0);
     return 0;
 }
 
@@ -253,11 +254,10 @@ fn jvn_sir_step_rk4(s: f64, i: f64, r: f64, beta: f64, gamma: f64, dt: f64, out:
     y[0] = s;
     y[1] = i;
     y[2] = r;
-    var t, v = _jvn_rk4(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, dt, 1, &work);
-    if (is_ok(t) == 0) { return Err(v); }
-    out.s = _jvn_max(y[0], 0.0);
-    out.i = _jvn_max(y[1], 0.0);
-    out.r = _jvn_max(y[2], 0.0);
+    _jvn_rk4(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, dt, 1, &work)?;
+    out.s = f64_max(y[0], 0.0);
+    out.i = f64_max(y[1], 0.0);
+    out.r = f64_max(y[2], 0.0);
     return Ok(0);
 }
 
@@ -307,7 +307,7 @@ fn jvn_sir_trajectory(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: f64,
 fn _jvn_epi_clamp(p: *f64, n) {
     var k = 0;
     while (k < n) {
-        p[k] = _jvn_max(p[k], 0.0);
+        p[k] = f64_max(p[k], 0.0);
         k = k + 1;
     }
     return 0;
@@ -338,11 +338,9 @@ fn jvn_sir_trajectory_rk4(s0: f64, i0: f64, r0: f64, beta: f64, gamma: f64, dt: 
     y[0] = s0;
     y[1] = i0;
     y[2] = r0;
-    var sf: f64 = _jvn_u64_to_f64(steps);
+    var sf: f64 = f64_from_u64(steps);
     var t_end: f64 = dt * sf;
-    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_f64p(out),
-        cap);
-    if (is_ok(t) == 0) { return Err(v); }
+    var v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_sir, &ctx, 0.0, &y, 3, t_end, steps, &work, _jvn_f64p(out), cap)?;
     _jvn_epi_clamp(_jvn_f64p(out), 3 * v);
     return Ok(v);
 }
@@ -391,10 +389,10 @@ fn jvn_seir_step(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirStat
     var e1: f64 = ex + a2;
     var i1: f64 = i + a3;
     var r1: f64 = r + a4;
-    out.s = _jvn_max(s1, 0.0);
-    out.e = _jvn_max(e1, 0.0);
-    out.i = _jvn_max(i1, 0.0);
-    out.r = _jvn_max(r1, 0.0);
+    out.s = f64_max(s1, 0.0);
+    out.e = f64_max(e1, 0.0);
+    out.i = f64_max(i1, 0.0);
+    out.r = f64_max(r1, 0.0);
     return Ok(0);
 }
 
@@ -427,10 +425,10 @@ fn _jvn_seir_euler(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeirSt
     var e1: f64 = ex + a2;
     var i1: f64 = i + a3;
     var r1: f64 = r + a4;
-    out.s = _jvn_max(s1, 0.0);
-    out.e = _jvn_max(e1, 0.0);
-    out.i = _jvn_max(i1, 0.0);
-    out.r = _jvn_max(r1, 0.0);
+    out.s = f64_max(s1, 0.0);
+    out.e = f64_max(e1, 0.0);
+    out.i = f64_max(i1, 0.0);
+    out.r = f64_max(r1, 0.0);
     return 0;
 }
 
@@ -442,11 +440,10 @@ fn jvn_seir_step_rk4(state: *JvnSeirState, params: *JvnSeirParams, out: *JvnSeir
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[4];
     var work: f64[24];
-    _jvn_copy_words(&y, state, 4);
-    var t, v = _jvn_rk4(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, params.dt, 1, &work);
-    if (is_ok(t) == 0) { return Err(v); }
+    memcpy(&y, state, 32);
+    _jvn_rk4(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, params.dt, 1, &work)?;
     _jvn_epi_clamp(&y, 4);
-    _jvn_copy_words(out, &y, 4);
+    memcpy(out, &y, 32);
     return Ok(0);
 }
 
@@ -458,7 +455,7 @@ fn jvn_seir_trajectory(state0: *JvnSeirState, params: *JvnSeirParams, steps, out
     if (e != JVN_ERR_NONE) { return Err(e); }
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
-    _jvn_copy_words(out, state0, 4);
+    memcpy(out, state0, 32);
     # The rates and dt checked once, the state at each step, as jvn_sir_trajectory (audit E2).
     var k = 0;
     while (k < steps) {
@@ -481,18 +478,17 @@ fn jvn_seir_trajectory_rk4(state0: *JvnSeirState, params: *JvnSeirParams, steps,
     e = _jvn_epi_traj_check(steps, cap);
     if (e != JVN_ERR_NONE) { return Err(e); }
     if (steps == 0) {
-        _jvn_copy_words(out, state0, 4);
+        memcpy(out, state0, 32);
         return Ok(1);
     }
     var y: f64[4];
     var work: f64[24];
-    _jvn_copy_words(&y, state0, 4);
-    var sf: f64 = _jvn_u64_to_f64(steps);
+    memcpy(&y, state0, 32);
+    var sf: f64 = f64_from_u64(steps);
     var dt: f64 = params.dt;
     var t_end: f64 = dt * sf;
-    var t, v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, t_end, steps, &work,
-        _jvn_f64p(out), cap);
-    if (is_ok(t) == 0) { return Err(v); }
+    var v = _jvn_rk4_trajectory_y(&_jvn_epi_rhs_seir, params, 0.0, &y, 4, t_end, steps, &work, _jvn_f64p(out),
+        cap)?;
     _jvn_epi_clamp(_jvn_f64p(out), 4 * v);
     return Ok(v);
 }
@@ -544,9 +540,9 @@ fn jvn_sirs_step(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirsStat
     var s1: f64 = s + a1;
     var i1: f64 = i + a2;
     var r1: f64 = r + a3;
-    out.s = _jvn_max(s1, 0.0);
-    out.i = _jvn_max(i1, 0.0);
-    out.r = _jvn_max(r1, 0.0);
+    out.s = f64_max(s1, 0.0);
+    out.i = f64_max(i1, 0.0);
+    out.r = f64_max(r1, 0.0);
     return Ok(0);
 }
 
@@ -558,11 +554,10 @@ fn jvn_sirs_step_rk4(state: *JvnSirsState, params: *JvnSirsParams, out: *JvnSirs
     if (e != JVN_ERR_NONE) { return Err(e); }
     var y: f64[3];
     var work: f64[18];
-    _jvn_copy_words(&y, state, 3);
-    var t, v = _jvn_rk4(&_jvn_epi_rhs_sirs, params, 0.0, &y, 3, params.dt, 1, &work);
-    if (is_ok(t) == 0) { return Err(v); }
+    memcpy(&y, state, 24);
+    _jvn_rk4(&_jvn_epi_rhs_sirs, params, 0.0, &y, 3, params.dt, 1, &work)?;
     _jvn_epi_clamp(&y, 3);
-    _jvn_copy_words(out, &y, 3);
+    memcpy(out, &y, 24);
     return Ok(0);
 }
 

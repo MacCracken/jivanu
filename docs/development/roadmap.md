@@ -3,14 +3,15 @@
 > Open work only, by release. What shipped is in the [CHANGELOG](../../CHANGELOG.md): 2.0.0, the Cyrius port of the
 > Rust crate 1.1.0 (its record is the plan of record, [`jivanu-port-plan.md`](jivanu-port-plan.md)), and 2.0.1, the
 > P(-1) audit ([`audit-2.0.1.md`](audit-2.0.1.md)), 2.0.2, whose upkeep made the reference independent of the
-> Rust source ([ADR 008](../adr/008-the-reference-without-rust-old.md)), and 2.0.3, kimiya's and pramana's 2.0.2
-> (`const` tables, quiet NaNs) for bhava's Cyrius port. Live state is in [`state.md`](state.md).
+> Rust source ([ADR 008](../adr/008-the-reference-without-rust-old.md)), 2.0.3, kimiya's and pramana's 2.0.2
+> (`const` tables, quiet NaNs) for bhava's Cyrius port, and 2.1.0, cyrius 6.7.24 with the stdlib's own functions in
+> place of jivanu's copies. Live state is in [`state.md`](state.md).
 
 ## What every release keeps
 
 - **Versions.**
-  - 2.0.x changes no API and no value: fixes, upkeep and bit-identical speed-ups.
-  - 2.y.0 adds functions. A value that changes gets an ADR 005 row and a migration note.
+  - A patch release changes no API and no value: fixes, upkeep and bit-identical speed-ups.
+  - A minor release adds functions or changes an answer. A value that changes gets an ADR 005 row and a migration note.
   - A breaking change would be 3.0; none is planned.
 - **A new function arrives the way the port's did:**
   - golden rows from the Python + MPFR model, each checked by an independent second model (ADR 004);
@@ -20,29 +21,20 @@
   - append-only enums;
   - and no Rust anywhere.
 
-## 2.0.x — upkeep (no API change, bit-identical values)
+## 2.1.x — upkeep (no API change, bit-identical values)
 
-- **CI upkeep.** `checkout` (v7.0.1) and `action-gh-release` (v3.0.4) are re-pinned to Node 24 releases (2.0.2).
-  CI has run checkout v7 since `754fad8`, every job green with no deprecation warning. 2.0.2's release is the first
-  to run action-gh-release v3, and the item goes when it has.
-- **Upstream: filed, then adopted as each ships.** As of 2026-12-03 none has shipped: every sibling's latest release
-  is the version jivanu pins, and hisab 3.5.0, the one newer, still has only a scalar `num_rk4`. The maintainer files
-  the drafts in [`issues/`](issues/):
-  - cyrius: unsigned 64-bit support, a feature named like its dependency, `_sb_grow_a`'s wrap;
-  - bayan: integers at or past 2⁶³;
-  - ganita: correctly rounded `exp`, `sin`, `cos`, `hypot`;
-  - hisab: system ODE integrators.
+- **Upstream: adopted as each ships.** 2.1.0 took up what cyrius 6.7.24 and its bundled libraries have: ganita's
+  correctly rounded functions, the shortest-digit f64 text, `min` and `max` with Rust's NaN rule, three of the u64
+  functions, and bayan's reader fixes, which lifted ADR 007's old reader limits. Two drafts in [`issues/`](issues/) are
+  open:
+  - cyrius: an unsigned 64-bit compare, a saturating subtraction and multiplication, an unsigned decimal formatter.
+    They would replace `_jvn_u64_lt`, `_jvn_u64_sat_sub`, `_jvn_u64_sat_mul` and `_jvn_jw_u64`.
+  - hisab: ODE integrators over a vector state. They would replace the transcribed RK4 wherever they give the same bits;
+    hisab 3.6.0's `num_rk4_steps` is scalar, and its digits are not 1.4.0's.
+- **Consumers.** bhava's Cyrius port consumes `[lib]` (four functions, since 2.0.2); kiran stays on the Rust 1.x. What
+  they find is fixed in 2.1.x.
 
-  Adopting each fix as it ships:
-  - A shared correctly rounded math module replaces the vendored `src/mathx*.cyr`: the same bits by definition, with
-    faster kernels as the gain (`exp` 43 ns and `ln` 54 ns today).
-  - hisab's system integrators replace the transcribed RK4 wherever they give the same bits.
-  - bayan's reader fixes lift ADR 007's reader limits: an integer at or past 2⁶³, a repeated key, an integer `-0`.
-    Documents serde reads then read, and the golden rows' reader-limit notes go.
-- **Consumers.** bhava's Cyrius port consumes `[lib]` (four functions, since 2.0.2; 2.0.3 is its repair release);
-  kiran stays on the Rust 1.x. What they find is fixed in 2.0.x.
-
-## 2.1.0 — accuracy (values change)
+## 2.2.0 — accuracy (values change)
 
 Three closed forms ADR 006's references found losing digits in the 1.x form. Each one needs:
 - an ADR 005 row;
@@ -61,7 +53,7 @@ The three forms:
 - **steady_state_trough** as (dose / V_d) / expm1(k_e·τ). The 1.x form's 1 − e^(−k_e·τ) cancels for small k_e·τ:
   365 ulp at 1.2·10⁻³, and ∞ below 2⁻⁵³ where the trough is finite.
 
-## 2.2.0 — predictive microbiology and PK/PD
+## 2.3.0 — predictive microbiology and PK/PD
 
 Established methods next to what 1.1.0 has (its growth models, AUC rule and MIC indices).
 
@@ -79,13 +71,12 @@ Established methods next to what 1.1.0 has (its growth models, AUC rule and MIC 
   - The mutant prevention concentration (MPC) bounds it from above, the MIC from below.
   - Dosing is keyed to AUC24/MPC (Drlica & Zhao 2007), beside bridge.rs's AUC/MIC and Cmax/MIC indices.
 
-## 2.3.0 — epidemiology and stochastic simulation
+## 2.4.0 — epidemiology and stochastic simulation
 
 - **The SIR final size in closed form.**
   - z = 1 + W₀(−R₀·e^(−R₀))/R₀, with Lambert's W (Kermack & McKendrick 1927).
   - It is also an exact reference for the trajectories' end state.
-  - Its W is the first primitive outside the vendored correctly rounded set, so it needs a correctly rounded or
-    bounded W.
+  - ganita has no Lambert W, so it needs a correctly rounded or bounded one.
 - **R_t from incidence** by the renewal equation (Cori et al. 2013), beside `effective_r`.
 - **Adaptive tau-leaping** (Cao, Gillespie & Petzold 2005, 2006) beside the fixed-τ `tau_leaping`.
   - Its step bounds each propensity's relative change per leap.
@@ -93,7 +84,7 @@ Established methods next to what 1.1.0 has (its growth models, AUC rule and MIC 
   - Its seeded streams are new ones (P11).
 - **The chemical Langevin equation.**
 
-## 2.4.0 — metabolism at genome scale
+## 2.5.0 — metabolism at genome scale
 
 - **A sparse, revised simplex** for genome-scale FBA and FVA (1,000+ reactions). The exact rational LP stays the
   reference.
@@ -101,14 +92,14 @@ Established methods next to what 1.1.0 has (its growth models, AUC rule and MIC 
 - **Gene–reaction rules (GPR)** and gene-essentiality screens.
 - **SBML Level 3** import and export, in its own profile.
 
-## 2.5.0 — dynamic and community metabolism
+## 2.6.0 — dynamic and community metabolism
 
 - Dynamic FBA (FBA coupled to an ODE), and diauxic growth / substrate switching.
-- Community FBA (SteadyCom), on 2.4's genome-scale solver.
+- Community FBA (SteadyCom), on 2.5's genome-scale solver.
 - Loopless FBA (Schellenberger et al. 2011): a mixed-integer problem, so a branch-and-bound over the simplex.
 - Metabolic control analysis.
 
-## 2.6.0 onward — specialized models
+## 2.7.0 onward — specialized models
 
 One minor release each, in the order consumers (sangha, joshua) ask for them:
 - spatial reaction–diffusion on a lattice (biofilms);
@@ -121,7 +112,7 @@ One minor release each, in the order consumers (sangha, joshua) ask for them:
 
 ## Sources
 
-The 2.2.0 and 2.3.0 items come from the 2.0.1 audit's external research:
+The 2.3.0 and 2.4.0 items come from the 2.0.1 audit's external research:
 - [GInaFiT guide](https://www.food.gov.uk/sites/default/files/media/document/fs241040glnafitmodelbuildguide.pdf):
   inactivation models;
 - [ComBase Predictor notes](https://combase.ars.usda.gov/Documents/ComBasePredictorUpdateDecember2025.pdf): the gamma

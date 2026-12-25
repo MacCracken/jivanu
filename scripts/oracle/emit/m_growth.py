@@ -339,11 +339,21 @@ def struct_rows(m, name, fields, values_list, docs):
         m.row(f"serde_json::to_string<{name}>", "A", [g.f(v) if k == "f64" else g.u(v) for (_, k), v in zip(fields, vals)],
               [g.s(J.json_struct(fields, vals))])
     for doc in docs:
-        raw = doc.encode("utf-8")
+        raw = doc.encode("utf-8", "surrogateescape")
         want = J.read_struct(fields, raw)
         port = J.read_struct(fields, raw, port=True)
         extra = None if port == want else "ADR 007 reader limit: the port reads " + " ".join(port)
         m.row(f"serde_json::from_slice<{name}>", "A", [g.sb(raw)], [g.Tok(t, t) for t in want], extra)
+
+
+def skipped_docs(fields, vals):
+    """One value's document with a field the type doesn't have, holding what serde_json leaves unread there: numbers
+    past the largest double and past u64, a key given twice, a lone surrogate escape, bytes that are no UTF-8 (as a
+    value and as a key), beside a raw control byte and a key of the object's own that is no UTF-8, which it refuses."""
+    head = J.json_struct(fields, vals)[:-1]
+    return [head + f',"zz":{x}}}' for x in
+            ("[1e400,-1e400]", "[18446744073709551616,-9223372036854775809]", '{"a":1,"a":2}', '"\\ud800"', '"\udcff"',
+             '{"\udcff":1}', '"\t"')] + [head + ',"\udcff":1}']
 
 
 def struct_docs(fields, vals):
@@ -400,7 +410,8 @@ def part_1b(m, enums):
     event = [(f, KIND[ty]) for f, ty in struct_fields("GillespieEvent")]
     specials = [g.from_bits(b) for b in SPECIAL]
     two_vals = [(500.0, 300.0), (0.0, -0.0), (5e-324, 1.7976931348623157e308)] + [(x, 1.0) for x in specials]
-    struct_rows(m, "TwoStrainState", two, two_vals, [d for v in two_vals[:3] for d in struct_docs(two, v)])
+    struct_rows(m, "TwoStrainState", two, two_vals, [d for v in two_vals[:3] for d in struct_docs(two, v)] +
+                skipped_docs(two, two_vals[0]))
     p_vals = [(0.5, 0.4, 1000.0, 800.0, 0.5, 0.5), (0.1, 0.2, 0.3, 1e16, 1e-5, 1e-6), tuple(specials[:6])]
     struct_rows(m, "CompetitionParams", params, p_vals, [d for v in p_vals[:2] for d in struct_docs(params, v)])
     e_vals = [(1.5, 42), (0.0, 0), (math.nan, 7), (1e-300, (1 << 63) - 1), (2.5, 1 << 63), (3.5, (1 << 64) - 1)]

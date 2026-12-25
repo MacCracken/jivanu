@@ -50,7 +50,6 @@ python3 -I -B scripts/oracle/gen.py --write .           # write the golden corpu
 python3 -I -B scripts/oracle/gen.py --check .           # regenerate in memory; data files byte-identical
 python3 -I -B scripts/oracle/gen.py --digests .         # the corpus matches scripts/oracle/digests.txt
 python3 -I -B scripts/oracle/validate.py .              # every golden row against its second, independent model
-python3 -I -B scripts/vendor_mathx.py . --check        # src/mathx*.cyr are kimiya's and pramana's tags, renamed
 ```
 
 
@@ -149,15 +148,16 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
   trapezoidal log-survival sum. An algebraically equal rewrite is not a transcription.
 - **Seeded streams are part of the contract** (P11). The same seed gives the same stream on every target; a change
   to a stream is an ADR 005 row and a migration-guide note.
-- **Rust NaN semantics are load-bearing.** `f64::max(NaN, x) = x` and `clamp` propagating NaN; use the port's
-  `_jvn_min`/`_jvn_max`/`_jvn_clamp`, never the stdlib `f64_min`/`f64_max`, which differ on NaN.
+- **Rust NaN semantics are load-bearing.** `f64::max(NaN, x) = x` and `clamp` propagating NaN: the stdlib's
+  `f64_min` / `f64_max` / `f64_clamp`, which do as Rust does since cyrius 6.7.21 (the math check holds them to it).
 - **Signed zeros.** A zero carries the spec's sign. Rust's f64 `.sum()` folds from −0.0, so the port's sums do too.
 - **u64 is not i64.** Populations, Poisson counts and the LCG state are unsigned in the spec. `*` wraps and `>>` is
   the logical shift (`>>>` is arithmetic), but compares, saturation (`+|` clamps to i64) and conversions go through
-  the `_jvn_u64_*` helpers.
+  the stdlib's `u64_add_sat`, `f64_from_u64`, `f64_to_u64_sat` and jivanu's `_jvn_u64_*` helpers for the rest.
 - **Stdlib-first.** Use the Cyrius stdlib (math, bayan, …) for everything it provides. Where it falls short, file the
-  gap upstream with the numbers that show it (port plan §8).
-- **Accuracy over glibc parity.** Transcendentals are correctly rounded and give the same bits on every target (P5).
+  gap upstream with the numbers that show it (`docs/development/issues/`), and drop jivanu's copy when it ships.
+- **Accuracy over glibc parity.** Transcendentals are correctly rounded and give the same bits on every target (P5):
+  ganita's `ganita_f64_*_cr`, never the plain `f64_exp` / `f64_ln` / `f64_pow`.
   Never pick a primitive because it matches glibc's bits.
 - **Never skip benchmarks.** Numbers don't lie. The benchmark record is the proof. Speed is measured, not gated.
 - **Tests + benchmarks are the way.** Minimum 80%+ coverage target (`cyrius coverage --exec`).
@@ -194,22 +194,19 @@ on three targets (x86_64 ELF, PE, aarch64) one at a time, with logs in `build/ga
   `JVN_ERR_BUFFER_TOO_SMALL` for a buffer that is too small. No `vec_push` in `src/`: it aborts the process when an
   allocation fails.
 - **Callbacks are a function pointer plus a context** (P12), called with `callptr`; never a Cyrius closure on a
-  numeric path (a captured f64 does integer math on the left of an operator).
+  numeric path (a closure that captures allocates its environment on the heap).
 - **No per-call allocation on repeated paths.** SSA events, tau-leaps and trajectory steps use caller or arena
   storage; the global heap never frees.
-- **Toolchain workarounds** (open issues at the pin; port plan §2.13).
-  - Bind a struct-returning call to a local before storing it into a field (`s.f = g(t.e)` miscompiles).
-  - Never put an attribute (`#must_use`, `#inline`) directly before a `var` or `const`; it attaches to the next fn.
-  - Never `alloc_reset`; per-step scratch lives in an arena.
-  - Write `?` propagation out where `#must_use` is on (it warns falsely on `f()?`).
+- **Never `alloc_reset`**: it frees the consumer's memory too. Per-step scratch lives in an arena.
+- **Propagate an error with `?`** (`var n = f(x)?;`), not a written-out test of the tag.
 - **Constants and tables are generated, never typed by hand.** They come from the spec's recorded facts (the codon
   table, the amino acids, every `const`; `scripts/oracle/spec_facts.txt`, ADR 008); `gen.py` writes the data files and
   `validate.py` checks every value.
 - **Names.** Public names carry a written `jvn_` prefix (`jvn_*` fns; `JVN_*` constants, enum members, error codes);
   private helpers use `_jvn_` (P8; bayan already uses `jv_`).
-- Build with `cyrius build`, not raw `cat file | cc5` — the manifest auto-resolves deps
+- Build with `cyrius build`, not raw `cat file | cycc` — the manifest auto-resolves deps
 - Source files only need project includes — stdlib auto-resolves from `cyrius.cyml`
-- `var buf[N]` = N **bytes**, not N entries
+- `var buf[N]` in a function is N **bytes**, not N entries; at module level it is N 8-byte words
 - `p + n` on a typed pointer steps `n · sizeof(T)`, not n bytes
 
 ## DO NOT
@@ -242,15 +239,15 @@ Root files (required):
   CONTRIBUTING.md    — fork, branch, cleanliness check, PR workflow
   SECURITY.md        — supported versions, scope, reporting
   CODE_OF_CONDUCT.md — Contributor Covenant
-  LICENSE            — GPL-3.0
+  LICENSE            — GPL-3.0-only
 
 docs/:
   development/jivanu-port-plan.md — the port plan of record
   development/state.md            — live state
-  development/roadmap.md          — the port, then the post-port releases: 2.0.x (no API change), 2.1.x onward
+  development/roadmap.md          — open work, by release
   development/port-parity.md      — measured parity baselines and probes (M0 steps 8–9)
   development/rust-test-ledger.md — every Rust test and its port (generated: scripts/rust_test_ledger.py)
-  development/issues/             — upstream issue drafts for the maintainer to file
+  development/issues/             — upstream issues, open; the closed ones in issues/archived/
   benchmarks-rust-v-cyrius.md     — Rust vs Cyrius benchmark record
   adr/NNN-title.md                — architectural decision records (template.md)
   architecture/                   — module map, data flow, non-obvious constraints

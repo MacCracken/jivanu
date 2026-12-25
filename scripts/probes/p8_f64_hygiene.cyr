@@ -1,10 +1,9 @@
-# Probe 8 (jivanu port plan §4 step 9; ushma's and rasayan's probe 12, copied unchanged but for names): which of
-# CLAUDE.md's f64 traps the 6.7.18 compiler
-# flags, and what the unflagged ones do at run time. Each `t*` fn holds one trap; building this file lists the
-# diagnostics (port-parity.md §3 records which trap gets one), and running it prints what the traps compute. The
+# Probe 8 (jivanu port plan §4 step 9; from ushma's and rasayan's probe 12): which of CLAUDE.md's f64 traps the
+# compiler flags, and what the unflagged ones do at run time. Each `t*` fn holds one trap; building this file lists the
+# diagnostics (port-parity.md §3 and §13 record which trap gets one), and running it prints what the traps compute. The
 # warning-free `cyrius test` gate is what catches the flagged ones, so only the unflagged ones need a CLAUDE.md rule
 # of their own. This file is the one probe that must NOT build warning-free (scripts/probes/run.sh counts its
-# diagnostics: 8 warnings, at traps 1, 2, 3, 4, 5, 6 and both diagnosed halves of 9).
+# diagnostics: 9 warnings, at traps 1, 2, 3, 4, 5, 6, 7 (since cyrius 6.7.20) and both diagnosed halves of 9).
 #
 #   cyrius build scripts/probes/p8_f64_hygiene.cyr build/p8 2>&1 | grep -v '^note' && ./build/p8
 #   cyrius build -D P8_EXPONENT scripts/probes/p8_f64_hygiene.cyr build/p8e    # trap 10: a compile error
@@ -52,7 +51,8 @@ fn t6_mixed_cmp(x: f64): i64 {
     return 0;
 }
 
-# Trap 7: `if (x)` on an f64 tests the raw bits: true for -0.0, which compares equal to 0.0.
+# Trap 7: `if (x)` on an f64 tests the raw bits: true for -0.0, which compares equal to 0.0 (diagnosed since cyrius
+# 6.7.20).
 fn t7_truthy(x: f64): i64 {
     if (x) { return 1; }
     return 0;
@@ -95,21 +95,23 @@ fn t9_hex_store(which): f64 {
     return b;
 }
 
-# Trap 11: a builtin's result compared directly. The compare is an INTEGER compare of the bit patterns (the guide,
-# "Float builtin results in arithmetic"): f64_neg(+0) == +0 is 0, and f64_neg(a) < f64_neg(b) orders negatives
-# backwards. Bound to a `: f64` local first, the compare is IEEE.
-fn t11_builtin_cmp(x: f64, which): i64 {
+# Trap 11: a builtin's result compared directly takes its type from its last argument (the guide, "Float builtin results
+# in arithmetic"). An untyped argument, as an array's or a table's word is, makes it an INTEGER compare of the bit
+# patterns, with no diagnostic: f64_neg(+0) == +0 is 0, and f64_neg(a) < f64_neg(b) orders negatives backwards. With a
+# typed f64 argument, or bound to a `: f64` local first, the compare is IEEE.
+fn t11_builtin_cmp(x, which): i64 {
     if (which == 0) {
         if (f64_neg(x) == x) { return 1; }
         return 0;
     }
-    var n: f64 = f64_neg(x);
-    if (n == x) { return 1; }
+    var y: f64 = x;
+    var n: f64 = f64_neg(y);
+    if (n == y) { return 1; }
     return 0;
 }
 
 # Trap 11's ordering half: f64_neg(a) < f64_neg(b) for a = 1, b = 2 (IEEE: -1 < -2 is false).
-fn t11_builtin_order(a: f64, b: f64, which): i64 {
+fn t11_builtin_order(a, b, which): i64 {
     if (which == 0) {
         if (f64_neg(a) < f64_neg(b)) { return 1; }
         return 0;
@@ -121,7 +123,7 @@ fn t11_builtin_order(a: f64, b: f64, which): i64 {
 }
 
 #ifdef P8_EXPONENT
-# Trap 10: exponent notation in a literal is a compile error (`expected ';', got identifier 'e'`).
+# Trap 10: exponent notation in a literal is a compile error (`exponent notation is not supported in literals`).
 fn t10_exponent(): f64 {
     var r: f64 = 1e-14;
     return r;
